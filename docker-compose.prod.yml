@@ -1,0 +1,70 @@
+# Production: one GHCR image for migrate, API, and worker. External Postgres and S3.
+# This file does not start Postgres, MinIO, Redis, or any other datastore.
+# It does not publish ports 3020 or 13006.
+#
+#   cp .env.production.example .env
+#   docker compose -f docker-compose.prod.yml pull
+#   docker compose -f docker-compose.prod.yml up -d
+#
+# migrate runs to completion before the API and worker start. All three services
+# must use the same tag or digest. CI does not push this image.
+
+name: agent-hub
+
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: '10m'
+    max-file: '3'
+
+x-app: &app
+  image: ghcr.io/ximing/agent-hub-server:${AGENT_HUB_IMAGE_TAG:-stable}
+  env_file: .env
+  environment:
+    NODE_ENV: production
+  restart: unless-stopped
+  logging: *logging
+  pull_policy: always
+
+services:
+  agent-hub-migrate:
+    <<: *app
+    container_name: agent-hub-migrate
+    command: ['node', 'dist/db/migrate.js']
+    restart: 'no'
+
+  agent-hub-server:
+    <<: *app
+    container_name: agent-hub-server
+    ports:
+      - '3040:3040'
+    depends_on:
+      agent-hub-migrate:
+        condition: service_completed_successfully
+    environment:
+      NODE_ENV: production
+      HOST: 0.0.0.0
+      PORT: '3040'
+    healthcheck:
+      test:
+        [
+          'CMD',
+          'node',
+          '-e',
+          'fetch("http://127.0.0.1:3040/health").then((r)=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))',
+        ]
+      interval: 10s
+      timeout: 3s
+      retries: 10
+      start_period: 20s
+
+  agent-hub-worker:
+    <<: *app
+    container_name: agent-hub-worker
+    stop_grace_period: 5m
+    command: ['node', 'dist/worker.js']
+    depends_on:
+      agent-hub-migrate:
+        condition: service_completed_successfully
+    environment:
+      NODE_ENV: production

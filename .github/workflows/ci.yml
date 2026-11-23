@@ -1,0 +1,304 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  dto-compiler:
+    name: dto and compiler
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 10.30.3
+
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22.22.1
+          cache: pnpm
+
+      - name: Install
+        run: pnpm install --frozen-lockfile
+
+      - name: Typecheck and test dto
+        run: |
+          pnpm --filter @agent-hub/dto typecheck
+          pnpm --filter @agent-hub/dto test
+
+      - name: Typecheck and test compiler
+        run: |
+          pnpm --filter @agent-hub/compiler typecheck
+          pnpm --filter @agent-hub/compiler test
+
+  swift:
+    name: swift packages
+    runs-on: macos-15
+    timeout-minutes: 40
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Test AgentHubContract
+        run: swift test --package-path swift/AgentHubContract
+
+      - name: Test FileBackend
+        run: swift test --package-path swift/FileBackend
+
+      - name: Test AgentHubCore
+        run: swift test --package-path swift/AgentHubCore
+
+      - name: Test AgentHubCLI
+        run: swift test --package-path swift/AgentHubCLI
+
+  server:
+    name: server tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: agent_hub_test_user
+          POSTGRES_PASSWORD: ci-agent-hub-test-only
+          POSTGRES_DB: agent_hub_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U agent_hub_test_user -d agent_hub_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+    env:
+      NODE_ENV: test
+      HOST: 127.0.0.1
+      PORT: 3040
+      LOG_LEVEL: info
+      PG_HOST: 127.0.0.1
+      PG_PORT: 5432
+      PG_USER: agent_hub_test_user
+      PG_PASSWORD: ci-agent-hub-test-only
+      PG_DATABASE: agent_hub_test
+      PG_SSL: false
+      # Closed loopback port. The bucket name is required by the test guard, but
+      # this job must not reach the real agent-hub-test bucket.
+      ATTACHMENT_S3_ENDPOINT: http://127.0.0.1:9
+      ATTACHMENT_S3_REGION: ci
+      ATTACHMENT_S3_BUCKET: agent-hub-test
+      ATTACHMENT_S3_ACCESS_KEY_ID: ci-not-a-secret
+      ATTACHMENT_S3_SECRET_ACCESS_KEY: ci-not-a-secret
+      ATTACHMENT_S3_FORCE_PATH_STYLE: true
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 10.30.3
+
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22.22.1
+          cache: pnpm
+
+      - name: Install
+        run: pnpm install --frozen-lockfile
+
+      - name: Build workspace packages imported by the server
+        run: |
+          pnpm --filter @agent-hub/dto build
+          pnpm --filter @agent-hub/compiler build
+
+      - name: Fail unless the ephemeral Postgres accepts connections
+        working-directory: apps/server
+        run: |
+          node --input-type=module -e "
+            import { createRequire } from 'node:module';
+            import path from 'node:path';
+            const pg = createRequire(path.join(process.cwd(), 'package.json'))('pg');
+            const client = new pg.Client({
+              host: process.env.PG_HOST,
+              port: Number(process.env.PG_PORT),
+              user: process.env.PG_USER,
+              password: process.env.PG_PASSWORD,
+              database: process.env.PG_DATABASE,
+            });
+            try {
+              await client.connect();
+              await client.query('select 1');
+            } catch (error) {
+              console.error('PostgreSQL is required. Server tests fail when it is missing.');
+              console.error(error instanceof Error ? error.message : error);
+              process.exit(1);
+            } finally {
+              await client.end().catch(() => {});
+            }
+          "
+
+      - name: Test server without S3
+        run: |
+          mapfile -t files < <(find src -name '*.test.ts' ! -path 'src/test/upload.integration.test.ts' | sort)
+          if [ "${#files[@]}" -eq 0 ]; then
+            echo "No server tests found."
+            exit 1
+          fi
+          for file in "${files[@]}"; do
+            case "$file" in
+              src/test/upload.integration.test.ts)
+                echo "Refusing to run the S3 integration test in the keyless job."
+                exit 1
+                ;;
+            esac
+          done
+          printf '%s\n' "${files[@]}"
+          pnpm exec vitest run "${files[@]}"
+        working-directory: apps/server
+
+  s3-secret-check:
+    name: detect S3 integration secrets
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      enabled: ${{ steps.gate.outputs.enabled }}
+    steps:
+      - name: Require bucket credentials before any S3 job
+        id: gate
+        env:
+          ENDPOINT: ${{ secrets.ATTACHMENT_S3_ENDPOINT }}
+          REGION: ${{ secrets.ATTACHMENT_S3_REGION }}
+          KEY: ${{ secrets.ATTACHMENT_S3_ACCESS_KEY_ID }}
+          SECRET: ${{ secrets.ATTACHMENT_S3_SECRET_ACCESS_KEY }}
+        run: |
+          if [ -n "$ENDPOINT" ] && [ -n "$REGION" ] && [ -n "$KEY" ] && [ -n "$SECRET" ]; then
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+            echo "S3 integration requires ATTACHMENT_S3_ENDPOINT, ATTACHMENT_S3_REGION, ATTACHMENT_S3_ACCESS_KEY_ID, and ATTACHMENT_S3_SECRET_ACCESS_KEY. Not contacting object storage."
+          fi
+
+  server-s3:
+    name: server S3 integration (requires secrets)
+    needs: s3-secret-check
+    if: needs.s3-secret-check.outputs.enabled == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: agent_hub_test_user
+          POSTGRES_PASSWORD: ci-agent-hub-test-only
+          POSTGRES_DB: agent_hub_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U agent_hub_test_user -d agent_hub_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+    env:
+      NODE_ENV: test
+      HOST: 127.0.0.1
+      PORT: 3040
+      LOG_LEVEL: info
+      PG_HOST: 127.0.0.1
+      PG_PORT: 5432
+      PG_USER: agent_hub_test_user
+      PG_PASSWORD: ci-agent-hub-test-only
+      PG_DATABASE: agent_hub_test
+      PG_SSL: false
+      ATTACHMENT_S3_ENDPOINT: ${{ secrets.ATTACHMENT_S3_ENDPOINT }}
+      ATTACHMENT_S3_REGION: ${{ secrets.ATTACHMENT_S3_REGION }}
+      ATTACHMENT_S3_BUCKET: agent-hub-test
+      ATTACHMENT_S3_ACCESS_KEY_ID: ${{ secrets.ATTACHMENT_S3_ACCESS_KEY_ID }}
+      ATTACHMENT_S3_SECRET_ACCESS_KEY: ${{ secrets.ATTACHMENT_S3_SECRET_ACCESS_KEY }}
+      ATTACHMENT_S3_FORCE_PATH_STYLE: ${{ secrets.ATTACHMENT_S3_FORCE_PATH_STYLE }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 10.30.3
+
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22.22.1
+          cache: pnpm
+
+      - name: Install
+        run: pnpm install --frozen-lockfile
+
+      - name: Build workspace packages imported by the server
+        run: |
+          pnpm --filter @agent-hub/dto build
+          pnpm --filter @agent-hub/compiler build
+
+      - name: Fail unless the ephemeral Postgres accepts connections
+        working-directory: apps/server
+        run: |
+          node --input-type=module -e "
+            import { createRequire } from 'node:module';
+            import path from 'node:path';
+            const pg = createRequire(path.join(process.cwd(), 'package.json'))('pg');
+            const client = new pg.Client({
+              host: process.env.PG_HOST,
+              port: Number(process.env.PG_PORT),
+              user: process.env.PG_USER,
+              password: process.env.PG_PASSWORD,
+              database: process.env.PG_DATABASE,
+            });
+            try {
+              await client.connect();
+              await client.query('select 1');
+            } catch (error) {
+              console.error('PostgreSQL is required. Server tests fail when it is missing.');
+              console.error(error instanceof Error ? error.message : error);
+              process.exit(1);
+            } finally {
+              await client.end().catch(() => {});
+            }
+          "
+
+      - name: Refuse to run without test-bucket credentials
+        run: |
+          if [ -z "$ATTACHMENT_S3_ENDPOINT" ] || [ -z "$ATTACHMENT_S3_REGION" ] || [ -z "$ATTACHMENT_S3_ACCESS_KEY_ID" ] || [ -z "$ATTACHMENT_S3_SECRET_ACCESS_KEY" ]; then
+            echo "S3 integration secrets are missing. Refusing before any object-storage call."
+            exit 1
+          fi
+          endpoint_lc=$(printf '%s' "$ATTACHMENT_S3_ENDPOINT" | tr '[:upper:]' '[:lower:]')
+          case "$endpoint_lc" in
+            *inwit*)
+              echo "Refusing an S3 endpoint that references inwit."
+              exit 1
+              ;;
+          esac
+          if [ "$ATTACHMENT_S3_BUCKET" != "agent-hub-test" ]; then
+            echo "S3 integration may only use the agent-hub-test bucket."
+            exit 1
+          fi
+          if [ -z "$ATTACHMENT_S3_FORCE_PATH_STYLE" ]; then
+            echo "ATTACHMENT_S3_FORCE_PATH_STYLE=true" >> "$GITHUB_ENV"
+          fi
+
+      - name: Test upload integration
+        run: pnpm exec vitest run src/test/upload.integration.test.ts
+        working-directory: apps/server
