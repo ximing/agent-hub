@@ -75,6 +75,8 @@ export interface PlanGroupInput {
   expiresAt: string;
   operationId: string;
   planId: string;
+  /** Development sandbox only. Does not claim readers preserve required semantics. */
+  localDebug?: boolean;
 }
 
 export interface PlanFailure {
@@ -270,7 +272,7 @@ export function planPhysicalGroup(input: PlanGroupInput): PlanSuccess | PlanFail
   ) {
     return { ok: false, code: 'TARGET_PATH_CONFLICT', replacesPackage: false, diagnostics: [] };
   }
-  if (input.assetKind === 'skill') {
+  if (input.assetKind === 'skill' && input.localDebug !== true) {
     const readers = effectiveReaders(input.logicalPath.root, input.requestedProducts, input.discoveredReaders);
     const diagnostics = skillConstraintDiagnostics(readers, first.requiredSemantics);
     if (diagnostics.length > 0) {

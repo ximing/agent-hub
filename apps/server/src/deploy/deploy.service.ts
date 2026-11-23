@@ -65,7 +65,7 @@ import { AppError, notFound } from '../errors.js';
 import { isUniqueViolation } from '../db/pg-error.js';
 import { toIso } from '../http/parse.js';
 import { canonicalJson, sha256Hex } from '../revisions/canonical.js';
-import { readExecutionProfiles, type ExecutionProfile } from './gate.js';
+import { localDebugDeployment, readExecutionProfiles, type ExecutionProfile } from './gate.js';
 import {
   assessBegin,
   automaticReaders,
@@ -900,6 +900,7 @@ async function buildGroup(
     expiresAt: ids.expiresAt,
     operationId: ids.operationId,
     planId: ids.planId,
+    localDebug: localDebugDeployment(),
   };
   const planned = planPhysicalGroup(group);
   if (!planned.ok) return { ok: false, failure: planned };

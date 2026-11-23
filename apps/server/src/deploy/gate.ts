@@ -1,6 +1,11 @@
 import { deploymentEnabled } from '@agent-hub/compiler';
 import type { JsonValue } from '@agent-hub/dto';
+import { config } from '../config.js';
 import { AppError } from '../errors.js';
+
+export function localDebugDeployment(): boolean {
+  return config.NODE_ENV === 'development' && config.LOCAL_DEBUG;
+}
 
 export interface ExecutionProfile {
   product: string;
@@ -13,6 +18,7 @@ export interface ExecutionProfile {
  * Pure planning does not call deploymentEnabled.
  */
 export function assertDeploymentExecutable(profiles: readonly ExecutionProfile[]): void {
+  if (localDebugDeployment()) return;
   if (profiles.length === 0) {
     throw new AppError(409, 'PRECONDITION_FAILED', 'Deployment is disabled for this profile.', null);
   }

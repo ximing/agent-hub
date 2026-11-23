@@ -37,6 +37,8 @@ const envSchema = z.object({
   ATTACHMENT_S3_ACCESS_KEY_ID: z.string().min(1),
   ATTACHMENT_S3_SECRET_ACCESS_KEY: z.string().min(1),
   ATTACHMENT_S3_FORCE_PATH_STYLE: z.preprocess(blankToUndef, boolEnum.optional()),
+  // Development only. Production ignores this and keeps every profile closed.
+  LOCAL_DEBUG: z.preprocess(blankToUndef, boolEnum.default('false')),
 });
 
 const parsed = envSchema.parse(process.env);
