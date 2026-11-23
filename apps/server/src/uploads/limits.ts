@@ -1,0 +1,9 @@
+export const PUT_URL_TTL_SECONDS = 15 * 60;
+export const GET_URL_TTL_SECONDS = 5 * 60;
+export const MAX_BUNDLE_BYTES = 32 * 1024 * 1024;
+export const MAX_UNPACKED_BYTES = 64 * 1024 * 1024;
+export const MAX_FILES = 200;
+export const MAX_FILE_BYTES = 16 * 1024 * 1024;
+export const WORKER_STUCK_MS = 60_000;
+export const JOB_MAX_ATTEMPTS = 5;
+export const BUNDLE_CONTENT_TYPE = 'application/octet-stream';
