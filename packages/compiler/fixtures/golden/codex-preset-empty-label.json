@@ -1,0 +1,8 @@
+{
+  "format": "agent-hub.codex-preset-fragment",
+  "replacesConfigToml": false,
+  "keys": {
+    "tui.presets.0.input": "Ping",
+    "tui.presets.0.label": ""
+  }
+}

@@ -1,0 +1,8 @@
+{
+  "format": "agent-hub.codex-preset-fragment",
+  "replacesConfigToml": false,
+  "keys": {
+    "tui.presets.3.input": "Review the change",
+    "tui.presets.3.label": "Review"
+  }
+}
