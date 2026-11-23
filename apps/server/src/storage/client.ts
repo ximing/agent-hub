@@ -1,7 +1,7 @@
 import { DeleteObjectCommand, GetObjectCommand, ListObjectsV2Command, PutObjectCommand, S3Client } from '@aws-sdk/client-s3';
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
 import { config } from '../config.js';
-import { assertPublishedKey, assertReadableKey, assertStagingKey } from './keys.js';
+import { assertImmutableAccountKey, assertPublishedKey, assertReadableKey, assertStagingKey } from './keys.js';
 
 const BUNDLE_CONTENT_TYPE = 'application/octet-stream';
 
@@ -78,7 +78,7 @@ export async function presignPut(key: string, ttlSec: number): Promise<string> {
 }
 
 export async function presignGet(key: string, ttlSec: number): Promise<string> {
-  assertPublishedKey(key);
+  assertImmutableAccountKey(key);
   const { cfg, client } = clientFor();
   return getSignedUrl(client, new GetObjectCommand({ Bucket: cfg.bucket, Key: key }), { expiresIn: ttlSec });
 }
@@ -98,7 +98,7 @@ export async function readObject(key: string): Promise<Buffer | null> {
 
 /** Writes an already verified buffer. Callers must not copy a mutable staging key. */
 export async function putVerifiedObject(key: string, body: Buffer): Promise<void> {
-  assertPublishedKey(key);
+  assertImmutableAccountKey(key);
   const { cfg, client } = clientFor();
   await client.send(
     new PutObjectCommand({

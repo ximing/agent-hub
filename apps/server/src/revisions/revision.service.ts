@@ -5,15 +5,16 @@ import {
   type AssetKind,
   type Revision,
 } from '@agent-hub/dto';
-import { and, asc, eq, isNull } from 'drizzle-orm';
+import { and, asc, desc, eq, isNull } from 'drizzle-orm';
 import { db, type DbTx } from '../db/index.js';
-import { assets, revisions, type RevisionRow } from '../db/schema.js';
+import { artifacts, assets, revisions, type RevisionRow } from '../db/schema.js';
 import { AppError, notFound } from '../errors.js';
 import { toIso } from '../http/parse.js';
 import { presignGet } from '../storage/client.js';
-import { assertPublishedKey } from '../storage/keys.js';
+import { assertImmutableAccountKey, assertPublishedKey } from '../storage/keys.js';
 import { GET_URL_TTL_SECONDS } from '../uploads/limits.js';
 import { noteFollowLatestResolution } from '../deploy/follow-latest.js';
+import { enqueueJob } from '../jobs/enqueue.js';
 import { canonicalJson, sha256Hex } from './canonical.js';
 import { parseRevisionContent } from './content.js';
 
@@ -27,13 +28,19 @@ export async function createRevision(
   const existing = await findAssetKind(userId, assetId);
   if (!existing) throw notFound('Asset not found.');
   const content = parseRevisionContent(existing.kind, input.content);
-  const created = await db.transaction((tx) =>
-    commitRevision(tx, userId, assetId, {
+  const created = await db.transaction(async (tx) => {
+    const row = await commitRevision(tx, userId, assetId, {
       baseRevisionId: input.baseRevisionId,
       content,
       sourceObjectKey: null,
-    }),
-  );
+    });
+    await enqueueJob(tx, {
+      userId,
+      type: 'compile_artifact',
+      payload: { revisionId: row.id },
+    });
+    return row;
+  });
   return toRevision(created);
 }
 
@@ -166,6 +173,31 @@ export async function createRevisionDownload(
   }
   return {
     url,
+    expiresAt: new Date(Date.now() + GET_URL_TTL_SECONDS * 1000).toISOString(),
+  };
+}
+
+export async function createArtifactDownload(
+  userId: string,
+  revisionId: string,
+): Promise<{ url: string; expiresAt: string; digest: string }> {
+  const [row] = await db
+    .select({ objectKey: artifacts.objectKey, digest: artifacts.digest })
+    .from(artifacts)
+    .where(and(eq(artifacts.revisionId, revisionId), eq(artifacts.userId, userId)))
+    .orderBy(desc(artifacts.createdAt))
+    .limit(1);
+  if (!row) throw new AppError(409, 'PENDING_COMPILATION', 'Revision has no compiled artifact.', null);
+  assertImmutableAccountKey(row.objectKey);
+  let url: string;
+  try {
+    url = await presignGet(row.objectKey, GET_URL_TTL_SECONDS);
+  } catch {
+    throw new AppError(500, 'INTERNAL', 'Could not sign a download.', null);
+  }
+  return {
+    url,
+    digest: row.digest,
     expiresAt: new Date(Date.now() + GET_URL_TTL_SECONDS * 1000).toISOString(),
   };
 }

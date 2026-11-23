@@ -11,7 +11,7 @@ import {
   revisionDownloadResponseSchema,
 } from '../http/schemas.js';
 import { sendDto } from '../http/send.js';
-import { createRevision, createRevisionDownload, getRevision, listRevisions } from './revision.service.js';
+import { createArtifactDownload, createRevision, createRevisionDownload, getRevision, listRevisions } from './revision.service.js';
 
 const revisionPageSchema = pageSchema(revisionSchema);
 
@@ -51,6 +51,13 @@ export function registerRevisionRoutes(app: FastifyInstance): void {
       revisionSchema,
       await getRevision(getPrincipal(request).userId, params.id, params.revisionId),
     );
+  });
+
+  app.post('/api/v1/revisions/:id/artifact', { preHandler: pat }, async (request, reply) => {
+    const params = parseBody(idParamSchema, request.params);
+    const download = await createArtifactDownload(getPrincipal(request).userId, params.id);
+    reply.status(200);
+    return { url: download.url, digest: download.digest, expiresAt: download.expiresAt };
   });
 
   app.post('/api/v1/revisions/:id/download', { preHandler: pat }, async (request, reply) => {

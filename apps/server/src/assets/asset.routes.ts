@@ -10,6 +10,9 @@ import {
   updateAssetRequestSchema,
 } from '../http/schemas.js';
 import { sendDto } from '../http/send.js';
+import { jobSchema } from '@agent-hub/dto';
+import { enqueueCompile } from '../jobs/compile-artifact.js';
+import { getJob } from '../jobs/job.service.js';
 import { createAsset, deleteAsset, getAsset, listAssets, updateAsset } from './asset.service.js';
 
 export function registerAssetRoutes(app: FastifyInstance): void {
@@ -35,6 +38,18 @@ export function registerAssetRoutes(app: FastifyInstance): void {
     const params = parseBody(idParamSchema, request.params);
     const body = parseBody(updateAssetRequestSchema, request.body);
     sendDto(reply, 200, assetSchema, await updateAsset(getPrincipal(request).userId, params.id, body));
+  });
+
+  app.post('/api/v1/assets/:id/compile', { preHandler: pat }, async (request, reply) => {
+    const params = parseBody(idParamSchema, request.params);
+    const userId = getPrincipal(request).userId;
+    const asset = await getAsset(userId, params.id);
+    if (!asset.headRevisionId) {
+      reply.status(409);
+      return { error: { code: 'PENDING_COMPILATION', message: 'Asset has no revision to compile.', details: null } };
+    }
+    const jobId = await enqueueCompile(userId, asset.headRevisionId);
+    sendDto(reply, 202, jobSchema, await getJob(userId, jobId));
   });
 
   app.delete('/api/v1/assets/:id', { preHandler: pat }, async (request, reply) => {
