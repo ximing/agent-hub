@@ -1,0 +1,16 @@
+node_modules/
+dist/
+.pnpm-store/
+.DS_Store
+.env
+.env.*
+!.env.example
+!.env.test.example
+!.env.production.example
+.swiftpm/
+.build/
+DerivedData/
+*.xcuserstate
+xcuserdata/
+docs/validation/**/tmp/
+*.log
