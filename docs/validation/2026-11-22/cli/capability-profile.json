@@ -1,0 +1,185 @@
+{
+  "generated": "2026-11-22",
+  "host": {
+    "os": "macOS 15.6",
+    "build": "24G84",
+    "arch": "arm64"
+  },
+  "note": "support 沿用 2026-11-22 文档结论，不用本次运行改写。runtimeVerified 仅在对应运行结果为 PASS 时为 true。部分发现见各客户端 markdown，不把 BLOCKED 升成 verified。",
+  "products": [
+    {
+      "id": "claude-code-cli",
+      "version": "2.1.330",
+      "binary": "/Users/ximing/.local/share/claude/versions/2.1.330",
+      "configHome": {
+        "env": "CLAUDE_CONFIG_DIR",
+        "runtime": "debug Loading skills from user=隔离目录；auth status configDirectory 同路径"
+      },
+      "assets": [
+        {
+          "type": "command",
+          "support": "native",
+          "evidence": ["docs", "runtime"],
+          "runtimeVerified": false,
+          "runtimeResult": "BLOCKED",
+          "notes": "斜杠名单与 UserPromptExpansion(projectSettings/userSettings) 已看到。disable-model-invocation 门控未证明。坏 YAML 命令仍被列出。"
+        },
+        {
+          "type": "prompt",
+          "support": "native",
+          "evidence": ["docs", "runtime"],
+          "runtimeVerified": false,
+          "runtimeResult": "BLOCKED",
+          "notes": "与 command 同一入口。参数原文进入 command_args，含引号和字面 $。正文替换未观察。"
+        },
+        {
+          "type": "skill",
+          "support": "native",
+          "evidence": ["docs", "runtime"],
+          "runtimeVerified": true,
+          "runtimeResult": "PASS",
+          "notes": "项目 .claude/skills、相对软链接和 CLAUDE_CONFIG_DIR/skills 出现在斜杠名单。/ah-probe-d16 展开。资源文件未被打开，不能据此开放共享布局。缺 SKILL.md 的目录不在名单。"
+        },
+        {
+          "type": "rules",
+          "support": "native",
+          "evidence": ["docs", "runtime"],
+          "runtimeVerified": false,
+          "runtimeResult": "BLOCKED",
+          "notes": "InstructionsLoaded 钩子在 SessionStart 可用，但启动和路径提及都没有 path_glob_match。没有工具访问。"
+        }
+      ]
+    },
+    {
+      "id": "codex-cli",
+      "version": "0.170.0",
+      "binary": "codex",
+      "configHome": {
+        "env": "CODEX_HOME",
+        "runtime": "--help 写明 $CODEX_HOME；doctor control socket 在隔离 CODEX_HOME"
+      },
+      "assets": [
+        {
+          "type": "command",
+          "support": "unsupported",
+          "evidence": ["docs", "source", "runtime"],
+          "runtimeVerified": false,
+          "runtimeResult": "BLOCKED",
+          "notes": ".codex/commands 与 CODEX_HOME/prompts 的标记不在 prompt-input。没有替代 SKILL.md。命令文件未进入 prompt 不足以证明任意 /name 被拒绝。"
+        },
+        {
+          "type": "preset",
+          "support": "native_limited",
+          "evidence": ["docs", "source", "runtime"],
+          "runtimeVerified": false,
+          "runtimeResult": "BLOCKED",
+          "notes": "tui.presets 校验已看到：非数字键、8001 字节和 ! 开头失败且不改配置；0-9 与 8000 字节可通过。正文不在启动 prompt。未打开 /presets 按数字。项目层未信任，同槽合并未观察。"
+        },
+        {
+          "type": "skill",
+          "support": "native",
+          "evidence": ["docs", "source", "runtime"],
+          "runtimeVerified": true,
+          "runtimeResult": "PASS",
+          "notes": "prompt-input 含项目与用户 .agents/skills，同名两份都在。子目录到仓库根，非 git 不读父目录。隐藏目录与本次深层包不在。gitignore 不排除。新进程能看到增删改。拒网后仍在。资源文件未被打开，不能据此开放共享布局。"
+        },
+        {
+          "type": "rules",
+          "support": "unsupported",
+          "evidence": ["docs", "source", "runtime"],
+          "runtimeVerified": false,
+          "runtimeResult": "BLOCKED",
+          "notes": "paths/glob 探针标记不在启动 prompt。未创建 AGENTS.md 或 .rules。这只说明启动 prompt 里没有规则标记，不是文件访问触发已证伪。"
+        }
+      ]
+    },
+    {
+      "id": "grok-build-cli",
+      "version": "1.0.92",
+      "build": "b06756fd6256",
+      "binary": "/Users/ximing/.grok/bin/grok",
+      "configHome": {
+        "env": "GROK_HOME",
+        "runtime": "二进制内嵌文档；inspect 全局路径与 trusted_folders.toml 在隔离 GROK_HOME。--help 未列出该变量。"
+      },
+      "assets": [
+        {
+          "type": "command",
+          "support": "native",
+          "evidence": ["docs", "source", "runtime"],
+          "runtimeVerified": false,
+          "runtimeResult": "BLOCKED",
+          "notes": "inspect 列出 .grok/commands 与 GROK_HOME/commands，含子目录边界、项目同名遮住全局、新进程增删改。嵌套命令目录不列出。坏 YAML 仍列出。-p 未登录。disable 字段未回显。"
+        },
+        {
+          "type": "prompt",
+          "support": "native",
+          "evidence": ["docs", "runtime"],
+          "runtimeVerified": false,
+          "runtimeResult": "BLOCKED",
+          "notes": "与 command 同一文件入口。参数替换未跑到。"
+        },
+        {
+          "type": "skill",
+          "support": "native",
+          "evidence": ["docs", "source", "runtime"],
+          "runtimeVerified": true,
+          "runtimeResult": "PASS",
+          "notes": "inspect 列出 .grok/skills、.agents/skills 和 GROK_HOME/skills。同名时本次 path 是 .grok/skills。隐藏目录、gitignore、相对链接可见；本次深层包不可见。拒网后仍列出。资源文件未被打开，不能据此开放共享布局。"
+        },
+        {
+          "type": "rules",
+          "support": "unsupported",
+          "evidence": ["docs", "source", "runtime"],
+          "runtimeVerified": false,
+          "runtimeResult": "BLOCKED",
+          "notes": "本次 projectInstructions 为空，探针规则不在启动清单。未做文件访问。不把该负向结果改成动态 Rules 已证伪或已支持。未写 .grok/rules。"
+        }
+      ]
+    },
+    {
+      "id": "antigravity-cli",
+      "version": "1.5.14",
+      "versionNote": "同日更早 --version 为 1.5.12。套件记录 1.5.14。",
+      "binary": "/Users/ximing/.local/bin/agy",
+      "configHome": {
+        "env": null,
+        "runtime": "--help 无 home 变量。日志中的 app data 为 $HOME/.gemini/antigravity-cli，配置在 $HOME/.gemini/config。"
+      },
+      "assets": [
+        {
+          "type": "command",
+          "support": "unknown",
+          "evidence": ["docs"],
+          "runtimeVerified": false,
+          "runtimeResult": "BLOCKED",
+          "notes": "认证停在技能名单之前。没有独立命令发现证据。不用 Skill /name 填 Command。"
+        },
+        {
+          "type": "prompt",
+          "support": "unknown",
+          "evidence": ["docs"],
+          "runtimeVerified": false,
+          "runtimeResult": "BLOCKED",
+          "notes": "legacy workflow 的 CLI 发现仍未观察。"
+        },
+        {
+          "type": "skill",
+          "support": "native",
+          "evidence": ["docs"],
+          "runtimeVerified": false,
+          "runtimeResult": "BLOCKED",
+          "notes": "隔离 HOME 被使用，但认证前日志没有 ah-probe 技能或 skills.json entry。文档支持不改成 runtime PASS。"
+        },
+        {
+          "type": "rules",
+          "support": "unknown",
+          "evidence": ["docs"],
+          "runtimeVerified": false,
+          "runtimeResult": "BLOCKED",
+          "notes": "glob 规则文件已放置。没有激活或未注入证据。support 保持未知，不把未跑写成不支持。"
+        }
+      ]
+    }
+  ]
+}
