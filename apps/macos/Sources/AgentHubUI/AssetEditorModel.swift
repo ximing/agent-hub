@@ -9,6 +9,8 @@ import Foundation
 public final class AssetEditorModel {
     public private(set) var assetID: String?
     public private(set) var asset: Asset?
+    /// Non-nil while creating a new typed asset, including the partial state after Asset creation.
+    public private(set) var draftKind: AssetKind?
     public private(set) var headRevision: Revision?
     public private(set) var baseRevisionID: String?
     public private(set) var phase: BrowserPhase = .idle
@@ -26,6 +28,12 @@ public final class AssetEditorModel {
     public var body = ""
     /// Complete server content for advanced editors. `body` is applied to the known textual content shapes on save.
     public var content: JSONValue?
+    /// GitHub skill root pasted into the skill editor. Import does not run until the button is used.
+    public var githubSkillURL = ""
+    public var selectedSkillPath = "SKILL.md"
+    public private(set) var skillIntakeMessage: String?
+    @ObservationIgnored
+    public var skillImporter: any SkillPackageImporting
 
     private let session: SessionModel
     private let activity: ActivityModel?
@@ -38,10 +46,41 @@ public final class AssetEditorModel {
     private var originalFavorite = false
     private var originalBody = ""
     private var originalContent: JSONValue?
+    private var defaultSkillBody: String?
+    private var skillDraft: SkillPackageDraft?
 
-    public init(session: SessionModel, activity: ActivityModel? = nil) {
+    public init(
+        session: SessionModel,
+        activity: ActivityModel? = nil,
+        skillImporter: (any SkillPackageImporting)? = nil
+    ) {
         self.session = session
         self.activity = activity
+        self.skillImporter = skillImporter ?? LiveSkillPackageImporter()
+    }
+
+    /// Files currently in the skill draft. `body` is the root `SKILL.md` text.
+    public var skillFiles: [SkillPackageFile] { skillFilesSnapshot() }
+
+    public var skillFrontmatter: SkillFrontmatter {
+        guard let text = skillFilesSnapshot().first(where: { $0.relativePath == "SKILL.md" })?.text else {
+            return SkillFrontmatter(
+                name: nil,
+                description: nil,
+                disableModelInvocation: nil,
+                body: "",
+                issues: [SkillIntakeError.missingSkillMarkdown.errorDescription ?? "缺少 SKILL.md"]
+            )
+        }
+        return SkillPackageEditing.frontmatter(text)
+    }
+
+    /// Preview issues. Save is refused while this list is non-empty.
+    public var skillIssues: [String] {
+        SkillPackageEditing.issues(
+            files: skillFilesSnapshot(),
+            slug: slug.trimmingCharacters(in: .whitespacesAndNewlines)
+        )
     }
 
     public var presentsSuccess: Bool {
@@ -64,6 +103,7 @@ public final class AssetEditorModel {
         guard self.assetID != normalized else { return }
         requestID += 1
         self.assetID = normalized?.isEmpty == true ? nil : normalized
+        draftKind = nil
         asset = nil
         headRevision = nil
         baseRevisionID = nil
@@ -73,6 +113,179 @@ public final class AssetEditorModel {
         failure = nil
         phase = .idle
         clearDraft()
+    }
+
+    /// Starts a local draft with the complete request shape required by the selected kind.
+    /// No Prompt conversion or server mutation happens until `createAssetAndRevision` is called.
+    public func beginNewDraft(kind: AssetKind) {
+        requestID += 1
+        assetID = nil
+        asset = nil
+        draftKind = kind
+        headRevision = nil
+        baseRevisionID = nil
+        savedRevision = nil
+        revisionSaved = false
+        baseConflict = false
+        failure = nil
+        phase = .ready
+        clearDraft()
+        tagsText = kind.rawValue
+
+        switch kind {
+        case .prompt:
+            content = .object([
+                "kind": .string("prompt"),
+                "description": .null,
+                "body": .string(""),
+                "variables": .array([]),
+            ])
+        case .command:
+            content = .object([
+                "kind": .string("command"),
+                "callName": .string("new-command"),
+                "description": .null,
+                "argumentHint": .null,
+                "body": .string(""),
+                "parameters": .array([]),
+                "invocation": .string("userOnly"),
+                "disableModelInvocation": .bool(true),
+                "nativeEntry": .object([
+                    "claudeCommand": .bool(true),
+                    "grokCommand": .bool(false),
+                    "codexPreset": .bool(false),
+                ]),
+                "codexPreset": .null,
+            ])
+        case .skill:
+            let draft = SkillPackageEditor.manualDraft(slug: "new-skill", description: "Agent Hub Skill")
+            defaultSkillBody = draft.file("SKILL.md")?.text
+            selectedSkillPath = "SKILL.md"
+            skillIntakeMessage = nil
+            adoptDraft(draft)
+        case .rule:
+            body = "Prefer small, reviewable changes.\n"
+            content = .object([
+                "kind": .string("rule"),
+                "body": .string(body),
+                "pathPatterns": .array([.string("**/*")]),
+                "matchBase": .string("project"),
+                "triggerEvents": .array([.string("read"), .string("write")]),
+                "scope": .string("project"),
+                "targets": .array([
+                    .object([
+                        "product": .string("claude"),
+                        "nativeEntry": .string("paths"),
+                    ]),
+                ]),
+                "perTargetOptions": .array([]),
+            ])
+        }
+    }
+
+    /// Creates the Asset once, then appends its first Revision. If only the Asset succeeds,
+    /// the same typed draft remains dirty and a retry calls only `createRevision`.
+    @discardableResult
+    public func createAssetAndRevision() async -> Revision? {
+        guard let kind = draftKind, let api = session.api else {
+            failMutation(saveFailure(action: "asset.create"))
+            return nil
+        }
+        synchronizeNewDraftMetadata()
+        if draftKind == .skill, !skillIssues.isEmpty {
+            failMutation(
+                PresentedFailure(
+                    code: "INVALID_REQUEST",
+                    message: skillIssues.joined(separator: "\n"),
+                    status: nil
+                ),
+                action: "asset.create",
+                resourceID: assetID
+            )
+            return nil
+        }
+        let trimmedTitle = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        let trimmedSlug = slug.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmedTitle.isEmpty, PromptText.isSlug(trimmedSlug),
+              !body.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+              content != nil
+        else {
+            failMutation(
+                PresentedFailure(
+                    code: "INVALID_REQUEST",
+                    message: "需要标题、合法 slug（小写字母、数字和短横线）和非空正文。",
+                    status: nil
+                ),
+                action: "asset.create",
+                resourceID: assetID
+            )
+            return nil
+        }
+
+        if assetID == nil {
+            requestID += 1
+            let request = requestID
+            let description = summary.trimmingCharacters(in: .whitespacesAndNewlines)
+            let tags = tagsText.split(separator: ",").map {
+                $0.trimmingCharacters(in: .whitespacesAndNewlines)
+            }.filter { !$0.isEmpty }
+            beginSave()
+            do {
+                let created = try await api.createAsset(
+                    CreateAssetRequest(
+                        kind: kind.rawValue,
+                        slug: trimmedSlug,
+                        title: trimmedTitle,
+                        description: description.isEmpty ? nil : description,
+                        tags: tags,
+                        favorite: favorite,
+                        source: nil
+                    ),
+                    idempotencyKey: SessionModel.idempotencyKey()
+                )
+                guard requestID == request, draftKind == kind, assetID == nil else {
+                    endSave()
+                    return nil
+                }
+                assetID = created.id.raw
+                asset = created
+                baseRevisionID = created.headRevisionId?.raw
+                applyOriginalMetadata(created)
+                phase = .ready
+                failure = nil
+                endSave()
+                activity?.record(
+                    action: "asset.create",
+                    summary: "\(kind.rawValue) Asset 已创建，等待首个 Revision。",
+                    resourceID: created.id.raw,
+                    outcome: .succeeded
+                )
+            } catch {
+                guard requestID == request, draftKind == kind, assetID == nil else {
+                    endSave()
+                    return nil
+                }
+                endSave()
+                failMutation(HubFailureMap.present(error), action: "asset.create")
+                return nil
+            }
+        }
+
+        guard asset?.kind.raw == kind.rawValue else {
+            failMutation(
+                PresentedFailure(
+                    code: "INVALID_REQUEST",
+                    message: "服务端返回的 Asset 类型与新建草稿不一致；未发送 Revision。",
+                    status: nil
+                ),
+                action: "revision.create",
+                resourceID: assetID
+            )
+            return nil
+        }
+        guard let revision = await saveRevision() else { return nil }
+        await reloadCreatedAssetHead(fallback: revision)
+        return savedRevision ?? revision
     }
 
     public func load(assetID: String) async {
@@ -171,6 +384,21 @@ public final class AssetEditorModel {
         guard let assetID, let api = session.api else {
             failMutation(saveFailure(action: "revision.create"))
             return nil
+        }
+        if editingSkill {
+            projectSkillContent()
+            if !skillIssues.isEmpty {
+                failMutation(
+                    PresentedFailure(
+                        code: "INVALID_REQUEST",
+                        message: skillIssues.joined(separator: "\n"),
+                        status: nil
+                    ),
+                    action: "revision.create",
+                    resourceID: assetID
+                )
+                return nil
+            }
         }
         guard let contentToSave = contentForSaving() else {
             let presented = PresentedFailure(
@@ -301,27 +529,81 @@ public final class AssetEditorModel {
         }
     }
 
+    private func reloadCreatedAssetHead(fallback revision: Revision) async {
+        guard let assetID, let api = session.api else { return }
+        requestID += 1
+        let request = requestID
+        do {
+            let fetchedAsset = try await api.asset(id: assetID)
+            guard fetchedAsset.id.raw == assetID,
+                  let headID = fetchedAsset.headRevisionId?.raw
+            else {
+                throw HubClientError.decoding("created asset response has no Head revision")
+            }
+            let fetchedHead = try await api.revision(assetId: assetID, revisionId: headID)
+            guard fetchedHead.assetId.raw == assetID else {
+                throw HubClientError.decoding("revision response asset id does not match the request")
+            }
+            guard requestID == request, self.assetID == assetID else { return }
+            asset = fetchedAsset
+            headRevision = fetchedHead
+            baseRevisionID = fetchedHead.id.raw
+            savedRevision = fetchedHead
+            revisionSaved = true
+            applyMetadataDraft(fetchedAsset)
+            applyOriginalMetadata(fetchedAsset)
+            applyRevisionDraft(fetchedHead)
+            phase = .ready
+            failure = nil
+        } catch {
+            guard requestID == request, self.assetID == assetID else { return }
+            // The Revision mutation already succeeded. Keep that fact and the returned
+            // Revision even when the confirmation reads fail; never repeat either mutation.
+            headRevision = revision
+            baseRevisionID = revision.id.raw
+            savedRevision = revision
+            revisionSaved = true
+            phase = .ready
+            failure = HubFailureMap.present(error)
+        }
+    }
+
+    private func synchronizeNewDraftMetadata() {
+        guard let kind = draftKind, case var .object(object)? = content else { return }
+        let description = summary.trimmingCharacters(in: .whitespacesAndNewlines)
+        switch kind {
+        case .prompt:
+            object["description"] = description.isEmpty ? .null : .string(description)
+        case .command:
+            object["callName"] = .string(slug.trimmingCharacters(in: .whitespacesAndNewlines))
+            object["description"] = description.isEmpty ? .null : .string(description)
+        case .skill:
+            applySkillTemplateIfUntouched()
+            let files = skillFilesSnapshot()
+            object["description"] = .string(skillContentDescription(for: files))
+            object["files"] = .array(files.map(Self.skillFileValue))
+            if object["requiredSemantics"] == nil {
+                object["requiredSemantics"] = Self.defaultSkillSemantics
+            }
+            if object["optionalExtensions"] == nil {
+                object["optionalExtensions"] = .array([])
+            }
+        case .rule:
+            break
+        }
+        content = .object(object)
+    }
+
     private func contentForSaving() -> JSONValue? {
+        if editingSkill {
+            let files = skillFilesSnapshot()
+            guard files.contains(where: { $0.relativePath == "SKILL.md" }) else { return nil }
+            return skillJSON(files: files, description: skillContentDescription(for: files))
+        }
         guard case var .object(object)? = content else { return nil }
         switch asset?.kind.raw {
         case "prompt", "command", "rule":
             object["body"] = .string(body)
-        case "skill":
-            guard case var .array(files)? = object["files"],
-                  let index = files.firstIndex(where: {
-                      guard case let .object(file) = $0,
-                            case let .string(path)? = file["relativePath"]
-                      else { return false }
-                      return path == "SKILL.md" || path.hasSuffix("/SKILL.md")
-                  }),
-                  case var .object(file) = files[index]
-            else { return nil }
-            file["text"] = .string(body)
-            file["byteLength"] = .number(Double(body.utf8.count))
-            let digest = SHA256.hash(data: Data(body.utf8)).map { String(format: "%02x", $0) }.joined()
-            file["digest"] = .string(digest)
-            files[index] = .object(file)
-            object["files"] = .array(files)
         default:
             break
         }
@@ -346,7 +628,30 @@ public final class AssetEditorModel {
     }
 
     private func applyRevisionDraft(_ revision: Revision?) {
-        body = Self.textBody(of: revision) ?? ""
+        if let revision, case let .skill(skill) = revision.content {
+            let files = skill.files.map {
+                SkillPackageFile(
+                    relativePath: $0.relativePath,
+                    text: $0.text ?? "",
+                    mediaType: $0.mediaType,
+                    executable: $0.executable
+                )
+            }
+            skillDraft = SkillPackageDraft(
+                suggestedSlug: asset?.slug ?? slug,
+                description: skill.description,
+                files: files
+            )
+            body = files.first { $0.relativePath == "SKILL.md" }?.text ?? ""
+            defaultSkillBody = nil
+            if skillDraft?.file(selectedSkillPath) == nil {
+                selectedSkillPath = "SKILL.md"
+            }
+        } else {
+            skillDraft = nil
+            defaultSkillBody = nil
+            body = Self.textBody(of: revision) ?? ""
+        }
         content = revision.flatMap { Self.jsonContent(of: $0) }
         originalBody = body
         originalContent = content
@@ -367,6 +672,11 @@ public final class AssetEditorModel {
         originalFavorite = false
         originalBody = ""
         originalContent = nil
+        defaultSkillBody = nil
+        skillDraft = nil
+        selectedSkillPath = "SKILL.md"
+        skillIntakeMessage = nil
+        githubSkillURL = ""
     }
 
     private func failFetch(_ presented: PresentedFailure, preserving: Bool) {
@@ -417,6 +727,242 @@ public final class AssetEditorModel {
     private func endSave() {
         saveCount = max(0, saveCount - 1)
         isSaving = saveCount > 0
+    }
+
+    private static func utf8Digest(_ text: String) -> String {
+        SHA256.hash(data: Data(text.utf8)).map { String(format: "%02x", $0) }.joined()
+    }
+
+    /// Rewrites the untouched manual template when slug, title, or summary changes.
+    public func refreshSkillTemplateFromMetadata() {
+        guard editingSkill else { return }
+        applySkillTemplateIfUntouched()
+    }
+
+    public func noteSkillIntake(_ message: String) {
+        skillIntakeMessage = message
+    }
+
+    /// Reads a chosen skill root. The caller must already hold the security scope.
+    public func importLocalSkillDirectory(url: URL) {
+        skillIntakeMessage = nil
+        do {
+            adoptImported(try skillImporter.readLocalDirectory(url: url))
+        } catch {
+            skillIntakeMessage = SkillPackageEditing.intakeMessage(error)
+        }
+    }
+
+    public func importGitHubSkill() async {
+        skillIntakeMessage = nil
+        do {
+            adoptImported(try await skillImporter.importGitHub(urlString: githubSkillURL))
+        } catch {
+            skillIntakeMessage = SkillPackageEditing.intakeMessage(error)
+        }
+    }
+
+    public func addSkillFile(relativePath: String, text: String, executable: Bool) {
+        mutateSkillDraft(select: relativePath) { draft in
+            try SkillPackageEditing.add(draft, relativePath: relativePath, text: text, executable: executable)
+        }
+    }
+
+    public func removeSkillFile(relativePath: String) {
+        mutateSkillDraft { draft in
+            try SkillPackageEditing.remove(draft, relativePath: relativePath)
+        }
+    }
+
+    public func replaceSkillFile(relativePath: String, text: String) {
+        mutateSkillDraft { draft in
+            try SkillPackageEditing.replace(draft, relativePath: relativePath, text: text)
+        }
+    }
+
+    public func setSkillExecutable(relativePath: String, executable: Bool) {
+        mutateSkillDraft { draft in
+            try SkillPackageEditing.setExecutable(draft, relativePath: relativePath, executable: executable)
+        }
+    }
+
+    private var editingSkill: Bool {
+        draftKind == .skill || asset?.kind.raw == "skill"
+    }
+
+    private func resolvedSkillDescription() -> String {
+        let summaryText = summary.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !summaryText.isEmpty { return summaryText }
+        let titleText = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !titleText.isEmpty { return titleText }
+        return "Agent Hub Skill"
+    }
+
+    private func applySkillTemplateIfUntouched() {
+        guard let template = defaultSkillBody, body == template else { return }
+        let description = resolvedSkillDescription()
+        let trimmedSlug = slug.trimmingCharacters(in: .whitespacesAndNewlines)
+        let slugForTemplate = PromptText.isSlug(trimmedSlug) ? trimmedSlug : "new-skill"
+        let generated = SkillPackageEditor.manualTemplate(slug: slugForTemplate, description: description)
+        let base = draftIncludingBody() ?? SkillPackageEditor.manualDraft(slug: slugForTemplate, description: description)
+        guard let replaced = try? SkillPackageEditing.replace(base, relativePath: "SKILL.md", text: generated) else { return }
+        var updated = replaced
+        updated.description = description
+        updated.suggestedSlug = slugForTemplate
+        defaultSkillBody = generated
+        adoptDraft(updated)
+    }
+
+    private func adoptImported(_ draft: SkillPackageDraft) {
+        defaultSkillBody = nil
+        adoptDraft(draft, select: "SKILL.md")
+        let trimmedSlug = slug.trimmingCharacters(in: .whitespacesAndNewlines)
+        if trimmedSlug.isEmpty {
+            let suggested = draft.suggestedSlug.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !suggested.isEmpty { slug = suggested }
+        }
+        if summary.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            let suggested = draft.description.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !suggested.isEmpty { summary = suggested }
+        }
+        skillIntakeMessage = nil
+    }
+
+    private func adoptDraft(_ draft: SkillPackageDraft, select path: String? = nil) {
+        skillDraft = draft
+        if let skill = draft.file("SKILL.md") {
+            body = skill.text
+        }
+        if let path {
+            selectedSkillPath = path
+        } else if draft.file(selectedSkillPath) == nil {
+            selectedSkillPath = "SKILL.md"
+        }
+        projectSkillContent()
+    }
+
+    private func mutateSkillDraft(
+        select path: String? = nil,
+        _ mutate: (SkillPackageDraft) throws -> SkillPackageDraft
+    ) {
+        guard let draft = draftIncludingBody() else { return }
+        do {
+            let updated = try mutate(draft)
+            if let current = updated.file("SKILL.md")?.text, current != body {
+                defaultSkillBody = nil
+            }
+            adoptDraft(updated, select: path)
+            skillIntakeMessage = nil
+        } catch {
+            skillIntakeMessage = SkillPackageEditing.intakeMessage(error)
+        }
+    }
+
+    private func projectSkillContent() {
+        let files = skillFilesSnapshot()
+        content = skillJSON(files: files, description: skillContentDescription(for: files))
+    }
+
+    private func skillContentDescription(for files: [SkillPackageFile]) -> String {
+        let markdown = files.first { $0.relativePath == "SKILL.md" }?.text ?? ""
+        let parsed = SkillPackageEditing.frontmatter(markdown)
+        if let description = parsed.description,
+           !description.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            return description
+        }
+        return resolvedSkillDescription()
+    }
+
+    private func skillJSON(files: [SkillPackageFile], description: String) -> JSONValue {
+        var object: [String: JSONValue]
+        if case let .object(current)? = content {
+            object = current
+        } else {
+            object = [:]
+        }
+        object["kind"] = .string("skill")
+        object["description"] = .string(description)
+        if object["requiredSemantics"] == nil {
+            object["requiredSemantics"] = Self.defaultSkillSemantics
+        }
+        if object["optionalExtensions"] == nil {
+            object["optionalExtensions"] = .array([])
+        }
+        object["files"] = .array(files.map(Self.skillFileValue))
+        return .object(object)
+    }
+
+    private func skillFilesSnapshot() -> [SkillPackageFile] {
+        if var draft = skillDraft {
+            if let index = draft.files.firstIndex(where: { $0.relativePath == "SKILL.md" }) {
+                draft.files[index].text = body
+            }
+            return draft.files
+        }
+        var files = skillFilesFromContent()
+        if let index = files.firstIndex(where: { $0.relativePath == "SKILL.md" }) {
+            files[index].text = body
+        }
+        return files
+    }
+
+    private func draftIncludingBody() -> SkillPackageDraft? {
+        if var draft = skillDraft {
+            if let index = draft.files.firstIndex(where: { $0.relativePath == "SKILL.md" }) {
+                draft.files[index].text = body
+            }
+            return draft
+        }
+        let files = skillFilesSnapshot()
+        guard !files.isEmpty else { return nil }
+        return SkillPackageDraft(
+            suggestedSlug: slug,
+            description: resolvedSkillDescription(),
+            files: files
+        )
+    }
+
+    private func skillFilesFromContent() -> [SkillPackageFile] {
+        guard case let .object(object)? = content,
+              case let .array(files)? = object["files"]
+        else { return [] }
+        return files.compactMap { value in
+            guard case let .object(file) = value,
+                  case let .string(path)? = file["relativePath"],
+                  case let .string(mediaType)? = file["mediaType"],
+                  case let .bool(executable)? = file["executable"]
+            else { return nil }
+            let text: String
+            if case let .string(value)? = file["text"] {
+                text = value
+            } else {
+                text = ""
+            }
+            return SkillPackageFile(
+                relativePath: path,
+                text: text,
+                mediaType: mediaType,
+                executable: executable
+            )
+        }
+    }
+
+    private static let defaultSkillSemantics: JSONValue = .object([
+        "invocation": .string("userOnly"),
+        "toolAuthorization": .bool(false),
+        "subAgent": .bool(false),
+        "dynamicPreprocess": .bool(false),
+    ])
+
+    private static func skillFileValue(_ file: SkillPackageFile) -> JSONValue {
+        .object([
+            "relativePath": .string(file.relativePath),
+            "byteLength": .number(Double(file.byteLength)),
+            "digest": .string(utf8Digest(file.text)),
+            "mediaType": .string(file.mediaType),
+            "executable": .bool(file.executable),
+            "text": .string(file.text),
+        ])
     }
 
     private static func jsonContent(of revision: Revision) -> JSONValue? {

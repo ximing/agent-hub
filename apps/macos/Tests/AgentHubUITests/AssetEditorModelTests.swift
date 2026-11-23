@@ -24,7 +24,7 @@ final class AssetEditorModelTests: XCTestCase {
         fake.revisionResults["\(asset.id.raw)/\(ModelTestIDs.revision1)"] = .success(original)
         await app.editor.load(assetID: asset.id.raw)
 
-        let body = "你好，Skill\n{{topic}} 🙂\n"
+        let body = "---\nname: review\ndescription: \"你好，Skill 🙂\"\n---\n\n{{topic}}\n"
         app.editor.body = body
         let saved = try ModelTestFixtures.skillRevision(
             assetID: asset.id.raw,
@@ -54,6 +54,67 @@ final class AssetEditorModelTests: XCTestCase {
         let oldJSONDigest = SHA256.hash(data: jsonStringData).map { String(format: "%02x", $0) }.joined()
         XCTAssertNotEqual(expectedDigest, oldJSONDigest)
         XCTAssertEqual(file["digest"], .string(expectedDigest))
+    }
+
+    func testOpeningSkillRevisionLoadsEveryFile() async throws {
+        let fake = FakeHub()
+        let app = try await makeModelTestApp(fake: fake)
+        let skill = "---\nname: review\ndescription: Debug skill\n---\n\nUse it.\n"
+        let script = "echo ok\n"
+        let asset = try ModelTestFixtures.asset(
+            id: ModelTestIDs.skillAsset,
+            kind: "skill",
+            head: ModelTestIDs.revision1
+        )
+        let revision = try modelDecode(Revision.self, [
+            "id": ModelTestIDs.revision1,
+            "assetId": asset.id.raw,
+            "kind": "skill",
+            "baseRevisionId": NSNull(),
+            "contentDigest": ModelTestFixtures.digest,
+            "sourceObjectKey": NSNull(),
+            "manifest": [],
+            "content": [
+                "kind": "skill",
+                "description": "Debug skill",
+                "requiredSemantics": [
+                    "invocation": "userOnly",
+                    "toolAuthorization": false,
+                    "subAgent": false,
+                    "dynamicPreprocess": false,
+                ],
+                "optionalExtensions": [],
+                "files": [
+                    [
+                        "relativePath": "SKILL.md",
+                        "byteLength": skill.utf8.count,
+                        "digest": SHA256.hash(data: Data(skill.utf8)).map { String(format: "%02x", $0) }.joined(),
+                        "mediaType": "text/markdown",
+                        "executable": false,
+                        "text": skill,
+                    ],
+                    [
+                        "relativePath": "scripts/run.sh",
+                        "byteLength": script.utf8.count,
+                        "digest": SHA256.hash(data: Data(script.utf8)).map { String(format: "%02x", $0) }.joined(),
+                        "mediaType": "text/x-shellscript",
+                        "executable": true,
+                        "text": script,
+                    ],
+                ],
+            ],
+            "createdAt": ModelTestFixtures.timestamp,
+        ])
+        fake.assetResults[asset.id.raw] = .success(asset)
+        fake.revisionResults["\(asset.id.raw)/\(ModelTestIDs.revision1)"] = .success(revision)
+
+        await app.editor.load(assetID: asset.id.raw)
+
+        XCTAssertEqual(app.editor.body, skill)
+        XCTAssertEqual(app.editor.skillFiles.map(\.relativePath), ["SKILL.md", "scripts/run.sh"])
+        XCTAssertEqual(app.editor.skillFiles.first { $0.relativePath == "scripts/run.sh" }?.executable, true)
+        XCTAssertEqual(app.editor.skillFiles.first { $0.relativePath == "scripts/run.sh" }?.text, script)
+        XCTAssertTrue(app.editor.skillIssues.isEmpty)
     }
 
     func testRevisionConflictPreservesBodyContentAndBase() async throws {
