@@ -542,4 +542,127 @@ describe('compileFixture skills', () => {
     const mismatched = files.map((file) => (file.relativePath === 'refs/note.txt' ? { ...file, digest: '0'.repeat(64) } : file));
     expect(twice(skillRequest('claude', mismatched)).files).toEqual([]);
   });
+
+  it('parses a folded skill description and does not rewrite the file', () => {
+    const text = [
+      '---',
+      'name: inwit',
+      'description: >',
+      '  Operate the Inwit learning app over HTTP: capture notes, create documents,',
+      '  chat-to-cards, review queues, search, topics, maps, and jobs.',
+      '---',
+      '',
+      '# Inwit',
+      '',
+    ].join('\n');
+    const parsed = parseFrontmatterDocument(text);
+    expect(parsed.ok).toBe(true);
+    if (!parsed.ok) return;
+    expect(parsed.value.values.name).toBe('inwit');
+    expect(parsed.value.values.description).toBe(
+      'Operate the Inwit learning app over HTTP: capture notes, create documents, chat-to-cards, review queues, search, topics, maps, and jobs.\n',
+    );
+    expect(parsed.value.values.description).toContain('Operate the Inwit learning app over HTTP');
+    expect(parsed.value.body).toBe('\n# Inwit\n');
+
+    const request = {
+      ...skillRequest('claude', [
+        {
+          relativePath: 'SKILL.md',
+          mediaType: 'text/markdown',
+          executable: false,
+          text,
+          byteLength: utf8ByteLength(text),
+          digest: createHash('sha256').update(text, 'utf8').digest('hex'),
+        },
+      ]),
+      slug: 'inwit',
+    };
+    const shaped = twice(request);
+    expect(shaped.files.map((file) => file.text)).toEqual([text]);
+    expect(shaped.deployable).toBe(false);
+    expect(compileForDeployment(request).files).toEqual([]);
+  });
+});
+
+describe('parseFrontmatterDocument block scalars', () => {
+  it('folds, preserves literal newlines, and strips the final newline for >- and |-', () => {
+    const folded = parseFrontmatterDocument(
+      ['---', 'description: >', '  first line', '  second line', '', '  third line', '---', ''].join('\n'),
+    );
+    expect(folded.ok).toBe(true);
+    if (folded.ok) expect(folded.value.values.description).toBe('first line second line\nthird line\n');
+
+    const strippedFold = parseFrontmatterDocument(
+      ['---', 'description: >-', '  first line', '  second line', '', '  third line', '---', ''].join('\n'),
+    );
+    expect(strippedFold.ok).toBe(true);
+    if (strippedFold.ok) expect(strippedFold.value.values.description).toBe('first line second line\nthird line');
+
+    const literal = parseFrontmatterDocument(
+      ['---', 'description: |', '  first', '    nested', '', '  third', '---', ''].join('\n'),
+    );
+    expect(literal.ok).toBe(true);
+    if (literal.ok) expect(literal.value.values.description).toBe('first\n  nested\n\nthird\n');
+
+    const strippedLiteral = parseFrontmatterDocument(
+      ['---', 'description: |-', '  first', '  second', '', '  third', '---', ''].join('\n'),
+    );
+    expect(strippedLiteral.ok).toBe(true);
+    if (strippedLiteral.ok) expect(strippedLiteral.value.values.description).toBe('first\nsecond\n\nthird');
+
+    const kept = parseFrontmatterDocument(
+      [
+        '---',
+        'description: |',
+        '  keep: colon "quotes" and | pipes',
+        'name: inwit',
+        'disable-model-invocation: false',
+        '---',
+        '',
+      ].join('\n'),
+    );
+    expect(kept.ok).toBe(true);
+    if (kept.ok) {
+      expect(kept.value.values.description).toBe('keep: colon "quotes" and | pipes\n');
+      expect(kept.value.values.name).toBe('inwit');
+      expect(kept.value.values['disable-model-invocation']).toBe(false);
+    }
+  });
+
+  it('requires continuation lines to be indented deeper than the key', () => {
+    const stopped = parseFrontmatterDocument(
+      ['---', 'description: >', '  hello', '  world', 'name: inwit', '---', ''].join('\n'),
+    );
+    expect(stopped.ok).toBe(true);
+    if (stopped.ok) {
+      expect(stopped.value.values.description).toBe('hello world\n');
+      expect(stopped.value.values.name).toBe('inwit');
+    }
+
+    const flat = parseFrontmatterDocument(['---', 'description: >', 'hello', '---', ''].join('\n'));
+    expect(flat.ok).toBe(false);
+
+    const sameIndent = parseFrontmatterDocument(['---', 'description: |', 'hello', '---', ''].join('\n'));
+    expect(sameIndent.ok).toBe(false);
+  });
+
+  it('still rejects unterminated quotes, tabs, and illegal scalars', () => {
+    const rejected = [
+      '---\ndescription: "unterminated\n---\n',
+      "---\ndescription: 'unterminated\n---\n",
+      '---\nname:\tbad\n---\n',
+      '---\ndescription: >\n\thello\n---\n',
+      '---\ndescription: yes\n---\n',
+      '---\ndescription: [unterminated\n---\n',
+      '---\ndescription: >+\n  hello\n---\n',
+      '---\ndescription: |2\n  hello\n---\n',
+      '---\ndescription: > hello\n---\n',
+      '---\ndescription: | hello\n---\n',
+    ];
+    for (const text of rejected) {
+      const parsed = parseFrontmatterDocument(text);
+      expect(parsed.ok).toBe(false);
+    }
+  });
 });

@@ -39,11 +39,15 @@ export function parseFrontmatterDocument(text: string): YamlResult<ParsedFrontma
   return { ok: true, value: { values: parsed.value, body } };
 }
 
+type BlockHeader = { readonly style: 'folded' | 'literal'; readonly chomp: 'clip' | 'strip' };
+
 function parseFrontmatterBody(head: string): YamlResult<Readonly<Record<string, YamlValue>>> {
   const values: Record<string, YamlValue> = {};
   let listKey: string | null = null;
   const lines = head.length === 0 ? [] : head.split('\n');
-  for (const line of lines) {
+  for (let index = 0; index < lines.length; index += 1) {
+    const line = lines[index];
+    if (line === undefined) return { ok: false, error: 'YAML frontmatter line is missing' };
     if (line.includes('\t')) return { ok: false, error: 'YAML frontmatter contains a tab' };
     if (line.startsWith('  - ')) {
       if (listKey === null) return { ok: false, error: 'YAML list item has no key' };
@@ -71,6 +75,14 @@ function parseFrontmatterBody(head: string): YamlResult<Readonly<Record<string, 
       listKey = key;
       continue;
     }
+    const header = parseBlockHeader(raw);
+    if (header !== null) {
+      const block = readBlockScalar(lines, index + 1, header);
+      if (!block.ok) return block;
+      values[key] = block.value;
+      index = block.nextIndex - 1;
+      continue;
+    }
     const scalar = parseScalar(raw);
     if (!scalar.ok) return scalar;
     if (typeof scalar.value !== 'string' && typeof scalar.value !== 'boolean') {
@@ -79,6 +91,90 @@ function parseFrontmatterBody(head: string): YamlResult<Readonly<Record<string, 
     values[key] = scalar.value;
   }
   return { ok: true, value: values };
+}
+
+function parseBlockHeader(raw: string): BlockHeader | null {
+  if (raw === '>') return { style: 'folded', chomp: 'clip' };
+  if (raw === '>-') return { style: 'folded', chomp: 'strip' };
+  if (raw === '|') return { style: 'literal', chomp: 'clip' };
+  if (raw === '|-') return { style: 'literal', chomp: 'strip' };
+  return null;
+}
+
+function readBlockScalar(
+  lines: readonly string[],
+  start: number,
+  header: BlockHeader,
+): { ok: true; readonly value: string; readonly nextIndex: number } | { ok: false; readonly error: string } {
+  const content: string[] = [];
+  let index = start;
+  for (; index < lines.length; index += 1) {
+    const line = lines[index];
+    if (line === undefined) return { ok: false, error: 'YAML frontmatter line is missing' };
+    if (line.includes('\t')) return { ok: false, error: 'YAML frontmatter contains a tab' };
+    const spaces = leadingSpaces(line);
+    if (spaces === line.length) {
+      content.push('');
+      continue;
+    }
+    // Keys stay at column 0. A continuation has to be indented deeper than its key.
+    if (spaces < 1) break;
+    content.push(line);
+  }
+  const stripped = stripBlockIndent(content);
+  if (!stripped.ok) return stripped;
+  const rendered = header.style === 'folded' ? foldBlock(stripped.value) : literalBlock(stripped.value);
+  return { ok: true, value: applyChomp(rendered, header.chomp), nextIndex: index };
+}
+
+function stripBlockIndent(lines: readonly string[]): YamlResult<readonly string[]> {
+  let indent = Number.POSITIVE_INFINITY;
+  for (const line of lines) {
+    if (line.length === 0) continue;
+    const spaces = leadingSpaces(line);
+    if (spaces < indent) indent = spaces;
+  }
+  if (!Number.isFinite(indent)) return { ok: true, value: lines };
+  if (indent < 1) return { ok: false, error: 'YAML block scalar is not indented' };
+  return { ok: true, value: lines.map((line) => (line.length === 0 ? '' : line.slice(indent))) };
+}
+
+function leadingSpaces(line: string): number {
+  let count = 0;
+  while (line.charCodeAt(count) === 0x20) count += 1;
+  return count;
+}
+
+// `>` joins adjacent non-empty lines with one space. A blank line becomes a newline.
+// Clip keeps one trailing newline. `-` strips trailing newlines.
+function foldBlock(lines: readonly string[]): string {
+  let text = '';
+  let join = false;
+  for (const line of lines) {
+    if (line.length === 0) {
+      text += '\n';
+      join = false;
+      continue;
+    }
+    if (join) text += ' ';
+    text += line;
+    join = true;
+  }
+  if (text.length === 0) return '';
+  return text.endsWith('\n') ? text : `${text}\n`;
+}
+
+function literalBlock(lines: readonly string[]): string {
+  if (lines.length === 0) return '';
+  return `${lines.join('\n')}\n`;
+}
+
+function applyChomp(text: string, chomp: 'clip' | 'strip'): string {
+  let end = text.length;
+  while (end > 0 && text.charCodeAt(end - 1) === 0x0a) end -= 1;
+  const trimmed = text.slice(0, end);
+  if (chomp === 'strip' || text.length === 0) return trimmed;
+  return `${trimmed}\n`;
 }
 
 function parseScalar(raw: string): YamlResult<string | boolean> {
