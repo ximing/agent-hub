@@ -1,3 +1,4 @@
+import AgentHubContract
 import AgentHubCore
 import Foundation
 import XCTest
@@ -261,6 +262,301 @@ final class HubAPIClientTests: XCTestCase {
         XCTAssertEqual(binding.scope, .known(.user))
     }
 
+    func testAssetReadUpdateFiltersAndRevisionHistory() async throws {
+        let transport = ScriptTransport([
+            { request in
+                self.expect(request, method: "GET", path: HubAPIClient.Path.asset(self.assetID))
+                return self.json(request, status: 200, body: self.assetJSON(kind: "prompt"))
+            },
+            { request in
+                self.expect(request, method: "PATCH", path: HubAPIClient.Path.asset(self.assetID))
+                let body = try self.object(request)
+                XCTAssertEqual(body["title"] as? String, "Updated title")
+                XCTAssertTrue(body["description"] is NSNull)
+                XCTAssertTrue(body["source"] is NSNull)
+                XCTAssertEqual(body["favorite"] as? Bool, true)
+                XCTAssertNil(body["slug"])
+                XCTAssertNil(body["tags"])
+                XCTAssertNil(body["kind"])
+                return self.json(request, status: 200, body: self.assetJSON(kind: "prompt"))
+            },
+            { request in
+                self.expect(request, method: "GET", path: HubAPIClient.Path.assetRevisions(self.assetID))
+                let items = URLComponents(url: try XCTUnwrap(request.url), resolvingAgainstBaseURL: false)?.queryItems
+                XCTAssertEqual(items?.first { $0.name == "cursor" }?.value, self.cursor)
+                XCTAssertEqual(items?.first { $0.name == "limit" }?.value, "25")
+                return self.json(
+                    request,
+                    status: 200,
+                    body: #"{"items":[\#(self.revisionJSON)],"nextCursor":"\#(self.cursor)"}"#
+                )
+            },
+            { request in
+                self.expect(request, method: "GET", path: HubAPIClient.Path.assets)
+                let items = URLComponents(url: try XCTUnwrap(request.url), resolvingAgainstBaseURL: false)?.queryItems
+                XCTAssertEqual(items?.first { $0.name == "kind" }?.value, "prompt")
+                XCTAssertEqual(items?.first { $0.name == "tag" }?.value, "swift")
+                XCTAssertEqual(items?.first { $0.name == "favorite" }?.value, "false")
+                XCTAssertEqual(items?.first { $0.name == "cursor" }?.value, self.cursor)
+                XCTAssertEqual(items?.first { $0.name == "limit" }?.value, "10")
+                return self.json(request, status: 200, body: self.assetPageJSON(kind: "prompt", cursor: self.cursor))
+            },
+        ])
+        let client = HubAPIClient(baseURL: base, bearerToken: "pat-1", transport: transport)
+
+        let asset = try await client.asset(id: assetID)
+        XCTAssertEqual(asset.id.raw, assetID)
+        let updated = try await client.updateAsset(
+            id: assetID,
+            request: UpdateAssetRequest(
+                title: "Updated title",
+                description: .null,
+                favorite: true,
+                source: .null
+            )
+        )
+        XCTAssertEqual(updated.kind, .known(.prompt))
+
+        let revisions = try await client.listRevisions(
+            assetId: assetID,
+            query: PageQuery(cursor: cursor, limit: 25)
+        )
+        XCTAssertEqual(revisions.items.map(\.id.raw), [revisionID])
+        XCTAssertEqual(revisions.nextCursor?.raw, cursor)
+
+        let filtered = try await client.listAssets(
+            AssetListQuery(kind: "prompt", tag: "swift", favorite: false, cursor: cursor, limit: 10)
+        )
+        XCTAssertEqual(filtered.nextCursor?.raw, cursor)
+    }
+
+    func testDeviceProjectBindingAndAgentProfileRequests() async throws {
+        let device = "66666666-6666-4666-8666-666666666666"
+        let project = "55555555-5555-4555-8555-555555555555"
+        let mapping = "44444444-4444-4444-8444-444444444444"
+        let localInstance = "13131313-1313-4131-8131-131313131313"
+        let profile = "88888888-8888-4888-8888-888888888888"
+        let transport = ScriptTransport([
+            { request in
+                self.expect(request, method: "POST", path: HubAPIClient.Path.devices)
+                let body = try self.object(request)
+                XCTAssertEqual(body["name"] as? String, "Studio Mac")
+                XCTAssertEqual(body.count, 1)
+                return self.json(request, status: 201, body: self.deviceJSON(device))
+            },
+            { request in
+                self.expect(request, method: "POST", path: HubAPIClient.Path.projects)
+                let body = try self.object(request)
+                XCTAssertEqual(body["name"] as? String, "Agent Hub")
+                XCTAssertTrue(body["repositoryHint"] is NSNull)
+                return self.json(request, status: 201, body: self.projectJSON(project))
+            },
+            { request in
+                self.expect(request, method: "PUT", path: HubAPIClient.Path.deviceProject(mapping))
+                let body = try self.object(request)
+                XCTAssertEqual(body["deviceId"] as? String, device)
+                XCTAssertEqual(body["projectId"] as? String, project)
+                XCTAssertEqual(body["localInstanceId"] as? String, localInstance)
+                XCTAssertEqual(body["baseGeneration"] as? String, "0")
+                return self.json(
+                    request,
+                    status: 200,
+                    body: self.deviceProjectJSON(mapping, device: device, project: project, localInstance: localInstance)
+                )
+            },
+            { request in
+                self.expect(request, method: "GET", path: HubAPIClient.Path.binding(self.ownerBinding))
+                XCTAssertNil(request.httpBody)
+                return self.json(request, status: 200, body: self.bindingJSON)
+            },
+            { request in
+                self.expect(request, method: "PATCH", path: HubAPIClient.Path.binding(self.ownerBinding))
+                let body = try self.object(request)
+                XCTAssertEqual(body["baseGeneration"] as? String, self.generation)
+                XCTAssertEqual(body["scope"] as? String, "user")
+                XCTAssertTrue(body["projectId"] is NSNull)
+                XCTAssertEqual(body["enabled"] as? Bool, false)
+                XCTAssertTrue(body["requiredSemantics"] is NSNull)
+                XCTAssertNil(body["targets"])
+                XCTAssertNil(body["revisionSelector"])
+                return self.json(request, status: 200, body: self.bindingJSON)
+            },
+            { request in
+                self.expect(request, method: "DELETE", path: HubAPIClient.Path.binding(self.ownerBinding))
+                XCTAssertNil(request.httpBody)
+                return self.json(request, status: 200, body: self.bindingJSON)
+            },
+            { request in
+                self.expect(
+                    request,
+                    method: "PUT",
+                    path: HubAPIClient.Path.agentProfile(deviceId: device, profileId: profile)
+                )
+                XCTAssertEqual(request.value(forHTTPHeaderField: "Idempotency-Key"), "profile-1")
+                let body = try self.object(request)
+                XCTAssertEqual(body["baseGeneration"] as? String, "0")
+                XCTAssertEqual(body["product"] as? String, "claude")
+                XCTAssertEqual(body["surface"] as? String, "project")
+                XCTAssertEqual(body["support"] as? String, "native_limited")
+                XCTAssertEqual(body["runtimeVerified"] as? Bool, false)
+                XCTAssertTrue(body["capabilitiesDigest"] is NSNull)
+                let evidence = try XCTUnwrap(body["evidence"] as? [[String: Any]])
+                XCTAssertEqual(evidence.count, 1)
+                XCTAssertEqual(evidence[0]["kind"] as? String, "runtime")
+                XCTAssertTrue(evidence[0]["ref"] is NSNull)
+                XCTAssertEqual(evidence[0]["note"] as? String, "discovered locally")
+                return self.json(request, status: 200, body: self.agentProfileJSON(profile, device: device))
+            },
+        ])
+        let client = HubAPIClient(baseURL: base, bearerToken: "pat-1", transport: transport)
+
+        let createdDevice = try await client.createDevice(CreateDeviceRequest(name: "Studio Mac"))
+        XCTAssertEqual(createdDevice.id.raw, device)
+        let createdProject = try await client.createProject(CreateProjectRequest(name: "Agent Hub", repositoryHint: nil))
+        XCTAssertNil(createdProject.repositoryHint)
+        let deviceProject = try await client.putDeviceProject(
+            id: mapping,
+            request: PutDeviceProjectRequest(
+                deviceId: device,
+                projectId: project,
+                localInstanceId: localInstance,
+                baseGeneration: "0"
+            )
+        )
+        XCTAssertEqual(deviceProject.generation.raw, "1")
+
+        let binding = try await client.binding(id: ownerBinding)
+        XCTAssertEqual(binding.id.raw, ownerBinding)
+        let patched = try await client.patchBinding(
+            id: ownerBinding,
+            request: PatchBindingRequest(
+                baseGeneration: generation,
+                scope: "user",
+                projectId: .null,
+                enabled: false,
+                requiredSemantics: .null
+            )
+        )
+        XCTAssertEqual(patched.scope, .known(.user))
+        let deleted = try await client.deleteBinding(id: ownerBinding)
+        XCTAssertEqual(deleted.id.raw, ownerBinding)
+
+        let agentProfile = try await client.putAgentProfile(
+            deviceId: device,
+            profileId: profile,
+            request: PutAgentProfileRequest(
+                baseGeneration: "0",
+                product: "claude",
+                surface: "project",
+                version: "2.0.0",
+                adapterVersion: "2026-11-22",
+                support: "native_limited",
+                evidence: [ProfileEvidenceBody(kind: "runtime", ref: nil, note: "discovered locally")],
+                runtimeVerified: false,
+                capabilitiesDigest: nil
+            ),
+            idempotencyKey: "profile-1"
+        )
+        XCTAssertEqual(agentProfile.support, .known(.nativeLimited))
+        XCTAssertEqual(agentProfile.evidence[0].kind, .known(.runtime))
+    }
+
+    func testRequiredDeploymentKeysAndSyncCursorFailBeforeTransport() async throws {
+        let transport = ScriptTransport([])
+        let client = HubAPIClient(baseURL: base, bearerToken: "pat-1", transport: transport)
+        let planID = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb"
+        let begin = BeginDeploymentBody(
+            planDigest: digest,
+            ownerSetDigest: digest,
+            generations: GenerationSnapshotBody(bindings: [], subscriptions: [], deviceProjects: [], agentProfiles: []),
+            localMappingGeneration: "0",
+            rootIdentityDigest: digest,
+            ownershipBaseline: nil,
+            transactionPreimage: nil
+        )
+        let receipt = SubmitDeploymentReceiptBody(
+            id: "18181818-1818-4181-8181-181818181818",
+            planId: planID,
+            operationId: "cccccccc-cccc-4ccc-8ccc-cccccccccccc",
+            attemptId: "dddddddd-dddd-4ddd-8ddd-dddddddddddd",
+            phase: "filesApplied",
+            groupId: "tg-fixture",
+            ownerSetDigest: digest,
+            outputDigest: nil,
+            fileHashes: [],
+            managementState: "bound",
+            discoveryState: "unknown",
+            discoverySource: nil,
+            runtimeState: "notVerified",
+            error: nil,
+            appliedAt: "2026-11-22T12:05:00Z",
+            ownershipBaseline: nil,
+            transactionPreimage: nil
+        )
+
+        do {
+            _ = try await client.beginDeployment(planId: planID, request: begin)
+            XCTFail("begin without Idempotency-Key must fail")
+        } catch let HubClientError.invalidRequest(message) {
+            XCTAssertTrue(message.contains("Idempotency-Key"))
+        }
+        do {
+            _ = try await client.submitDeploymentReceipt(planId: planID, request: receipt)
+            XCTFail("receipt without Idempotency-Key must fail")
+        } catch let HubClientError.invalidRequest(message) {
+            XCTAssertTrue(message.contains("Idempotency-Key"))
+        }
+        do {
+            _ = try await client.sync(since: nil)
+            XCTFail("sync without since must fail")
+        } catch let HubClientError.invalidRequest(message) {
+            XCTAssertTrue(message.contains("since"))
+        }
+        XCTAssertTrue(transport.recordedRequests().isEmpty)
+    }
+
+    func testLegacyReceiptIdentityIsStableAcrossReconstruction() throws {
+        func makeReceipt(
+            operationId: String = "cccccccc-cccc-4ccc-8ccc-cccccccccccc"
+        ) -> SubmitDeploymentReceiptBody {
+            SubmitDeploymentReceiptBody(
+                planId: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
+                operationId: operationId,
+                attemptId: "dddddddd-dddd-4ddd-8ddd-dddddddddddd",
+                phase: "filesApplied",
+                groupId: "tg-fixture",
+                ownerSetDigest: digest,
+                outputDigest: nil,
+                managementState: "bound",
+                discoveryState: "unknown",
+                discoverySource: nil,
+                runtimeState: "notVerified",
+                appliedAt: "2026-11-22T12:05:00Z",
+                localMappingGeneration: generation
+            )
+        }
+
+        let request = makeReceipt()
+        let retry = makeReceipt()
+        let differentOperation = makeReceipt(operationId: "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee")
+        XCTAssertEqual(request.id, retry.id)
+        XCTAssertNotEqual(request.id, differentOperation.id)
+        XCTAssertTrue(Id.isValid(request.id))
+
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.sortedKeys]
+        let data = try encoder.encode(request)
+        XCTAssertEqual(data, try encoder.encode(retry), "reconstructed retries must keep the same request hash")
+
+        let body = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
+        XCTAssertEqual((body["fileHashes"] as? [Any])?.count, 0)
+        XCTAssertTrue(body["error"] is NSNull)
+        XCTAssertTrue(body["ownershipBaseline"] is NSNull)
+        XCTAssertTrue(body["transactionPreimage"] is NSNull)
+        XCTAssertNil(body["localMappingGeneration"])
+        XCTAssertEqual(request.localMappingGeneration, generation)
+    }
+
     func testURLProtocolInjectionPreservesNotFound() async throws {
         HubStubURLProtocol.setHandler { _ in
             let body = Data(#"{"error":{"code":"NOT_FOUND","message":"Missing.","details":null}}"#.utf8)
@@ -330,6 +626,7 @@ final class HubAPIClientTests: XCTestCase {
         HubStubURLProtocol.setHandler { request in
             XCTAssertEqual(request.httpMethod, "POST")
             XCTAssertEqual(request.url?.path, HubAPIClient.Path.deploymentPlanBegin(planID))
+            XCTAssertEqual(request.value(forHTTPHeaderField: "Idempotency-Key"), "begin-1")
             let body = try? JSONSerialization.jsonObject(with: requestBody(request) ?? Data()) as? [String: Any]
             XCTAssertEqual(body?["localMappingGeneration"] as? String, generation)
             XCTAssertTrue(body?["ownershipBaseline"] is NSNull)
@@ -353,7 +650,7 @@ final class HubAPIClientTests: XCTestCase {
             ownershipBaseline: nil,
             transactionPreimage: nil
         )
-        let began = try await client.beginDeployment(planId: planID, request: beginBody)
+        let began = try await client.beginDeployment(planId: planID, request: beginBody, idempotencyKey: "begin-1")
         XCTAssertEqual(began.attemptId.raw, "dddddddd-dddd-4ddd-8ddd-dddddddddddd")
         XCTAssertEqual(began.acceptedGenerationSnapshot.bindings[0].generation.raw, "3")
         XCTAssertNil(Int(generation))
@@ -362,7 +659,7 @@ final class HubAPIClientTests: XCTestCase {
             (409, Data(#"{"error":{"code":"STALE_PLAN","message":"Plan is stale.","details":null}}"#.utf8))
         }
         do {
-            _ = try await client.beginDeployment(planId: planID, request: beginBody)
+            _ = try await client.beginDeployment(planId: planID, request: beginBody, idempotencyKey: "begin-stale")
             XCTFail("STALE_PLAN must not decode as a begin response")
         } catch let HubClientError.conflict(server) {
             XCTAssertEqual(server.code, "STALE_PLAN")
@@ -370,14 +667,22 @@ final class HubAPIClientTests: XCTestCase {
         }
 
         HubStubURLProtocol.setHandler { request in
-            XCTAssertEqual(request.url?.path, HubAPIClient.Path.deploymentReceipts(deploymentID))
+            XCTAssertEqual(request.url?.path, HubAPIClient.Path.deploymentReceipts(planID))
+            XCTAssertEqual(request.value(forHTTPHeaderField: "Idempotency-Key"), "receipt-1")
             let body = try? JSONSerialization.jsonObject(with: requestBody(request) ?? Data()) as? [String: Any]
-            XCTAssertEqual(body?["localMappingGeneration"] as? String, generation)
-            return (200, receiptValue)
+            XCTAssertEqual(body?["id"] as? String, deploymentID)
+            XCTAssertEqual(body?["planId"] as? String, planID)
+            XCTAssertEqual((body?["fileHashes"] as? [Any])?.count, 0)
+            XCTAssertTrue(body?["error"] is NSNull)
+            XCTAssertTrue(body?["ownershipBaseline"] is NSNull)
+            XCTAssertTrue(body?["transactionPreimage"] is NSNull)
+            XCTAssertNil(body?["localMappingGeneration"])
+            return (201, receiptValue)
         }
         let receipt = try await client.submitDeploymentReceipt(
-            deploymentId: deploymentID,
+            planId: planID,
             request: SubmitDeploymentReceiptBody(
+                id: deploymentID,
                 planId: planID,
                 operationId: "cccccccc-cccc-4ccc-8ccc-cccccccccccc",
                 attemptId: "dddddddd-dddd-4ddd-8ddd-dddddddddddd",
@@ -385,13 +690,17 @@ final class HubAPIClientTests: XCTestCase {
                 groupId: "tg-fixture",
                 ownerSetDigest: digest,
                 outputDigest: digest,
+                fileHashes: [],
                 managementState: "bound",
                 discoveryState: "expectedVisible",
                 discoverySource: "shared-directory",
                 runtimeState: "notVerified",
+                error: nil,
                 appliedAt: "2026-11-22T12:05:00Z",
-                localMappingGeneration: generation
-            )
+                ownershipBaseline: nil,
+                transactionPreimage: nil
+            ),
+            idempotencyKey: "receipt-1"
         )
         XCTAssertEqual(receipt.phase, .known(.filesApplied))
         XCTAssertEqual(receipt.managementState, .known(.unbound))
@@ -518,6 +827,30 @@ final class HubAPIClientTests: XCTestCase {
     private var bindingJSON: String {
         """
         {"id":"77777777-7777-4777-8777-777777777777","assetId":"\(assetID)","scope":"user","projectId":null,"targets":[{"product":"future_agent","surface":"user","nativeEntry":"claudeCommand"}],"revisionSelector":{"kind":"followLatest","revisionId":null},"enabled":true,"generation":"\(generation)","requiredSemantics":null,"createdAt":"2026-11-22T12:00:00.000Z","updatedAt":"2026-11-22T12:05:00.000Z"}
+        """
+    }
+
+    private func deviceJSON(_ id: String) -> String {
+        """
+        {"id":"\(id)","userId":"11111111-1111-4111-8111-111111111111","name":"Studio Mac","credentialId":null,"lastSeenAt":null,"createdAt":"2026-11-22T12:00:00.000Z"}
+        """
+    }
+
+    private func projectJSON(_ id: String) -> String {
+        """
+        {"id":"\(id)","name":"Agent Hub","repositoryHint":null,"createdAt":"2026-11-22T12:00:00.000Z","updatedAt":"2026-11-22T12:05:00.000Z"}
+        """
+    }
+
+    private func deviceProjectJSON(_ id: String, device: String, project: String, localInstance: String) -> String {
+        """
+        {"id":"\(id)","deviceId":"\(device)","projectId":"\(project)","localInstanceId":"\(localInstance)","generation":"1","createdAt":"2026-11-22T12:00:00.000Z","updatedAt":"2026-11-22T12:05:00.000Z"}
+        """
+    }
+
+    private func agentProfileJSON(_ id: String, device: String) -> String {
+        """
+        {"id":"\(id)","deviceId":"\(device)","product":"claude","surface":"project","version":"2.0.0","adapterVersion":"2026-11-22","generation":"1","support":"native_limited","evidence":[{"kind":"runtime","ref":null,"note":"discovered locally"}],"runtimeVerified":false,"capabilitiesDigest":null,"createdAt":"2026-11-22T12:00:00.000Z","updatedAt":"2026-11-22T12:05:00.000Z"}
         """
     }
 

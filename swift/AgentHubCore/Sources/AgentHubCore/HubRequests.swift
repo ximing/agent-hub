@@ -1,4 +1,5 @@
 public import AgentHubContract
+import CryptoKit
 import Foundation
 
 /// Password login body. The server accepts `{displayName, password}` and rejects unknown keys.
@@ -102,16 +103,154 @@ public struct CreateAssetRequest: Encodable, Equatable, Sendable {
     }
 }
 
+/// A nullable PATCH field: `.unchanged` omits the key, `.null` clears it, and `.value` replaces it.
+public enum NullablePatch<Value: Encodable & Equatable & Sendable>: Equatable, Sendable {
+    case unchanged
+    case null
+    case value(Value)
+}
+
+/// `PATCH /api/v1/assets/{id}` body. Unset fields are omitted rather than sent as null.
+public struct UpdateAssetRequest: Encodable, Equatable, Sendable {
+    public var slug: String?
+    public var title: String?
+    public var description: NullablePatch<String>
+    public var tags: [String]?
+    public var favorite: Bool?
+    public var source: NullablePatch<AssetSourceBody>
+
+    public init(
+        slug: String? = nil,
+        title: String? = nil,
+        description: NullablePatch<String> = .unchanged,
+        tags: [String]? = nil,
+        favorite: Bool? = nil,
+        source: NullablePatch<AssetSourceBody> = .unchanged
+    ) {
+        self.slug = slug
+        self.title = title
+        self.description = description
+        self.tags = tags
+        self.favorite = favorite
+        self.source = source
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encodeIfPresent(slug, forKey: .slug)
+        try container.encodeIfPresent(title, forKey: .title)
+        switch description {
+        case .unchanged:
+            break
+        case .null:
+            try container.encodeNil(forKey: .description)
+        case let .value(value):
+            try container.encode(value, forKey: .description)
+        }
+        try container.encodeIfPresent(tags, forKey: .tags)
+        try container.encodeIfPresent(favorite, forKey: .favorite)
+        switch source {
+        case .unchanged:
+            break
+        case .null:
+            try container.encodeNil(forKey: .source)
+        case let .value(value):
+            try container.encode(value, forKey: .source)
+        }
+    }
+
+    enum CodingKeys: String, CodingKey { case slug, title, description, tags, favorite, source }
+}
+
 public struct AssetListQuery: Equatable, Sendable {
     public var kind: String?
     public var q: String?
+    public var tag: String?
+    public var favorite: Bool?
     /// Decimal cursor string. Callers pass `AssetPage.nextCursor?.raw` unchanged.
     public var cursor: String?
+    /// Encoded as a decimal query string. The server accepts 1...100.
+    public var limit: Int?
 
-    public init(kind: String? = nil, q: String? = nil, cursor: String? = nil) {
+    public init(
+        kind: String? = nil,
+        q: String? = nil,
+        tag: String? = nil,
+        favorite: Bool? = nil,
+        cursor: String? = nil,
+        limit: Int? = nil
+    ) {
         self.kind = kind
         self.q = q
+        self.tag = tag
+        self.favorite = favorite
         self.cursor = cursor
+        self.limit = limit
+    }
+}
+
+public struct PageQuery: Equatable, Sendable {
+    /// Decimal cursor string. Callers pass `nextCursor?.raw` unchanged.
+    public var cursor: String?
+    /// Encoded as a decimal query string. The server accepts 1...100.
+    public var limit: Int?
+
+    public init(cursor: String? = nil, limit: Int? = nil) {
+        self.cursor = cursor
+        self.limit = limit
+    }
+}
+
+public struct RevisionPage: Decodable, Equatable, Sendable {
+    public let items: [Revision]
+    public let nextCursor: Cursor?
+
+    enum CodingKeys: String, CodingKey { case items, nextCursor }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        items = try container.decode([Revision].self, forKey: .items)
+        nextCursor = try container.decode(Cursor?.self, forKey: .nextCursor)
+    }
+}
+
+public struct CreateDeviceRequest: Encodable, Equatable, Sendable {
+    public var name: String
+
+    public init(name: String) {
+        self.name = name
+    }
+}
+
+public struct CreateProjectRequest: Encodable, Equatable, Sendable {
+    public var name: String
+    public var repositoryHint: String?
+
+    public init(name: String, repositoryHint: String?) {
+        self.name = name
+        self.repositoryHint = repositoryHint
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(name, forKey: .name)
+        try container.encodeNull(repositoryHint, forKey: .repositoryHint)
+    }
+
+    enum CodingKeys: String, CodingKey { case name, repositoryHint }
+}
+
+public struct PutDeviceProjectRequest: Encodable, Equatable, Sendable {
+    public var deviceId: String
+    public var projectId: String
+    public var localInstanceId: String
+    public var baseGeneration: String
+
+    public init(deviceId: String, projectId: String, localInstanceId: String, baseGeneration: String) {
+        self.deviceId = deviceId
+        self.projectId = projectId
+        self.localInstanceId = localInstanceId
+        self.baseGeneration = baseGeneration
     }
 }
 
@@ -244,6 +383,64 @@ public struct BindingCreateRequest: Encodable, Equatable, Sendable {
     }
 }
 
+/// `PATCH /api/v1/bindings/{id}` body. Nullable fields distinguish omission from an explicit clear.
+public struct PatchBindingRequest: Encodable, Equatable, Sendable {
+    public var baseGeneration: String
+    public var scope: String?
+    public var projectId: NullablePatch<String>
+    public var targets: [BindingTargetBody]?
+    public var revisionSelector: RevisionSelectorBody?
+    public var enabled: Bool?
+    public var requiredSemantics: NullablePatch<RequiredSemanticsBody>
+
+    public init(
+        baseGeneration: String,
+        scope: String? = nil,
+        projectId: NullablePatch<String> = .unchanged,
+        targets: [BindingTargetBody]? = nil,
+        revisionSelector: RevisionSelectorBody? = nil,
+        enabled: Bool? = nil,
+        requiredSemantics: NullablePatch<RequiredSemanticsBody> = .unchanged
+    ) {
+        self.baseGeneration = baseGeneration
+        self.scope = scope
+        self.projectId = projectId
+        self.targets = targets
+        self.revisionSelector = revisionSelector
+        self.enabled = enabled
+        self.requiredSemantics = requiredSemantics
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(baseGeneration, forKey: .baseGeneration)
+        try container.encodeIfPresent(scope, forKey: .scope)
+        switch projectId {
+        case .unchanged:
+            break
+        case .null:
+            try container.encodeNil(forKey: .projectId)
+        case let .value(value):
+            try container.encode(value, forKey: .projectId)
+        }
+        try container.encodeIfPresent(targets, forKey: .targets)
+        try container.encodeIfPresent(revisionSelector, forKey: .revisionSelector)
+        try container.encodeIfPresent(enabled, forKey: .enabled)
+        switch requiredSemantics {
+        case .unchanged:
+            break
+        case .null:
+            try container.encodeNil(forKey: .requiredSemantics)
+        case let .value(value):
+            try container.encode(value, forKey: .requiredSemantics)
+        }
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case baseGeneration, scope, projectId, targets, revisionSelector, enabled, requiredSemantics
+    }
+}
+
 extension KeyedEncodingContainer {
     mutating func encodeNull<T: Encodable>(_ value: T?, forKey key: Key) throws {
         if let value {
@@ -251,6 +448,99 @@ extension KeyedEncodingContainer {
         } else {
             try encodeNil(forKey: key)
         }
+    }
+}
+
+public struct ArtifactDownload: Decodable, Equatable, Sendable {
+    public var url: String
+    public var digest: String
+    public var expiresAt: String
+}
+
+public struct SubscriptionBody: Encodable, Equatable, Sendable {
+    public var baseGeneration: String
+    public var localInstanceIds: [String]
+    public var enabled: Bool
+    public var tombstone: Bool
+
+    public init(baseGeneration: String, localInstanceIds: [String], enabled: Bool, tombstone: Bool) {
+        self.baseGeneration = baseGeneration
+        self.localInstanceIds = localInstanceIds
+        self.enabled = enabled
+        self.tombstone = tombstone
+    }
+}
+
+public struct ProfileEvidenceBody: Encodable, Equatable, Sendable {
+    public var kind: String
+    public var ref: String?
+    public var note: String?
+
+    public init(kind: String, ref: String?, note: String?) {
+        self.kind = kind
+        self.ref = ref
+        self.note = note
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(kind, forKey: .kind)
+        try container.encodeNull(ref, forKey: .ref)
+        try container.encodeNull(note, forKey: .note)
+    }
+
+    enum CodingKeys: String, CodingKey { case kind, ref, note }
+}
+
+/// `PUT /api/v1/devices/{deviceId}/agent-profiles/{profileId}` body.
+public struct PutAgentProfileRequest: Encodable, Equatable, Sendable {
+    public var baseGeneration: String
+    public var product: String
+    public var surface: String
+    public var version: String
+    public var adapterVersion: String
+    public var support: String
+    public var evidence: [ProfileEvidenceBody]
+    public var runtimeVerified: Bool
+    public var capabilitiesDigest: String?
+
+    public init(
+        baseGeneration: String,
+        product: String,
+        surface: String,
+        version: String,
+        adapterVersion: String,
+        support: String,
+        evidence: [ProfileEvidenceBody],
+        runtimeVerified: Bool,
+        capabilitiesDigest: String?
+    ) {
+        self.baseGeneration = baseGeneration
+        self.product = product
+        self.surface = surface
+        self.version = version
+        self.adapterVersion = adapterVersion
+        self.support = support
+        self.evidence = evidence
+        self.runtimeVerified = runtimeVerified
+        self.capabilitiesDigest = capabilitiesDigest
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(baseGeneration, forKey: .baseGeneration)
+        try container.encode(product, forKey: .product)
+        try container.encode(surface, forKey: .surface)
+        try container.encode(version, forKey: .version)
+        try container.encode(adapterVersion, forKey: .adapterVersion)
+        try container.encode(support, forKey: .support)
+        try container.encode(evidence, forKey: .evidence)
+        try container.encode(runtimeVerified, forKey: .runtimeVerified)
+        try container.encodeNull(capabilitiesDigest, forKey: .capabilitiesDigest)
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case baseGeneration, product, surface, version, adapterVersion, support, evidence, runtimeVerified, capabilitiesDigest
     }
 }
 
@@ -456,8 +746,32 @@ public struct BeginDeploymentBody: Encodable, Equatable, Sendable {
     }
 }
 
-/// Device receipt body. File bytes are not included. `localMappingGeneration` stays a decimal string.
+public struct ReceiptFileHashBody: Encodable, Equatable, Sendable {
+    public var logicalPath: LogicalPathBody
+    public var digest: String
+
+    public init(logicalPath: LogicalPathBody, digest: String) {
+        self.logicalPath = logicalPath
+        self.digest = digest
+    }
+}
+
+public struct ReceiptErrorBody: Encodable, Equatable, Sendable {
+    public var code: String
+    public var message: String
+    public var details: JSONValue
+
+    public init(code: String, message: String, details: JSONValue) {
+        self.code = code
+        self.message = message
+        self.details = details
+    }
+}
+
+/// Device receipt body matching the server's full `DeploymentReceipt` DTO. File bytes are not included.
+/// Callers must reuse the same explicit `id`, body, and idempotency key when retrying a receipt.
 public struct SubmitDeploymentReceiptBody: Encodable, Equatable, Sendable {
+    public var id: String
     public var planId: String
     public var operationId: String
     public var attemptId: String
@@ -465,13 +779,60 @@ public struct SubmitDeploymentReceiptBody: Encodable, Equatable, Sendable {
     public var groupId: String
     public var ownerSetDigest: String
     public var outputDigest: String?
+    public var fileHashes: [ReceiptFileHashBody]
     public var managementState: String
     public var discoveryState: String
     public var discoverySource: String?
     public var runtimeState: String
+    public var error: ReceiptErrorBody?
     public var appliedAt: String
+    public var ownershipBaseline: OwnershipBaselineBody?
+    public var transactionPreimage: TransactionPreimageBody?
+    /// Legacy source-compatibility metadata only. It is empty for the full initializer, is not part of the server DTO, and is never encoded.
     public var localMappingGeneration: String
 
+    public init(
+        id: String,
+        planId: String,
+        operationId: String,
+        attemptId: String,
+        phase: String,
+        groupId: String,
+        ownerSetDigest: String,
+        outputDigest: String?,
+        fileHashes: [ReceiptFileHashBody],
+        managementState: String,
+        discoveryState: String,
+        discoverySource: String?,
+        runtimeState: String,
+        error: ReceiptErrorBody?,
+        appliedAt: String,
+        ownershipBaseline: OwnershipBaselineBody?,
+        transactionPreimage: TransactionPreimageBody?
+    ) {
+        self.id = id
+        self.planId = planId
+        self.operationId = operationId
+        self.attemptId = attemptId
+        self.phase = phase
+        self.groupId = groupId
+        self.ownerSetDigest = ownerSetDigest
+        self.outputDigest = outputDigest
+        self.fileHashes = fileHashes
+        self.managementState = managementState
+        self.discoveryState = discoveryState
+        self.discoverySource = discoverySource
+        self.runtimeState = runtimeState
+        self.error = error
+        self.appliedAt = appliedAt
+        self.ownershipBaseline = ownershipBaseline
+        self.transactionPreimage = transactionPreimage
+        self.localMappingGeneration = ""
+    }
+
+    /// Source-compatible with the earlier incomplete body. Prefer the full initializer so receipt identity and evidence are explicit.
+    /// Receipt identity is deterministically derived from plan/attempt/operation, so reconstructing a retry does not change the request hash.
+    /// This initializer sends empty file hashes plus null error/baseline/preimage fields.
     public init(
         planId: String,
         operationId: String,
@@ -487,23 +848,47 @@ public struct SubmitDeploymentReceiptBody: Encodable, Equatable, Sendable {
         appliedAt: String,
         localMappingGeneration: String
     ) {
-        self.planId = planId
-        self.operationId = operationId
-        self.attemptId = attemptId
-        self.phase = phase
-        self.groupId = groupId
-        self.ownerSetDigest = ownerSetDigest
-        self.outputDigest = outputDigest
-        self.managementState = managementState
-        self.discoveryState = discoveryState
-        self.discoverySource = discoverySource
-        self.runtimeState = runtimeState
-        self.appliedAt = appliedAt
+        self.init(
+            id: Self.legacyReceiptID(planId: planId, attemptId: attemptId, operationId: operationId),
+            planId: planId,
+            operationId: operationId,
+            attemptId: attemptId,
+            phase: phase,
+            groupId: groupId,
+            ownerSetDigest: ownerSetDigest,
+            outputDigest: outputDigest,
+            fileHashes: [],
+            managementState: managementState,
+            discoveryState: discoveryState,
+            discoverySource: discoverySource,
+            runtimeState: runtimeState,
+            error: nil,
+            appliedAt: appliedAt,
+            ownershipBaseline: nil,
+            transactionPreimage: nil
+        )
         self.localMappingGeneration = localMappingGeneration
+    }
+
+    private static func legacyReceiptID(planId: String, attemptId: String, operationId: String) -> String {
+        let identity = ["agent-hub.deployment-receipt.v1", planId, attemptId, operationId]
+            .map { "\($0.utf8.count):\($0)" }
+            .joined()
+        var bytes = Array(SHA256.hash(data: Data(identity.utf8)).prefix(16))
+        // UUID v8 carries the custom SHA-256-based name derivation while remaining a valid Contract Id.
+        bytes[6] = (bytes[6] & 0x0F) | 0x80
+        bytes[8] = (bytes[8] & 0x3F) | 0x80
+        return UUID(uuid: (
+            bytes[0], bytes[1], bytes[2], bytes[3],
+            bytes[4], bytes[5], bytes[6], bytes[7],
+            bytes[8], bytes[9], bytes[10], bytes[11],
+            bytes[12], bytes[13], bytes[14], bytes[15]
+        )).uuidString
     }
 
     public func encode(to encoder: Encoder) throws {
         var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(id, forKey: .id)
         try container.encode(planId, forKey: .planId)
         try container.encode(operationId, forKey: .operationId)
         try container.encode(attemptId, forKey: .attemptId)
@@ -511,16 +896,20 @@ public struct SubmitDeploymentReceiptBody: Encodable, Equatable, Sendable {
         try container.encode(groupId, forKey: .groupId)
         try container.encode(ownerSetDigest, forKey: .ownerSetDigest)
         try container.encodeNull(outputDigest, forKey: .outputDigest)
+        try container.encode(fileHashes, forKey: .fileHashes)
         try container.encode(managementState, forKey: .managementState)
         try container.encode(discoveryState, forKey: .discoveryState)
         try container.encodeNull(discoverySource, forKey: .discoverySource)
         try container.encode(runtimeState, forKey: .runtimeState)
+        try container.encodeNull(error, forKey: .error)
         try container.encode(appliedAt, forKey: .appliedAt)
-        try container.encode(localMappingGeneration, forKey: .localMappingGeneration)
+        try container.encodeNull(ownershipBaseline, forKey: .ownershipBaseline)
+        try container.encodeNull(transactionPreimage, forKey: .transactionPreimage)
     }
 
     enum CodingKeys: String, CodingKey {
-        case planId, operationId, attemptId, phase, groupId, ownerSetDigest, outputDigest
-        case managementState, discoveryState, discoverySource, runtimeState, appliedAt, localMappingGeneration
+        case id, planId, operationId, attemptId, phase, groupId, ownerSetDigest, outputDigest, fileHashes
+        case managementState, discoveryState, discoverySource, runtimeState, error, appliedAt
+        case ownershipBaseline, transactionPreimage
     }
 }

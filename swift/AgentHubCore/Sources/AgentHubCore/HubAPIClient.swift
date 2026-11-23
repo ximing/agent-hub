@@ -7,12 +7,34 @@ public struct HubAPIClient: Sendable {
         public static let accessTokens = "/api/v1/auth/access-tokens"
         public static let me = "/api/v1/me"
         public static let assets = "/api/v1/assets"
+        public static let devices = "/api/v1/devices"
+        public static let projects = "/api/v1/projects"
         public static let bindings = "/api/v1/bindings"
         public static let deploymentPlans = "/api/v1/deployment-plans"
         public static let sync = "/api/v1/sync"
 
+        public static func asset(_ assetId: String) -> String {
+            "/api/v1/assets/\(assetId)"
+        }
+
+        public static func binding(_ bindingId: String) -> String {
+            "/api/v1/bindings/\(bindingId)"
+        }
+
+        public static func deviceProject(_ id: String) -> String {
+            "/api/v1/device-projects/\(id)"
+        }
+
+        public static func agentProfile(deviceId: String, profileId: String) -> String {
+            "/api/v1/devices/\(deviceId)/agent-profiles/\(profileId)"
+        }
+
         public static func assetRevisions(_ assetId: String) -> String {
             "/api/v1/assets/\(assetId)/revisions"
+        }
+
+        public static func assetRevision(_ assetId: String, _ revisionId: String) -> String {
+            "/api/v1/assets/\(assetId)/revisions/\(revisionId)"
         }
 
         public static func deploymentPlanBegin(_ planId: String) -> String {
@@ -25,6 +47,22 @@ public struct HubAPIClient: Sendable {
 
         public static func desiredState(_ deviceId: String) -> String {
             "/api/v1/devices/\(deviceId)/desired-state"
+        }
+
+        public static func compileAsset(_ assetId: String) -> String {
+            "/api/v1/assets/\(assetId)/compile"
+        }
+
+        public static func artifact(_ revisionId: String) -> String {
+            "/api/v1/revisions/\(revisionId)/artifact"
+        }
+
+        public static func job(_ jobId: String) -> String {
+            "/api/v1/jobs/\(jobId)"
+        }
+
+        public static func subscription(deviceId: String, bindingId: String) -> String {
+            "/api/v1/devices/\(deviceId)/subscriptions/\(bindingId)"
         }
     }
 
@@ -90,6 +128,50 @@ public struct HubAPIClient: Sendable {
         try await perform(method: "GET", path: Path.me, authorize: true, as: Me.self)
     }
 
+    public func createDevice(
+        _ request: CreateDeviceRequest,
+        idempotencyKey: String? = nil
+    ) async throws -> Device {
+        try await perform(
+            method: "POST",
+            path: Path.devices,
+            body: try encodeBody(request),
+            authorize: true,
+            idempotencyKey: idempotencyKey,
+            as: Device.self
+        )
+    }
+
+    public func createProject(
+        _ request: CreateProjectRequest,
+        idempotencyKey: String? = nil
+    ) async throws -> Project {
+        try await perform(
+            method: "POST",
+            path: Path.projects,
+            body: try encodeBody(request),
+            authorize: true,
+            idempotencyKey: idempotencyKey,
+            as: Project.self
+        )
+    }
+
+    public func putDeviceProject(
+        id: String,
+        request: PutDeviceProjectRequest,
+        idempotencyKey: String? = nil
+    ) async throws -> DeviceProject {
+        try validateDecimal(request.baseGeneration, name: "baseGeneration")
+        return try await perform(
+            method: "PUT",
+            path: Path.deviceProject(try validateSegment(id)),
+            body: try encodeBody(request),
+            authorize: true,
+            idempotencyKey: idempotencyKey,
+            as: DeviceProject.self
+        )
+    }
+
     public func listAssets(_ query: AssetListQuery = AssetListQuery()) async throws -> AssetPage {
         var items: [URLQueryItem] = []
         if let kind = query.kind {
@@ -98,11 +180,21 @@ public struct HubAPIClient: Sendable {
         if let q = query.q {
             items.append(URLQueryItem(name: "q", value: q))
         }
+        if let tag = query.tag {
+            items.append(URLQueryItem(name: "tag", value: tag))
+        }
+        if let favorite = query.favorite {
+            items.append(URLQueryItem(name: "favorite", value: favorite ? "true" : "false"))
+        }
         if let cursor = query.cursor {
             guard DecimalString.isValid(cursor) else {
                 throw HubClientError.invalidRequest("asset cursor must be a decimal string")
             }
             items.append(URLQueryItem(name: "cursor", value: cursor))
+        }
+        if let limit = query.limit {
+            try validateLimit(limit)
+            items.append(URLQueryItem(name: "limit", value: String(limit)))
         }
         return try await perform(
             method: "GET",
@@ -110,6 +202,30 @@ public struct HubAPIClient: Sendable {
             query: items,
             authorize: true,
             as: AssetPage.self
+        )
+    }
+
+    public func asset(id: String) async throws -> Asset {
+        try await perform(
+            method: "GET",
+            path: Path.asset(try validateSegment(id)),
+            authorize: true,
+            as: Asset.self
+        )
+    }
+
+    public func updateAsset(
+        id: String,
+        request: UpdateAssetRequest,
+        idempotencyKey: String? = nil
+    ) async throws -> Asset {
+        try await perform(
+            method: "PATCH",
+            path: Path.asset(try validateSegment(id)),
+            body: try encodeBody(request),
+            authorize: true,
+            idempotencyKey: idempotencyKey,
+            as: Asset.self
         )
     }
 
@@ -124,6 +240,30 @@ public struct HubAPIClient: Sendable {
             authorize: true,
             idempotencyKey: idempotencyKey,
             as: Asset.self
+        )
+    }
+
+    public func listRevisions(
+        assetId: String,
+        query: PageQuery = PageQuery()
+    ) async throws -> RevisionPage {
+        var items: [URLQueryItem] = []
+        if let cursor = query.cursor {
+            guard DecimalString.isValid(cursor) else {
+                throw HubClientError.invalidRequest("revision cursor must be a decimal string")
+            }
+            items.append(URLQueryItem(name: "cursor", value: cursor))
+        }
+        if let limit = query.limit {
+            try validateLimit(limit)
+            items.append(URLQueryItem(name: "limit", value: String(limit)))
+        }
+        return try await perform(
+            method: "GET",
+            path: Path.assetRevisions(try validateSegment(assetId)),
+            query: items,
+            authorize: true,
+            as: RevisionPage.self
         )
     }
 
@@ -162,6 +302,42 @@ public struct HubAPIClient: Sendable {
         )
     }
 
+    public func binding(id: String) async throws -> Binding {
+        try await perform(
+            method: "GET",
+            path: Path.binding(try validateSegment(id)),
+            authorize: true,
+            as: Binding.self
+        )
+    }
+
+    public func patchBinding(
+        id: String,
+        request: PatchBindingRequest,
+        idempotencyKey: String? = nil
+    ) async throws -> Binding {
+        try validateDecimal(request.baseGeneration, name: "baseGeneration")
+        return try await perform(
+            method: "PATCH",
+            path: Path.binding(try validateSegment(id)),
+            body: try encodeBody(request),
+            authorize: true,
+            idempotencyKey: idempotencyKey,
+            as: Binding.self
+        )
+    }
+
+    /// The server tombstones the binding and returns its updated representation, not HTTP 204.
+    public func deleteBinding(id: String, idempotencyKey: String? = nil) async throws -> Binding {
+        try await perform(
+            method: "DELETE",
+            path: Path.binding(try validateSegment(id)),
+            authorize: true,
+            idempotencyKey: idempotencyKey,
+            as: Binding.self
+        )
+    }
+
     /// `POST /api/v1/deployment-plans`. The body has no absolute path.
     public func createDeploymentPlan(
         _ request: CreateDeploymentPlanBody,
@@ -179,6 +355,7 @@ public struct HubAPIClient: Sendable {
     }
 
     /// `POST /api/v1/deployment-plans/{id}/begin`. Generations stay decimal strings.
+    /// The optional key type preserves source compatibility; a nil key is rejected before any request is sent.
     public func beginDeployment(
         planId: String,
         request: BeginDeploymentBody,
@@ -188,6 +365,7 @@ public struct HubAPIClient: Sendable {
         for generation in request.generations.allGenerations where !DecimalString.isValid(generation) {
             throw HubClientError.invalidRequest("begin generation must be a decimal string")
         }
+        let idempotencyKey = try requiredIdempotencyKey(idempotencyKey)
         return try await perform(
             method: "POST",
             path: Path.deploymentPlanBegin(try validateSegment(planId)),
@@ -198,20 +376,114 @@ public struct HubAPIClient: Sendable {
         )
     }
 
-    /// `POST /api/v1/deployments/{id}/receipts`. A retry sends this body only; it does not rewrite files.
+    /// `POST /api/v1/deployments/{planId}/receipts`. A retry sends this body only; it does not rewrite files.
+    /// Reuse the identical body, including its stable receipt `id`, with the same idempotency key to avoid `IDEMPOTENCY_REPLAY`.
+    /// Despite the historical route name, the current server compares the path id with `request.planId`.
+    /// The optional key type preserves source compatibility; a nil key is rejected before any request is sent.
+    public func submitDeploymentReceipt(
+        planId: String,
+        request: SubmitDeploymentReceiptBody,
+        idempotencyKey: String? = nil
+    ) async throws -> DeploymentReceipt {
+        if !request.localMappingGeneration.isEmpty {
+            try validateDecimal(request.localMappingGeneration, name: "localMappingGeneration")
+        }
+        let idempotencyKey = try requiredIdempotencyKey(idempotencyKey)
+        return try await perform(
+            method: "POST",
+            path: Path.deploymentReceipts(try validateSegment(planId)),
+            body: try encodeBody(request),
+            authorize: true,
+            idempotencyKey: idempotencyKey,
+            as: DeploymentReceipt.self
+        )
+    }
+
+    /// Compatibility spelling for existing callers. `deploymentId` must contain the plan id expected by the current server.
     public func submitDeploymentReceipt(
         deploymentId: String,
         request: SubmitDeploymentReceiptBody,
         idempotencyKey: String? = nil
     ) async throws -> DeploymentReceipt {
-        try validateDecimal(request.localMappingGeneration, name: "localMappingGeneration")
-        return try await perform(
+        try await submitDeploymentReceipt(planId: deploymentId, request: request, idempotencyKey: idempotencyKey)
+    }
+
+    public func revision(assetId: String, revisionId: String) async throws -> Revision {
+        try await perform(
+            method: "GET",
+            path: Path.assetRevision(try validateSegment(assetId), try validateSegment(revisionId)),
+            authorize: true,
+            as: Revision.self
+        )
+    }
+
+    public func artifactDownload(revisionId: String) async throws -> ArtifactDownload {
+        try await perform(
             method: "POST",
-            path: Path.deploymentReceipts(try validateSegment(deploymentId)),
+            path: Path.artifact(try validateSegment(revisionId)),
+            authorize: true,
+            as: ArtifactDownload.self
+        )
+    }
+
+    public func compileAsset(assetId: String, idempotencyKey: String? = nil) async throws -> Job {
+        try await perform(
+            method: "POST",
+            path: Path.compileAsset(try validateSegment(assetId)),
+            authorize: true,
+            idempotencyKey: idempotencyKey,
+            as: Job.self
+        )
+    }
+
+    public func job(id: String) async throws -> Job {
+        try await perform(
+            method: "GET",
+            path: Path.job(try validateSegment(id)),
+            authorize: true,
+            as: Job.self
+        )
+    }
+
+    public func putSubscription(
+        deviceId: String,
+        bindingId: String,
+        request: SubscriptionBody,
+        idempotencyKey: String? = nil
+    ) async throws -> DeviceSubscription {
+        guard DecimalString.isValid(request.baseGeneration) else {
+            throw HubClientError.invalidRequest("subscription generation must be a decimal string")
+        }
+        return try await perform(
+            method: "PUT",
+            path: Path.subscription(
+                deviceId: try validateSegment(deviceId),
+                bindingId: try validateSegment(bindingId)
+            ),
             body: try encodeBody(request),
             authorize: true,
             idempotencyKey: idempotencyKey,
-            as: DeploymentReceipt.self
+            as: DeviceSubscription.self
+        )
+    }
+
+    public func putAgentProfile(
+        deviceId: String,
+        profileId: String,
+        request: PutAgentProfileRequest,
+        idempotencyKey: String? = nil
+    ) async throws -> AgentProfile {
+        try validateDecimal(request.baseGeneration, name: "baseGeneration")
+        return try await perform(
+            method: "PUT",
+            path: Path.agentProfile(
+                deviceId: try validateSegment(deviceId),
+                profileId: try validateSegment(profileId)
+            ),
+            body: try encodeBody(request),
+            authorize: true,
+            idempotencyKey: idempotencyKey,
+            as: AgentProfile.self
         )
     }
 
@@ -224,15 +496,16 @@ public struct HubAPIClient: Sendable {
         )
     }
 
-    /// `GET /api/v1/sync?since=`. `since` is the cursor string, not an integer.
+    /// `GET /api/v1/sync?since=`. `since` is required and stays a decimal cursor string, not an integer.
+    /// The optional type preserves source compatibility; nil is rejected before any request is sent.
     public func sync(since cursor: String?) async throws -> SyncPage {
-        var items: [URLQueryItem] = []
-        if let cursor {
-            guard DecimalString.isValid(cursor) else {
-                throw HubClientError.invalidRequest("sync cursor must be a decimal string")
-            }
-            items.append(URLQueryItem(name: "since", value: cursor))
+        guard let cursor else {
+            throw HubClientError.invalidRequest("sync since cursor is required")
         }
+        guard DecimalString.isValid(cursor) else {
+            throw HubClientError.invalidRequest("sync cursor must be a decimal string")
+        }
+        let items = [URLQueryItem(name: "since", value: cursor)]
         return try await perform(
             method: "GET",
             path: Path.sync,
@@ -246,6 +519,20 @@ public struct HubAPIClient: Sendable {
         guard DecimalString.isValid(value) else {
             throw HubClientError.invalidRequest("\(name) must be a decimal string")
         }
+    }
+
+    private func validateLimit(_ value: Int) throws {
+        guard (1...100).contains(value) else {
+            throw HubClientError.invalidRequest("limit must be from 1 to 100")
+        }
+    }
+
+    private func requiredIdempotencyKey(_ value: String?) throws -> String {
+        guard let value, !value.isEmpty else {
+            throw HubClientError.invalidRequest("Idempotency-Key is required")
+        }
+        try validateHeader(value, name: "idempotency key")
+        return value
     }
 
     private func perform<T: Decodable>(
