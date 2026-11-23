@@ -1,0 +1,1508 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Agent Hub macOS 原生客户端功能梳理与高保真交互设计稿">
+  <title>Agent Hub · macOS 客户端设计稿</title>
+  <style>:root {
+  color-scheme: light;
+  --stage: #26272b;
+  --stage-raised: #303137;
+  --stage-text: #f5f5f7;
+  --stage-muted: #aaaab2;
+  --window: #f6f6f8;
+  --source: #ededf0;
+  --list: #f4f4f6;
+  --content: #ffffff;
+  --field: #ffffff;
+  --text: #1d1d1f;
+  --secondary: #6e6e73;
+  --tertiary: #8e8e93;
+  --line: #d9d9de;
+  --line-soft: #e8e8ec;
+  --selection: #ddebe4;
+  --selection-strong: #2f735b;
+  --accent: #347e65;
+  --accent-hover: #2a6b54;
+  --accent-text: #ffffff;
+  --green: #248a3d;
+  --green-bg: #e7f5e9;
+  --orange: #935100;
+  --orange-bg: #fff2d9;
+  --red: #bd302c;
+  --red-bg: #ffebe9;
+  --info: #3b6f88;
+  --info-bg: #e8f0f3;
+  --code: #f7f7f9;
+  --diff-add: #e9f7ec;
+  --diff-remove: #fff0ee;
+  --shadow: 0 28px 80px rgba(0,0,0,.38), 0 2px 10px rgba(0,0,0,.22);
+  --font: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Helvetica Neue", sans-serif;
+  --mono: ui-monospace, "SFMono-Regular", "SF Mono", Menlo, Consolas, monospace;
+}
+
+[data-theme="dark"] {
+  color-scheme: dark;
+  --window: #242426;
+  --source: #29292c;
+  --list: #242426;
+  --content: #1e1e20;
+  --field: #2d2d30;
+  --text: #f5f5f7;
+  --secondary: #aeaeb4;
+  --tertiary: #8d8d93;
+  --line: #454549;
+  --line-soft: #36363a;
+  --selection: #293e34;
+  --selection-strong: #91cbae;
+  --accent: #70b596;
+  --accent-hover: #86c5a8;
+  --accent-text: #102d23;
+  --green: #63c174;
+  --green-bg: #203a27;
+  --orange: #f0b75b;
+  --orange-bg: #41341f;
+  --red: #ff8178;
+  --red-bg: #442726;
+  --info: #8db7c8;
+  --info-bg: #26373e;
+  --code: #242427;
+  --diff-add: #203629;
+  --diff-remove: #412827;
+}
+
+* { box-sizing: border-box; }
+html { min-width: 360px; background: var(--stage); }
+body { margin: 0; font-family: var(--font); font-size: 13px; color: var(--text); background: var(--stage); -webkit-font-smoothing: antialiased; }
+button, input, textarea, select { font: inherit; }
+button { color: inherit; }
+button, select { cursor: pointer; }
+button:disabled { cursor: default; opacity: .45; }
+a { color: inherit; }
+[hidden] { display: none !important; }
+.icon { width: 16px; height: 16px; display: inline-block; flex: 0 0 auto; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; vertical-align: -3px; }
+.icon.small { width: 13px; height: 13px; }
+.icon.large { width: 20px; height: 20px; }
+.mono { font-family: var(--mono); }
+.muted { color: var(--secondary); }
+.tertiary { color: var(--tertiary); }
+.sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0,0,0,0); white-space: nowrap; border: 0; }
+:focus-visible { outline: 3px solid rgba(52,126,101,.5); outline-offset: 2px; }
+
+.viewer-header { min-height: 70px; padding: 15px 28px; display: flex; align-items: center; justify-content: space-between; gap: 20px; color: var(--stage-text); background: #202126; border-bottom: 1px solid #3a3b41; }
+.viewer-brand { display: flex; align-items: center; gap: 13px; min-width: 250px; }
+.viewer-mark { position: relative; overflow: hidden; width: 36px; height: 36px; border-radius: 9px; display: grid; place-items: center; color: #fff; background: radial-gradient(circle at 18% 12%, rgba(255,255,255,.22), transparent 42%), linear-gradient(145deg, #58a587, #347e65 62%, #465f6b 125%); box-shadow: inset 0 0 0 1px rgba(255,255,255,.18), 0 3px 12px rgba(31,94,70,.2); }
+.viewer-mark::after, .app-hero-icon::after { content: ""; position: absolute; top: 5px; right: 5px; width: 7px; height: 7px; background: #e5f6ed; clip-path: polygon(50% 0, 62% 37%, 100% 50%, 62% 63%, 50% 100%, 38% 63%, 0 50%, 38% 37%); opacity: .88; }
+.app-hero-icon::after { top: 8px; right: 8px; width: 10px; height: 10px; }
+.viewer-brand strong { display: block; font-size: 15px; letter-spacing: -.01em; }
+.viewer-brand span { display: block; margin-top: 2px; font-size: 12px; color: var(--stage-muted); }
+.viewer-tabs { display: flex; padding: 3px; gap: 2px; border-radius: 8px; background: #34353b; }
+.viewer-tab { border: 0; border-radius: 6px; padding: 7px 13px; color: #c7c7cd; background: transparent; font-size: 12px; }
+.viewer-tab.active { color: #fff; background: #55565e; box-shadow: 0 1px 2px rgba(0,0,0,.2); }
+.viewer-actions { display: flex; align-items: center; gap: 8px; }
+.viewer-action { height: 32px; padding: 0 11px; border: 1px solid #4b4c53; border-radius: 7px; background: #303137; color: #e5e5e8; }
+.viewer-action:hover { background: #3a3b42; }
+
+.prototype-bar { min-height: 48px; display: flex; align-items: center; gap: 12px; padding: 8px 28px; color: var(--stage-text); background: #2b2c31; border-bottom: 1px solid #3b3c42; }
+.prototype-label { color: var(--stage-muted); font-size: 12px; white-space: nowrap; }
+.screen-nav { display: flex; align-items: center; gap: 4px; overflow-x: auto; scrollbar-width: thin; }
+.screen-button { flex: 0 0 auto; padding: 6px 10px; border: 0; border-radius: 6px; color: #bdbdc4; background: transparent; font-size: 12px; }
+.screen-button:hover { color: #fff; background: #3b3c43; }
+.screen-button.active { color: #fff; background: #347e65; }
+.prototype-hint { margin-left: auto; color: var(--stage-muted); font-size: 11px; white-space: nowrap; }
+
+.stage { padding: 0 26px 26px; overflow-x: auto; background: radial-gradient(ellipse at 50% -18%, rgba(91,152,126,.12), transparent 52%); }
+.os-menu { max-width: 1440px; min-width: 1100px; height: 28px; margin: 0 auto; padding: 0 14px; display: flex; align-items: center; gap: 19px; color: #ececf0; font-size: 11px; text-shadow: 0 1px 2px #000; }
+.os-menu .apple { font-size: 15px; line-height: 1; }
+.os-menu .app-menu { font-weight: 600; }
+.os-menu-right { margin-left: auto; display: flex; gap: 14px; align-items: center; color: #d4d4d9; }
+.mac-window { position: relative; max-width: 1440px; min-width: 1100px; height: min(850px, calc(100vh - 176px)); min-height: 690px; margin: 0 auto; overflow: hidden; border: 1px solid rgba(255,255,255,.18); border-radius: 12px; background: var(--window); box-shadow: var(--shadow); }
+.titlebar { height: 54px; display: grid; grid-template-columns: minmax(250px, 1fr) minmax(250px, 390px) minmax(250px, 1fr); align-items: center; gap: 14px; padding: 0 14px; background: var(--window); border-bottom: 1px solid var(--line); user-select: none; }
+.titlebar-left, .titlebar-right { display: flex; align-items: center; gap: 9px; min-width: 0; }
+.titlebar-right { justify-content: flex-end; }
+.traffic { display: flex; gap: 8px; margin-right: 7px; }
+.traffic span { width: 12px; height: 12px; border-radius: 50%; box-shadow: inset 0 0 0 1px rgba(0,0,0,.1); }
+.traffic span:nth-child(1) { background: #ff5f57; }
+.traffic span:nth-child(2) { background: #febc2e; }
+.traffic span:nth-child(3) { background: #28c840; }
+.window-title { min-width: 0; }
+.window-title strong { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; font-weight: 600; }
+.window-title span { display: block; margin-top: 1px; color: var(--secondary); font-size: 10px; }
+.toolbar-search { position: relative; }
+.toolbar-search .icon { position: absolute; left: 9px; top: 7px; color: var(--secondary); pointer-events: none; }
+.toolbar-search input { width: 100%; height: 30px; padding: 0 58px 0 30px; border: 1px solid var(--line); border-radius: 7px; color: var(--text); background: var(--field); outline: none; }
+.toolbar-search input:focus { border-color: var(--accent); box-shadow: 0 0 0 3px rgba(52,126,101,.16); }
+.toolbar-search kbd { position: absolute; right: 7px; top: 5px; padding: 2px 5px; border: 0; border-radius: 4px; color: var(--tertiary); background: var(--source); font: 10px var(--font); }
+.tool-button { width: 30px; height: 30px; padding: 0; display: inline-grid; place-items: center; border: 0; border-radius: 6px; background: transparent; color: var(--secondary); }
+.tool-button:hover, .tool-button.active { color: var(--text); background: var(--line-soft); }
+.tool-button.labeled { width: auto; padding: 0 9px; display: inline-flex; gap: 5px; }
+
+.app-shell { height: calc(100% - 79px); display: grid; grid-template-columns: 205px 282px minmax(390px, 1fr) 264px; overflow: hidden; }
+.app-shell.inspector-hidden { grid-template-columns: 205px 282px minmax(390px, 1fr) 0; }
+.app-shell.inspector-hidden .inspector { visibility: hidden; }
+.source-list { min-width: 0; padding: 12px 9px 9px; display: flex; flex-direction: column; background: var(--source); border-right: 1px solid var(--line); overflow-y: auto; }
+.source-section { margin: 7px 8px 5px; color: var(--secondary); font-size: 11px; font-weight: 600; }
+.source-item { width: 100%; min-height: 30px; padding: 5px 8px; display: flex; align-items: center; gap: 8px; border: 0; border-radius: 6px; color: var(--text); background: transparent; text-align: left; }
+.source-item:hover { background: rgba(0,0,0,.045); }
+[data-theme="dark"] .source-item:hover { background: rgba(255,255,255,.05); }
+.source-item.active { color: #28684f; background: #d9e9e0; }
+[data-theme="dark"] .source-item.active { color: #a0d3ba; background: #2c4438; }
+.source-item .label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.source-item .count { color: var(--secondary); font-size: 11px; font-variant-numeric: tabular-nums; }
+.source-spacer { flex: 1; min-height: 12px; }
+.connection-card { padding: 10px 8px 3px; border-top: 1px solid var(--line); }
+.connection-button { width: 100%; padding: 5px 2px; display: flex; align-items: center; gap: 8px; border: 0; background: transparent; text-align: left; }
+.account-avatar { width: 27px; height: 27px; display: grid; place-items: center; flex: 0 0 auto; border-radius: 50%; color: #fff; background: #697586; font-size: 11px; font-weight: 600; }
+.connection-copy { flex: 1; min-width: 0; }
+.connection-copy strong, .connection-copy span { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.connection-copy strong { font-size: 12px; }
+.connection-copy span { margin-top: 1px; color: var(--secondary); font-size: 10px; }
+.online-dot { width: 7px; height: 7px; border-radius: 50%; background: #30a14e; box-shadow: 0 0 0 2px var(--source); }
+
+.context-panel { min-width: 0; display: flex; flex-direction: column; background: var(--list); border-right: 1px solid var(--line); overflow: hidden; }
+.context-header { padding: 16px 13px 10px; border-bottom: 1px solid var(--line-soft); }
+.context-title-row { display: flex; align-items: center; gap: 8px; }
+.context-title-row h2 { flex: 1; margin: 0; font-size: 17px; letter-spacing: -.02em; }
+.context-subtitle { margin: 4px 0 11px; color: var(--secondary); font-size: 11px; }
+.segmented { display: inline-flex; padding: 2px; gap: 1px; border-radius: 7px; background: var(--line-soft); }
+.segmented button { min-height: 24px; padding: 3px 9px; border: 0; border-radius: 5px; color: var(--secondary); background: transparent; font-size: 11px; }
+.segmented button.active { color: var(--text); background: var(--content); box-shadow: 0 1px 2px rgba(0,0,0,.12); }
+.asset-list, .context-scroll { flex: 1; margin: 0; padding: 7px; overflow-y: auto; list-style: none; }
+.asset-row { width: 100%; padding: 10px 9px; display: flex; gap: 9px; border: 0; border-radius: 7px; color: var(--text); background: transparent; text-align: left; }
+.asset-row:hover { background: var(--line-soft); }
+.asset-row.selected { background: var(--selection); }
+.kind-glyph { width: 28px; height: 28px; display: grid; place-items: center; flex: 0 0 auto; border: 1px solid var(--line); border-radius: 6px; color: var(--secondary); background: var(--content); }
+.asset-row.selected .kind-glyph { color: var(--selection-strong); border-color: rgba(52,126,101,.18); }
+.asset-row-copy { flex: 1; min-width: 0; }
+.asset-row-title { display: flex; align-items: center; gap: 5px; }
+.asset-row-title strong { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; font-weight: 600; }
+.asset-row-title .icon { color: #d58b00; }
+.asset-slug { margin-top: 2px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--secondary); font: 10px var(--mono); }
+.asset-description { margin-top: 5px; display: -webkit-box; overflow: hidden; -webkit-line-clamp: 2; -webkit-box-orient: vertical; color: var(--secondary); font-size: 11px; line-height: 1.45; }
+.asset-meta { margin-top: 6px; display: flex; align-items: center; gap: 6px; color: var(--tertiary); font-size: 10px; }
+.asset-meta .state-dot { width: 5px; height: 5px; border-radius: 50%; background: var(--green); }
+.context-footer { padding: 8px 12px; border-top: 1px solid var(--line); color: var(--secondary); font-size: 10px; text-align: center; }
+
+.detail-pane { min-width: 0; overflow: auto; background: var(--content); }
+.detail-view { min-height: 100%; }
+.detail-header { padding: 22px 24px 16px; border-bottom: 1px solid var(--line-soft); }
+.breadcrumb { margin-bottom: 7px; color: var(--secondary); font-size: 11px; }
+.detail-title-row { display: flex; align-items: flex-start; gap: 12px; }
+.detail-title-copy { flex: 1; min-width: 0; }
+.detail-title-copy h1 { margin: 0; font-size: 23px; line-height: 1.22; letter-spacing: -.035em; font-weight: 650; }
+.detail-title-copy p { margin: 6px 0 0; max-width: 65ch; color: var(--secondary); font-size: 12px; line-height: 1.5; }
+.detail-actions { display: flex; align-items: center; gap: 7px; flex: 0 0 auto; }
+.detail-tabs { margin-top: 17px; }
+.content-section { padding: 20px 24px; }
+.content-section + .content-section { border-top: 1px solid var(--line-soft); }
+.section-heading { margin: 0 0 12px; display: flex; align-items: center; gap: 8px; }
+.section-heading h2, .section-heading h3 { flex: 1; margin: 0; font-size: 13px; font-weight: 600; }
+.section-heading span { color: var(--secondary); font-size: 11px; }
+
+.button { min-height: 29px; padding: 5px 11px; display: inline-flex; align-items: center; justify-content: center; gap: 6px; border: 1px solid var(--line); border-radius: 6px; color: var(--text); background: var(--content); box-shadow: 0 1px 1px rgba(0,0,0,.04); font-size: 12px; font-weight: 500; white-space: nowrap; }
+.button:hover { background: var(--code); }
+.button.primary { border-color: var(--accent); color: var(--accent-text); background: var(--accent); }
+.button.primary:hover { background: var(--accent-hover); }
+.button.destructive { color: var(--red); }
+.button.quiet { border-color: transparent; background: transparent; box-shadow: none; color: var(--accent); }
+.button.small { min-height: 25px; padding: 3px 8px; font-size: 11px; }
+.button.large { min-height: 34px; padding: 7px 15px; }
+.badge { display: inline-flex; align-items: center; gap: 4px; padding: 2px 7px; border-radius: 5px; color: var(--secondary); background: var(--line-soft); font-size: 10px; font-weight: 500; white-space: nowrap; }
+.badge.success { color: var(--green); background: var(--green-bg); }
+.badge.warning { color: var(--orange); background: var(--orange-bg); }
+.badge.error { color: var(--red); background: var(--red-bg); }
+.badge.info { color: var(--info); background: var(--info-bg); }
+.status-dot { width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
+
+.code-panel { overflow: hidden; border: 1px solid var(--line); border-radius: 7px; background: var(--code); }
+.code-toolbar { min-height: 34px; padding: 5px 9px; display: flex; align-items: center; gap: 7px; border-bottom: 1px solid var(--line); }
+.code-toolbar .file-name { flex: 1; color: var(--secondary); font: 11px var(--mono); }
+.code-block { margin: 0; padding: 15px 17px; overflow: auto; color: var(--text); font: 12px/1.75 var(--mono); white-space: pre-wrap; tab-size: 2; }
+.code-block .variable { color: #7753bd; background: rgba(157,113,212,.11); border-radius: 3px; }
+.code-block .dim { color: var(--secondary); }
+.code-block .add, .code-line.add { background: var(--diff-add); }
+.code-block .remove, .code-line.remove { background: var(--diff-remove); }
+.code-line { display: block; min-width: max-content; margin: 0 -17px; padding: 0 17px; }
+.variable-chips { display: flex; flex-wrap: wrap; gap: 7px; }
+.variable-chip { padding: 5px 8px; border: 1px solid #d8cdeb; border-radius: 5px; color: #68439b; background: #f5f0fc; font: 11px var(--mono); }
+[data-theme="dark"] .variable-chip { color: #c9adf2; background: #382c47; border-color: #50405f; }
+.inline-notice { padding: 10px 12px; display: flex; align-items: flex-start; gap: 8px; border-left: 3px solid var(--info); color: var(--secondary); background: var(--info-bg); font-size: 11px; line-height: 1.55; }
+.inline-notice.warning { border-color: #d58b00; background: var(--orange-bg); }
+.inline-notice.error { border-color: var(--red); background: var(--red-bg); }
+.inline-notice .icon { margin-top: 1px; }
+
+.inspector { min-width: 0; background: var(--window); border-left: 1px solid var(--line); overflow-y: auto; }
+.inspector-view { padding: 17px 15px 24px; }
+.inspector-title { margin: 0 0 14px; font-size: 13px; font-weight: 600; }
+.inspector-section { padding: 15px 0; border-top: 1px solid var(--line); }
+.inspector-section:first-of-type { padding-top: 0; border-top: 0; }
+.inspector-section h3 { margin: 0 0 11px; color: var(--secondary); font-size: 11px; font-weight: 600; }
+.info-list { margin: 0; }
+.info-row { display: grid; grid-template-columns: 78px minmax(0,1fr); gap: 8px; padding: 4px 0; font-size: 11px; line-height: 1.45; }
+.info-row dt { color: var(--secondary); }
+.info-row dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
+.delivery-track { position: relative; }
+.delivery-step { position: relative; min-height: 47px; padding: 0 0 13px 26px; }
+.delivery-step::before { content: ""; position: absolute; left: 7px; top: 14px; bottom: -1px; width: 1px; background: var(--line); }
+.delivery-step:last-child::before { display: none; }
+.delivery-marker { position: absolute; left: 0; top: 1px; width: 15px; height: 15px; display: grid; place-items: center; border: 1px solid var(--line); border-radius: 50%; color: var(--secondary); background: var(--window); }
+.delivery-marker .icon { width: 10px; height: 10px; }
+.delivery-step.done .delivery-marker { color: #fff; border-color: var(--green); background: var(--green); }
+.delivery-step.current .delivery-marker { color: var(--accent-text); border-color: var(--accent); background: var(--accent); }
+.delivery-step strong { display: block; font-size: 11px; font-weight: 600; }
+.delivery-step span { display: block; margin-top: 3px; color: var(--secondary); font-size: 10px; line-height: 1.4; }
+
+.statusbar { height: 25px; padding: 0 12px; display: flex; align-items: center; gap: 14px; border-top: 1px solid var(--line); color: var(--secondary); background: var(--window); font-size: 10px; }
+.statusbar .status-left, .statusbar .status-right { display: flex; align-items: center; gap: 6px; }
+.statusbar .status-right { margin-left: auto; }
+
+.field { display: block; margin-bottom: 13px; }
+.field > span, .field-label { display: block; margin-bottom: 5px; color: var(--secondary); font-size: 11px; }
+.field input, .field textarea, .field select, .native-input { width: 100%; min-height: 29px; padding: 6px 8px; border: 1px solid var(--line); border-radius: 6px; color: var(--text); background: var(--field); outline: none; }
+.field textarea { resize: vertical; line-height: 1.5; }
+.field input:focus, .field textarea:focus, .field select:focus, .native-input:focus { border-color: var(--accent); box-shadow: 0 0 0 3px rgba(52,126,101,.14); }
+.field-help { display: block; margin-top: 5px; color: var(--secondary); font-size: 10px; line-height: 1.45; }
+.field-row { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.checkbox-row { display: flex; align-items: flex-start; gap: 7px; color: var(--text); font-size: 11px; line-height: 1.45; }
+.checkbox-row input { margin: 1px 0 0; accent-color: var(--accent); }
+.editor-title-input { width: 100%; padding: 0; border: 0; color: var(--text); background: transparent; outline: none; font-size: 23px; font-weight: 650; letter-spacing: -.035em; }
+.editor-shell { display: flex; flex-direction: column; height: 470px; }
+.editor-shell textarea { flex: 1; width: 100%; min-height: 320px; padding: 16px 18px; resize: none; border: 0; color: var(--text); background: var(--code); outline: none; font: 12px/1.75 var(--mono); }
+.editor-footer { padding: 8px 10px; display: flex; align-items: center; gap: 8px; border-top: 1px solid var(--line); color: var(--secondary); font-size: 10px; }
+.editor-footer span:last-child { margin-left: auto; }
+.variable-row { padding: 8px 0; border-bottom: 1px solid var(--line-soft); }
+.variable-row:last-child { border-bottom: 0; }
+.variable-row .variable-name { margin-bottom: 5px; font: 11px var(--mono); color: #68439b; }
+[data-theme="dark"] .variable-row .variable-name { color: #c9adf2; }
+
+.version-layout { display: grid; grid-template-columns: 185px minmax(0,1fr); min-height: 540px; }
+.version-list { padding: 10px 8px; border-right: 1px solid var(--line); background: var(--list); }
+.version-item { width: 100%; padding: 10px; display: block; border: 0; border-radius: 6px; color: var(--text); background: transparent; text-align: left; }
+.version-item:hover { background: var(--line-soft); }
+.version-item.selected { background: var(--selection); }
+.version-item strong { display: flex; align-items: center; gap: 6px; font: 600 12px var(--mono); }
+.version-item span { display: block; margin-top: 5px; color: var(--secondary); font-size: 10px; }
+.version-content { min-width: 0; padding: 18px; }
+.compare-bar { margin-bottom: 12px; display: flex; align-items: center; gap: 8px; color: var(--secondary); font-size: 11px; }
+.compare-bar select { min-height: 26px; padding: 3px 7px; border: 1px solid var(--line); border-radius: 5px; color: var(--text); background: var(--field); }
+.diff-stats { margin-left: auto; }
+.diff-stats .additions { color: var(--green); }
+.diff-stats .deletions { color: var(--red); }
+
+.table-wrap { width: 100%; overflow-x: auto; border: 1px solid var(--line); border-radius: 7px; }
+table { width: 100%; border-collapse: collapse; font-size: 11px; }
+th { padding: 8px 10px; color: var(--secondary); background: var(--code); font-weight: 500; text-align: left; white-space: nowrap; }
+td { padding: 9px 10px; border-top: 1px solid var(--line-soft); vertical-align: middle; }
+tr.selectable { cursor: pointer; }
+tbody tr.selectable:hover { background: var(--code); }
+tbody tr.selected { background: var(--selection); }
+.cell-title { font-weight: 600; }
+.cell-subtitle { display: block; margin-top: 3px; color: var(--secondary); font-size: 10px; }
+.empty-state { padding: 54px 24px; text-align: center; color: var(--secondary); }
+.empty-state .icon { width: 28px; height: 28px; margin-bottom: 10px; }
+.empty-state h3 { margin: 0 0 7px; color: var(--text); font-size: 15px; }
+.empty-state p { margin: 0 auto 14px; max-width: 40ch; line-height: 1.5; }
+
+.context-menu-list { padding: 7px; }
+.context-menu-item { width: 100%; padding: 11px 10px; display: flex; align-items: flex-start; gap: 9px; border: 0; border-radius: 7px; color: var(--text); background: transparent; text-align: left; }
+.context-menu-item:hover { background: var(--line-soft); }
+.context-menu-item.selected { background: var(--selection); }
+.context-menu-item .copy { flex: 1; min-width: 0; }
+.context-menu-item strong { display: block; font-size: 12px; }
+.context-menu-item span { display: block; margin-top: 4px; color: var(--secondary); font-size: 10px; line-height: 1.45; }
+.path-row { padding: 9px 0; display: flex; align-items: center; gap: 8px; border-bottom: 1px solid var(--line-soft); }
+.path-row:last-child { border-bottom: 0; }
+.path-row .path-copy { flex: 1; min-width: 0; }
+.path-row strong, .path-row span { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.path-row strong { font-size: 11px; }
+.path-row span { margin-top: 3px; color: var(--secondary); font: 10px var(--mono); }
+
+.wizard-steps { display: flex; align-items: center; margin: 0 0 20px; }
+.wizard-step { display: flex; align-items: center; gap: 7px; color: var(--secondary); font-size: 11px; white-space: nowrap; }
+.wizard-step .step-number { width: 21px; height: 21px; display: grid; place-items: center; border: 1px solid var(--line); border-radius: 50%; font-size: 10px; }
+.wizard-step.active { color: var(--accent); font-weight: 600; }
+.wizard-step.active .step-number, .wizard-step.done .step-number { color: #fff; border-color: var(--accent); background: var(--accent); }
+.wizard-line { flex: 1; min-width: 16px; height: 1px; margin: 0 9px; background: var(--line); }
+.check-cell { width: 28px; text-align: center; }
+.check-cell input { accent-color: var(--accent); }
+.preflight-list { border: 1px solid var(--line); border-radius: 7px; overflow: hidden; }
+.preflight-row { padding: 9px 10px; display: flex; align-items: flex-start; gap: 8px; border-top: 1px solid var(--line-soft); font-size: 11px; }
+.preflight-row:first-child { border-top: 0; }
+.preflight-row .icon { color: var(--green); }
+.preflight-row.warning .icon { color: var(--orange); }
+.preflight-row.error .icon { color: var(--red); }
+.preflight-row .copy { flex: 1; }
+.preflight-row strong { display: block; font-weight: 500; }
+.preflight-row span { display: block; margin-top: 3px; color: var(--secondary); font-size: 10px; line-height: 1.45; }
+.progress { height: 5px; overflow: hidden; border-radius: 3px; background: var(--line); }
+.progress > span { display: block; height: 100%; border-radius: inherit; background: var(--accent); transition: width .25s ease; }
+.log-panel { overflow: hidden; border: 1px solid var(--line); border-radius: 7px; background: #202125; color: #d9dae0; }
+.log-header { padding: 8px 11px; display: flex; border-bottom: 1px solid #3b3c42; color: #b4b5bb; font-size: 11px; }
+.log-header span { margin-left: auto; }
+.log-body { margin: 0; padding: 12px; min-height: 155px; overflow: auto; font: 10px/1.75 var(--mono); white-space: pre-wrap; }
+.log-body .error { color: #ff8f88; }
+.log-body .success { color: #7ed68e; }
+.recovery-options { display: grid; gap: 8px; }
+.recovery-option { padding: 10px; display: flex; gap: 8px; border: 1px solid var(--line); border-radius: 6px; background: var(--content); }
+.recovery-option input { margin-top: 2px; accent-color: var(--accent); }
+.recovery-option strong { display: block; font-size: 11px; }
+.recovery-option span { display: block; margin-top: 3px; color: var(--secondary); font-size: 10px; line-height: 1.45; }
+
+.sheet-backdrop { position: absolute; inset: 0; z-index: 20; display: flex; align-items: flex-start; justify-content: center; padding-top: 68px; background: rgba(0,0,0,.22); backdrop-filter: blur(1.5px); }
+.sheet { width: min(530px, calc(100% - 48px)); max-height: calc(100% - 100px); overflow-y: auto; border: 1px solid var(--line); border-radius: 11px; background: var(--window); box-shadow: 0 18px 60px rgba(0,0,0,.32); animation: sheet-in .16s ease-out; }
+.sheet.wide { width: min(620px, calc(100% - 48px)); }
+.sheet-header { padding: 20px 22px 12px; }
+.sheet-header h2 { margin: 0; font-size: 18px; letter-spacing: -.02em; }
+.sheet-header p { margin: 6px 0 0; color: var(--secondary); font-size: 11px; line-height: 1.5; }
+.sheet-body { padding: 8px 22px 20px; }
+.sheet-footer { padding: 12px 18px; display: flex; align-items: center; justify-content: flex-end; gap: 8px; border-top: 1px solid var(--line); background: var(--content); }
+.sheet-footer .footer-note { margin-right: auto; color: var(--secondary); font-size: 10px; }
+.sheet-summary { margin-bottom: 15px; padding: 11px 12px; display: flex; align-items: center; gap: 10px; border: 1px solid var(--line); border-radius: 7px; background: var(--content); }
+.sheet-summary .kind-glyph { width: 32px; height: 32px; }
+.sheet-summary strong, .sheet-summary span { display: block; }
+.sheet-summary span { margin-top: 3px; color: var(--secondary); font-size: 10px; }
+.deploy-progress { padding: 8px 0; }
+.deploy-progress .progress { margin: 15px 0 18px; }
+.deploy-stage { padding: 7px 0; display: flex; align-items: center; gap: 8px; color: var(--secondary); font-size: 11px; }
+.deploy-stage.done { color: var(--text); }
+.deploy-stage.done .icon { color: var(--green); }
+.deploy-stage.current { color: var(--accent); }
+.toast { position: absolute; z-index: 40; left: 50%; bottom: 42px; transform: translateX(-50%); max-width: 80%; padding: 9px 14px; display: flex; align-items: center; gap: 8px; border: 1px solid rgba(255,255,255,.18); border-radius: 8px; color: #fff; background: rgba(35,35,38,.94); box-shadow: 0 8px 24px rgba(0,0,0,.25); font-size: 11px; animation: toast-in .18s ease-out; }
+
+.compact-window { max-width: 830px; min-width: 720px; height: 630px; min-height: 600px; }
+.compact-titlebar { grid-template-columns: 1fr auto 1fr; }
+.compact-titlebar .window-title { text-align: center; }
+.preferences-body { height: calc(100% - 54px); display: grid; grid-template-columns: 175px 1fr; }
+.preferences-nav { padding: 15px 10px; background: var(--source); border-right: 1px solid var(--line); }
+.preferences-content { padding: 25px 30px; overflow-y: auto; background: var(--content); }
+.preferences-content h1 { margin: 0 0 5px; font-size: 21px; letter-spacing: -.03em; }
+.preferences-content > p { margin: 0 0 24px; color: var(--secondary); font-size: 11px; }
+.preference-group { padding: 18px 0; border-top: 1px solid var(--line-soft); }
+.preference-group h2 { margin: 0 0 12px; font-size: 13px; }
+.preference-actions { margin-top: 18px; display: flex; gap: 8px; }
+.login-window { max-width: 520px; min-width: 480px; height: 585px; min-height: 585px; margin-top: 24px; }
+.login-window .titlebar { grid-template-columns: 1fr; }
+.login-content { padding: 30px 52px; }
+.app-hero-icon { position: relative; overflow: hidden; width: 64px; height: 64px; margin-bottom: 17px; display: grid; place-items: center; border-radius: 15px; color: #fff; background: radial-gradient(circle at 18% 12%, rgba(255,255,255,.22), transparent 42%), linear-gradient(145deg, #5ba98a 0%, #347e65 58%, #465f6b 115%); box-shadow: inset 0 0 0 1px rgba(255,255,255,.24), 0 6px 18px rgba(36,105,79,.26); }
+.app-hero-icon .icon { width: 32px; height: 32px; }
+.login-content h1 { margin: 0; font-size: 25px; letter-spacing: -.04em; }
+.login-content > p { margin: 8px 0 23px; color: var(--secondary); font-size: 12px; line-height: 1.5; }
+.login-submit { width: 100%; margin-top: 8px; }
+.login-help { margin-top: 18px; text-align: center; color: var(--secondary); font-size: 10px; }
+.login-version { margin-top: 26px; text-align: center; color: var(--tertiary); font-size: 10px; }
+
+.notes-strip { max-width: 1440px; min-width: 1100px; margin: 14px auto 0; display: grid; grid-template-columns: 1fr 1fr; gap: 22px; color: #d9d9df; }
+.note-block { padding: 0 4px; }
+.note-block strong { display: block; margin-bottom: 5px; color: #fff; font-size: 11px; font-weight: 600; }
+.note-block p { margin: 0; color: var(--stage-muted); font-size: 11px; line-height: 1.6; }
+.note-block code { color: #c7c7cf; font: 10px var(--mono); }
+
+.document-view { min-height: calc(100vh - 70px); padding: 34px 28px 60px; background: #f2f2f4; }
+.document-page { max-width: 1240px; margin: 0 auto; color: #202022; }
+.document-header { margin-bottom: 28px; }
+.document-header h1 { margin: 0; font-size: 31px; letter-spacing: -.045em; }
+.document-header p { max-width: 75ch; margin: 9px 0 0; color: #65656b; font-size: 13px; line-height: 1.7; }
+.document-warning { margin-bottom: 24px; padding: 13px 16px; display: flex; gap: 10px; border-left: 4px solid #bb7600; color: #6f4700; background: #fff1d6; line-height: 1.6; }
+.doc-section { margin-top: 30px; }
+.doc-section h2 { margin: 0 0 12px; font-size: 18px; letter-spacing: -.02em; }
+.doc-section > p { max-width: 80ch; color: #626268; line-height: 1.7; }
+.doc-panel { border: 1px solid #d9d9de; border-radius: 10px; background: #fff; overflow: hidden; }
+.doc-panel-pad { padding: 20px; }
+.matrix { font-size: 12px; }
+.matrix th { padding: 11px 13px; background: #f6f6f8; }
+.matrix td { padding: 12px 13px; line-height: 1.55; vertical-align: top; }
+.matrix td:first-child { min-width: 135px; font-weight: 600; }
+.matrix td:nth-child(2) { min-width: 280px; }
+.matrix td:nth-child(3) { min-width: 250px; color: #5f5f65; }
+.implementation-status { display: inline-flex; padding: 3px 7px; border-radius: 5px; font-size: 10px; white-space: nowrap; }
+.implementation-status.ui { color: #176c31; background: #e4f4e8; }
+.implementation-status.wire { color: #2e6d57; background: #e2f0e9; }
+.implementation-status.server { color: #735200; background: #fff0cc; }
+.implementation-status.target { color: #9a332e; background: #ffe9e7; }
+.flow-chain { padding: 25px 20px; display: flex; align-items: flex-start; overflow-x: auto; }
+.flow-node { min-width: 110px; text-align: center; }
+.flow-node .node-dot { width: 34px; height: 34px; margin: 0 auto 8px; display: grid; place-items: center; border: 1px solid #b9cfc3; border-radius: 50%; color: #386e5b; background: #edf4f0; font: 12px var(--mono); }
+.flow-node strong { display: block; font-size: 12px; }
+.flow-node span { display: block; margin-top: 4px; color: #707078; font-size: 10px; }
+.flow-link { flex: 1; min-width: 24px; height: 1px; margin-top: 17px; background: #c7cbd1; }
+.state-axes { display: grid; grid-template-columns: repeat(3, 1fr); }
+.state-axis { padding: 20px; border-left: 1px solid #e2e2e6; }
+.state-axis:first-child { border-left: 0; }
+.state-axis h3 { margin: 0 0 8px; font-size: 13px; }
+.state-axis p { margin: 0; color: #67676e; font-size: 11px; line-height: 1.7; }
+.doc-columns { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; }
+.doc-list { margin: 0; padding-left: 19px; color: #5f5f66; font-size: 12px; line-height: 1.8; }
+.reference-list { margin: 0; padding: 0; list-style: none; }
+.reference-list li { padding: 8px 0; border-top: 1px solid #ececf0; font-size: 11px; line-height: 1.55; }
+.reference-list li:first-child { border-top: 0; }
+.reference-list code { color: #404047; font: 10px var(--mono); }
+.spec-grid { display: grid; grid-template-columns: 1.2fr .8fr; gap: 18px; }
+.wireframe { padding: 20px; background: #2c2d32; color: #dedee4; font: 11px/1.7 var(--mono); white-space: pre; overflow-x: auto; }
+.token-row { display: flex; flex-wrap: wrap; gap: 12px; }
+.token { width: 106px; }
+.token-swatch { height: 52px; margin-bottom: 6px; border: 1px solid rgba(0,0,0,.08); border-radius: 7px; }
+.token strong { display: block; font-size: 10px; }
+.token span { color: #73737a; font: 9px var(--mono); }
+.shortcut-table kbd { display: inline-block; min-width: 72px; padding: 3px 6px; border: 1px solid #d5d5db; border-radius: 4px; background: #f7f7f9; box-shadow: 0 1px 0 #d5d5db; font: 10px var(--font); text-align: center; }
+
+@keyframes sheet-in { from { opacity: 0; transform: translateY(-10px) scale(.985); } to { opacity: 1; transform: none; } }
+@keyframes toast-in { from { opacity: 0; transform: translate(-50%, 6px); } to { opacity: 1; transform: translate(-50%, 0); } }
+
+@media (max-width: 1050px) {
+  .viewer-header { flex-wrap: wrap; padding: 14px 18px; }
+  .viewer-tabs { order: 3; width: 100%; }
+  .viewer-tab { flex: 1; }
+  .prototype-bar { padding: 8px 18px; }
+  .prototype-hint { display: none; }
+  .stage { padding: 0 14px 20px; }
+  .document-view { padding: 25px 18px 45px; }
+  .doc-columns, .spec-grid { grid-template-columns: 1fr; }
+}
+@media (max-width: 650px) {
+  .viewer-brand { min-width: 0; }
+  .viewer-actions .viewer-action:first-child { display: none; }
+  .viewer-brand span { display: none; }
+  .prototype-label { display: none; }
+  .state-axes { grid-template-columns: 1fr; }
+  .state-axis { border-left: 0; border-top: 1px solid #e2e2e6; }
+  .state-axis:first-child { border-top: 0; }
+  .document-header h1 { font-size: 26px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { scroll-behavior: auto !important; animation: none !important; transition: none !important; }
+}
+</style>
+</head>
+<body>
+  <svg width="0" height="0" style="position:absolute" aria-hidden="true">
+    <symbol id="i-hub" viewBox="0 0 24 24"><path d="M12 3 4 7.5v9L12 21l8-4.5v-9L12 3Z"/><path d="m4 7.5 8 4.5 8-4.5M12 12v9M8 5.3l8 4.5"/></symbol>
+    <symbol id="i-sidebar" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16"/></symbol>
+    <symbol id="i-search" viewBox="0 0 24 24"><circle cx="10.8" cy="10.8" r="6.8"/><path d="m16 16 4.5 4.5"/></symbol>
+    <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+    <symbol id="i-command" viewBox="0 0 24 24"><path d="M8 8V6a3 3 0 1 0-3 3h14a3 3 0 1 0-3-3v12a3 3 0 1 0 3-3H5a3 3 0 1 0 3 3V8Z"/></symbol>
+    <symbol id="i-skill" viewBox="0 0 24 24"><path d="m12 3 2.2 5.8L20 11l-5.8 2.2L12 19l-2.2-5.8L4 11l5.8-2.2L12 3Z"/><path d="m19 16 .8 2.2L22 19l-2.2.8L19 22l-.8-2.2L16 19l2.2-.8L19 16Z"/></symbol>
+    <symbol id="i-prompt" viewBox="0 0 24 24"><path d="M5 4h14a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2h-8l-5 4v-4H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2Z"/><path d="M8 9h8M8 13h5"/></symbol>
+    <symbol id="i-rule" viewBox="0 0 24 24"><path d="M12 3 4 6v5c0 5.2 3.4 8.5 8 10 4.6-1.5 8-4.8 8-10V6l-8-3Z"/><path d="m8 12 2.5 2.5L16 9"/></symbol>
+    <symbol id="i-folder" viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h5l2 2h7a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7Z"/></symbol>
+    <symbol id="i-import" viewBox="0 0 24 24"><path d="M12 3v12m0 0 4-4m-4 4-4-4M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4"/></symbol>
+    <symbol id="i-deploy" viewBox="0 0 24 24"><path d="m14 4 6 6-9 9H5v-6l9-9ZM12 6l6 6M5 15l4 4M4 20l-1 1"/></symbol>
+    <symbol id="i-activity" viewBox="0 0 24 24"><path d="M3 12h4l2.5-7 5 14 2.5-7h4"/></symbol>
+    <symbol id="i-settings" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.9l.1.1-2.8 2.8-.1-.1a1.7 1.7 0 0 0-1.9-.3 1.7 1.7 0 0 0-1 1.6v.2h-4V21a1.7 1.7 0 0 0-1-1.6 1.7 1.7 0 0 0-1.9.3l-.1.1L4.2 17l.1-.1a1.7 1.7 0 0 0 .3-1.9A1.7 1.7 0 0 0 3 14H2.8v-4H3a1.7 1.7 0 0 0 1.6-1 1.7 1.7 0 0 0-.3-1.9L4.2 7 7 4.2l.1.1A1.7 1.7 0 0 0 9 4.6a1.7 1.7 0 0 0 1-1.6v-.2h4V3a1.7 1.7 0 0 0 1 1.6 1.7 1.7 0 0 0 1.9-.3l.1-.1L19.8 7l-.1.1a1.7 1.7 0 0 0-.3 1.9 1.7 1.7 0 0 0 1.6 1h.2v4H21a1.7 1.7 0 0 0-1.6 1Z"/></symbol>
+    <symbol id="i-chevron" viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></symbol>
+    <symbol id="i-down" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
+    <symbol id="i-star" viewBox="0 0 24 24"><path d="m12 3 2.8 5.7 6.2.9-4.5 4.4 1.1 6.2-5.6-3-5.6 3 1.1-6.2L3 9.6l6.2-.9L12 3Z"/></symbol>
+    <symbol id="i-more" viewBox="0 0 24 24"><circle cx="5" cy="12" r="1" fill="currentColor" stroke="none"/><circle cx="12" cy="12" r="1" fill="currentColor" stroke="none"/><circle cx="19" cy="12" r="1" fill="currentColor" stroke="none"/></symbol>
+    <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M20 7v5h-5M4 17v-5h5"/><path d="M18.5 9A7 7 0 0 0 6 6.5L4 9m2 6a7 7 0 0 0 12 2.5l2-2.5"/></symbol>
+    <symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12 4 4L19 6"/></symbol>
+    <symbol id="i-copy" viewBox="0 0 24 24"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h3"/></symbol>
+    <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7h.01"/></symbol>
+    <symbol id="i-warning" viewBox="0 0 24 24"><path d="M10.3 4 2.7 17a2 2 0 0 0 1.7 3h15.2a2 2 0 0 0 1.7-3L13.7 4a2 2 0 0 0-3.4 0Z"/><path d="M12 9v4M12 17h.01"/></symbol>
+    <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></symbol>
+    <symbol id="i-link" viewBox="0 0 24 24"><path d="m10 13 4-4M8 16l-1 1a3.5 3.5 0 0 1-5-5l4-4a3.5 3.5 0 0 1 5 0M16 8l1-1a3.5 3.5 0 0 1 5 5l-4 4a3.5 3.5 0 0 1-5 0" transform="translate(-1 0)"/></symbol>
+    <symbol id="i-download" viewBox="0 0 24 24"><path d="M12 3v12m0 0 4-4m-4 4-4-4M4 16v3a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3"/></symbol>
+    <symbol id="i-file" viewBox="0 0 24 24"><path d="M6 3h8l4 4v14H6V3Z"/><path d="M14 3v5h5M9 13h6M9 17h4"/></symbol>
+    <symbol id="i-laptop" viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="12" rx="2"/><path d="m2 20 2-4h16l2 4H2Z"/></symbol>
+    <symbol id="i-close" viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></symbol>
+  </svg>
+
+  <header class="viewer-header">
+    <div class="viewer-brand">
+      <div class="viewer-mark"><svg class="icon large"><use href="#i-hub"/></svg></div>
+      <div><strong>Agent Hub</strong><span>macOS 原生客户端 · 功能梳理与交互设计</span></div>
+    </div>
+    <nav class="viewer-tabs" aria-label="设计稿视图">
+      <button class="viewer-tab active" data-document="design">设计稿</button>
+      <button class="viewer-tab" data-document="map">功能地图</button>
+      <button class="viewer-tab" data-document="spec">原生规范</button>
+    </nav>
+    <div class="viewer-actions">
+      <button class="viewer-action" id="themeButton" title="切换应用深浅色外观">深色外观</button>
+      <button class="viewer-action" id="notesButton" title="显示或隐藏屏幕说明">隐藏标注</button>
+    </div>
+  </header>
+
+  <div id="designView">
+    <div class="prototype-bar">
+      <span class="prototype-label">场景</span>
+      <nav class="screen-nav" aria-label="原型场景">
+        <button class="screen-button active" data-screen="library">资源库</button>
+        <button class="screen-button" data-screen="editor">编辑器</button>
+        <button class="screen-button" data-screen="versions">版本</button>
+        <button class="screen-button" data-screen="projects">项目与 Agents</button>
+        <button class="screen-button" data-screen="import">发现与导入</button>
+        <button class="screen-button" data-screen="deploy">部署与同步</button>
+        <button class="screen-button" data-screen="activity">活动与恢复</button>
+        <button class="screen-button" data-screen="settings">设置</button>
+        <button class="screen-button" data-screen="login">首次连接</button>
+      </nav>
+      <span class="prototype-hint">可点击操作 · ⌘1–4 切换类型 · ⌘F 搜索 · Esc 关闭 Sheet</span>
+    </div>
+
+    <main class="stage">
+      <div class="os-menu" aria-hidden="true">
+        <span class="apple"></span><span class="app-menu">Agent Hub</span><span>文件</span><span>编辑</span><span>显示</span><span>资源</span><span>部署</span><span>窗口</span><span>帮助</span>
+        <div class="os-menu-right"><span>已同步</span><span>Wi‑Fi</span><span>14:36</span></div>
+      </div>
+
+      <section class="mac-window" id="mainWindow" aria-label="Agent Hub 主窗口">
+        <div class="titlebar">
+          <div class="titlebar-left">
+            <div class="traffic" aria-hidden="true"><span></span><span></span><span></span></div>
+            <button class="tool-button" title="显示或隐藏边栏" aria-label="显示或隐藏边栏"><svg class="icon"><use href="#i-sidebar"/></svg></button>
+            <div class="window-title"><strong id="windowTitle">Agent Hub</strong><span id="windowSubtitle">个人资源库</span></div>
+          </div>
+          <div class="toolbar-search" id="toolbarSearch">
+            <svg class="icon"><use href="#i-search"/></svg>
+            <input id="globalSearch" type="search" placeholder="搜索标题、描述和正文" aria-label="搜索资产">
+            <kbd>⌘F</kbd>
+          </div>
+          <div class="titlebar-right">
+            <span class="badge warning" id="debugBadge" title="正式部署门尚未开放">调试模式</span>
+            <button class="tool-button" id="inspectorButton" title="显示或隐藏检查器" aria-label="显示或隐藏检查器"><svg class="icon"><use href="#i-sidebar"/></svg></button>
+            <button class="button primary" id="toolbarPrimary"><svg class="icon small"><use href="#i-plus"/></svg><span>新建资产</span></button>
+          </div>
+        </div>
+
+        <div class="app-shell" id="appShell">
+          <aside class="source-list" aria-label="主导航">
+            <div class="source-section">资源库</div>
+            <button class="source-item" data-kind="command"><svg class="icon"><use href="#i-command"/></svg><span class="label">Command 命令</span><span class="count">3</span></button>
+            <button class="source-item" data-kind="skill"><svg class="icon"><use href="#i-skill"/></svg><span class="label">Skill 技能</span><span class="count">2</span></button>
+            <button class="source-item active" data-kind="prompt"><svg class="icon"><use href="#i-prompt"/></svg><span class="label">Prompt 提示</span><span class="count">4</span></button>
+            <button class="source-item" data-kind="rule"><svg class="icon"><use href="#i-rule"/></svg><span class="label">Rule 规则</span><span class="count">2</span></button>
+            <div class="source-section">本机工作区</div>
+            <button class="source-item" data-screen="projects"><svg class="icon"><use href="#i-folder"/></svg><span class="label">项目与 Agents</span><span class="count">3</span></button>
+            <button class="source-item" data-screen="import"><svg class="icon"><use href="#i-import"/></svg><span class="label">发现与导入</span></button>
+            <div class="source-section">交付</div>
+            <button class="source-item" data-screen="deploy"><svg class="icon"><use href="#i-deploy"/></svg><span class="label">部署与同步</span><span class="count">2</span></button>
+            <button class="source-item" data-screen="activity"><svg class="icon"><use href="#i-activity"/></svg><span class="label">活动与恢复</span><span class="count">1</span></button>
+            <div class="source-spacer"></div>
+            <button class="source-item" data-screen="settings"><svg class="icon"><use href="#i-settings"/></svg><span class="label">设置</span></button>
+            <div class="connection-card">
+              <button class="connection-button" data-screen="settings">
+                <div class="account-avatar">AH</div>
+                <div class="connection-copy"><strong>agent-hub</strong><span>127.0.0.1:3040</span></div>
+                <span class="online-dot" title="已连接"></span>
+              </button>
+            </div>
+          </aside>
+
+          <section class="context-panel context-view" data-context="assets">
+            <div class="context-header">
+              <div class="context-title-row"><h2 id="assetKindTitle">Prompt 提示</h2><button class="tool-button" title="排序"><svg class="icon small"><use href="#i-down"/></svg></button></div>
+              <p class="context-subtitle" id="assetCountLabel">16 个资产 · 按最近更新</p>
+              <div class="segmented" id="assetFilters"><button class="active" data-filter="all">全部</button><button data-filter="favorite">收藏</button><button data-filter="recent">最近</button></div>
+            </div>
+            <div class="asset-list" id="assetList" role="listbox" aria-label="资产列表"></div>
+            <div class="context-footer" id="assetListFooter">已加载全部资产</div>
+          </section>
+
+          <section class="context-panel context-view" data-context="projects" hidden>
+            <div class="context-header"><div class="context-title-row"><h2>项目</h2><button class="tool-button" title="注册项目"><svg class="icon small"><use href="#i-plus"/></svg></button></div><p class="context-subtitle">3 个项目 · 5 个本机实例</p><button class="button small"><svg class="icon small"><use href="#i-plus"/></svg>注册项目</button></div>
+            <div class="context-menu-list">
+              <button class="context-menu-item selected"><svg class="icon"><use href="#i-folder"/></svg><div class="copy"><strong>Agent Hub</strong><span>2 个 worktree · 4 个 Agent profile</span></div></button>
+              <button class="context-menu-item"><svg class="icon"><use href="#i-folder"/></svg><div class="copy"><strong>iOS Client</strong><span>2 个 worktree · 2 个 Agent profile</span></div></button>
+              <button class="context-menu-item"><svg class="icon"><use href="#i-folder"/></svg><div class="copy"><strong>Docs Site</strong><span>1 个本机目录 · 路径待授权</span></div><span class="badge warning">待设置</span></button>
+            </div>
+            <div class="context-footer">项目身份保存在服务端，路径按 Mac 映射</div>
+          </section>
+
+          <section class="context-panel context-view" data-context="import" hidden>
+            <div class="context-header"><div class="context-title-row"><h2>授权范围</h2></div><p class="context-subtitle">只扫描明确选择的目录</p></div>
+            <div class="context-scroll">
+              <div class="path-row"><svg class="icon"><use href="#i-folder"/></svg><div class="path-copy"><strong>Agent Hub 项目</strong><span>~/project/mygithub/agent-hub</span></div><span class="badge success">已授权</span></div>
+              <div class="path-row"><svg class="icon"><use href="#i-folder"/></svg><div class="path-copy"><strong>Claude 用户配置</strong><span>~/.claude</span></div><span class="badge success">已授权</span></div>
+              <button class="button small" style="margin:12px 4px"><svg class="icon small"><use href="#i-plus"/></svg>选择其他目录…</button>
+              <div class="inline-notice" style="margin:8px 4px"><svg class="icon"><use href="#i-info"/></svg><span>目录访问由 macOS 授权。启动指令只用于盘点，不会自动上传。</span></div>
+            </div>
+            <div class="context-footer">上次扫描：今天 14:20</div>
+          </section>
+
+          <section class="context-panel context-view" data-context="deploy" hidden>
+            <div class="context-header"><div class="context-title-row"><h2>部署视图</h2></div><p class="context-subtitle">2 项待处理 · 1 项冲突</p></div>
+            <div class="context-menu-list">
+              <button class="context-menu-item selected"><svg class="icon"><use href="#i-deploy"/></svg><div class="copy"><strong>全部部署</strong><span>本机 desired state 与 observed state</span></div><span class="badge">6</span></button>
+              <button class="context-menu-item"><svg class="icon"><use href="#i-laptop"/></svg><div class="copy"><strong>本机调试</strong><span>Application Support 沙盒</span></div><span class="badge">2</span></button>
+              <button class="context-menu-item"><svg class="icon"><use href="#i-link"/></svg><div class="copy"><strong>用户级绑定</strong><span>当前 macOS 用户</span></div><span class="badge">3</span></button>
+              <button class="context-menu-item"><svg class="icon"><use href="#i-folder"/></svg><div class="copy"><strong>项目级绑定</strong><span>按 local instance 过滤</span></div><span class="badge">1</span></button>
+              <button class="context-menu-item"><svg class="icon"><use href="#i-warning"/></svg><div class="copy"><strong>需要处理</strong><span>冲突、失效计划和部分写入</span></div><span class="badge error">1</span></button>
+            </div>
+            <div class="context-footer">同步游标 18429 · 刚刚更新</div>
+          </section>
+
+          <section class="context-panel context-view" data-context="activity" hidden>
+            <div class="context-header"><div class="context-title-row"><h2>本机记录</h2></div><p class="context-subtitle">编译、部署、回执与恢复事件</p></div>
+            <div class="context-menu-list">
+              <button class="context-menu-item selected"><svg class="icon"><use href="#i-activity"/></svg><div class="copy"><strong>全部活动</strong><span>保留在此 Mac 上的操作记录</span></div></button>
+              <button class="context-menu-item"><svg class="icon"><use href="#i-clock"/></svg><div class="copy"><strong>进行中</strong><span>等待与执行中的任务</span></div><span class="badge info">1</span></button>
+              <button class="context-menu-item"><svg class="icon"><use href="#i-warning"/></svg><div class="copy"><strong>冲突与恢复</strong><span>需要人工决定的现场</span></div><span class="badge error">1</span></button>
+              <button class="context-menu-item"><svg class="icon"><use href="#i-check"/></svg><div class="copy"><strong>已完成</strong><span>已写入或已验证的操作</span></div></button>
+            </div>
+            <div class="context-footer">记录来自本机；Job 可按 ID 向服务端查询</div>
+          </section>
+
+          <main class="detail-pane" id="detailPane">
+            <section class="detail-view" data-detail="library">
+              <div class="detail-header">
+                <div class="breadcrumb" id="libraryBreadcrumb">Prompt / code-review</div>
+                <div class="detail-title-row">
+                  <div class="detail-title-copy"><h1 id="libraryTitle">代码审查助手</h1><p id="libraryDescription">按严重级别审查当前变更，给出具体、可操作的修复建议。</p></div>
+                  <div class="detail-actions"><button class="tool-button" id="favoriteButton" title="收藏"><svg class="icon"><use href="#i-star"/></svg></button><button class="button" id="editAssetButton">编辑</button><button class="button primary" id="useAssetButton">使用 Prompt</button></div>
+                </div>
+                <div class="detail-tabs segmented" id="libraryTabs"><button class="active" data-library-tab="content">正文</button><button data-library-tab="variables">变量 <span id="variableTabCount">2</span></button><button data-library-tab="bindings">绑定 2</button><button data-library-tab="compatibility">兼容性</button></div>
+              </div>
+              <div id="libraryTabContent">
+                <section class="content-section">
+                  <div class="section-heading"><h2 id="contentHeading">当前版本正文</h2><span class="badge success" id="headBadge">Head r12</span><button class="button small quiet" data-screen="versions">查看版本</button></div>
+                  <div class="code-panel"><div class="code-toolbar"><span class="file-name" id="contentFileName">prompt.md</span><span class="badge">只读</span><button class="tool-button" id="copyRawButton" title="复制原始正文"><svg class="icon small"><use href="#i-copy"/></svg></button></div><pre class="code-block" id="libraryBody"></pre></div>
+                </section>
+                <section class="content-section" id="libraryVariablesSection"><div class="section-heading"><h2>正文中的变量</h2><span>从 {{variable}} 自动识别</span></div><div class="variable-chips" id="libraryVariableChips"><span class="variable-chip">{{repository}} · 必填</span><span class="variable-chip">{{focus}} · 必填</span></div></section>
+                <section class="content-section"><div class="inline-notice"><svg class="icon"><use href="#i-info"/></svg><span id="librarySafetyNote">使用 Prompt 时只做一次字面替换。变量值不会被再次解析，正文也不会在 Agent Hub 中执行。</span></div></section>
+              </div>
+              <div id="libraryTabBindings" hidden>
+                <section class="content-section"><div class="section-heading"><h2>绑定与订阅</h2><button class="button small" data-screen="deploy">管理部署</button></div><div class="table-wrap"><table><thead><tr><th>目标</th><th>范围</th><th>版本策略</th><th>此 Mac</th><th>状态</th></tr></thead><tbody><tr><td class="cell-title">Claude Code<span class="cell-subtitle">nativeEntry: prompt-copy</span></td><td>用户级</td><td><span class="mono">Pinned · r12</span></td><td>已订阅</td><td><span class="badge success">Bound</span></td></tr><tr><td class="cell-title">Codex<span class="cell-subtitle">不生成伪原生 Command</span></td><td>Agent Hub 项目</td><td><span class="mono">Follow latest</span></td><td>未订阅</td><td><span class="badge warning">受限</span></td></tr></tbody></table></div></section>
+                <section class="content-section"><div class="inline-notice warning"><svg class="icon"><use href="#i-info"/></svg><span>Bound 只表示管理关系。是否可被 Agent 发现、是否需要重载、是否通过运行验证，需分别查看部署回执。</span></div></section>
+              </div>
+              <div id="libraryTabCompatibility" hidden>
+                <section class="content-section"><div class="section-heading"><h2>目标兼容性</h2><span>支持度与实机验证独立</span></div><div class="table-wrap"><table><thead><tr><th>产品</th><th>支持度</th><th>证据</th><th>实机验证</th><th>说明</th></tr></thead><tbody><tr><td>Claude Code</td><td><span class="badge success">Native</span></td><td>Docs + runtime</td><td><span class="badge success">已验证</span></td><td>复制填写后的正文</td></tr><tr><td>Codex</td><td><span class="badge warning">Native limited</span></td><td>Docs</td><td><span class="badge">未验证</span></td><td>没有等价 Prompt 入口</td></tr><tr><td>Grok Build</td><td><span class="badge">Unknown</span></td><td>Source</td><td><span class="badge">未验证</span></td><td>不推断 CLI 能力</td></tr><tr><td>Antigravity</td><td><span class="badge warning">受限</span></td><td>Docs</td><td><span class="badge">未验证</span></td><td>保留语义差距</td></tr></tbody></table></div></section>
+              </div>
+            </section>
+
+            <section class="detail-view" data-detail="editor" hidden>
+              <div class="detail-header"><div class="breadcrumb" id="editorBreadcrumb">Prompt / 编辑草稿</div><div class="detail-title-row"><div class="detail-title-copy"><input class="editor-title-input" id="editorTitle" value="代码审查助手" aria-label="资产标题"><p id="editorBaseDescription">修改会创建不可变的新版本，不会覆盖 r12。</p></div><div class="detail-actions"><span class="badge warning" id="draftBadge">未保存</span><button class="button" data-screen="library">取消</button><button class="button primary" id="saveRevisionButton">保存为新版本 <span class="mono">⌘S</span></button></div></div><div class="detail-tabs segmented"><button class="active">正文</button><button id="editorPreviewButton">预览</button></div></div>
+              <section class="content-section"><div class="code-panel editor-shell"><div class="code-toolbar"><span class="file-name">prompt.md</span><button class="button small" id="insertVariableButton"><svg class="icon small"><use href="#i-plus"/></svg>插入变量</button></div><textarea id="bodyEditor" spellcheck="false" aria-label="Prompt 正文">你是一名资深 macOS 工程师。请审查仓库 {{repository}} 的当前变更。
+
+重点关注：
+{{focus}}
+
+输出要求：
+1. 先列出 correctness 问题，再列测试缺口。
+2. 每个问题附文件路径和行号。
+3. 不修改代码，只给出具体修复建议。
+4. 没有发现问题时明确说明，并列出剩余风险。</textarea><div class="editor-footer"><span id="editorStatus">基于 r12 · 检测到 2 个变量</span><span>UTF-8 · Markdown</span></div></div></section>
+              <section class="content-section"><div class="inline-notice"><svg class="icon"><use href="#i-info"/></svg><span>服务端以当前 Head 作为 baseRevisionId 检查并发。若远端已推进到 r13，保留此草稿并先比较差异，不盲目重试。</span></div></section>
+            </section>
+
+            <section class="detail-view" data-detail="versions" hidden>
+              <div class="detail-header"><div class="breadcrumb">Prompt / code-review / 版本</div><div class="detail-title-row"><div class="detail-title-copy"><h1>版本历史</h1><p>不可变版本按时间排序。比较旧版本后，以其内容创建新草稿。</p></div><div class="detail-actions"><button class="button" data-screen="library">返回正文</button><button class="button primary" id="restoreDraftButton">以此版本新建草稿</button></div></div></div>
+              <div class="version-layout">
+                <div class="version-list">
+                  <button class="version-item selected" data-version="r12"><strong>r12 <span class="badge success">Head</span></strong><span>今天 14:32<br>当前已发布版本</span></button>
+                  <button class="version-item" data-version="r11"><strong>r11</strong><span>昨天 18:06<br>增加输出约束</span></button>
+                  <button class="version-item" data-version="r10"><strong>r10</strong><span>11 月 21 日 09:41<br>调整审查重点</span></button>
+                  <button class="version-item" data-version="r9"><strong>r9</strong><span>11 月 19 日 16:20<br>首个可用版本</span></button>
+                </div>
+                <div class="version-content"><div class="compare-bar"><span>比较</span><select aria-label="基础版本"><option>r11</option><option>r10</option><option>r9</option></select><span>与</span><select aria-label="目标版本"><option>r12</option><option>r11</option></select><span class="diff-stats"><span class="additions">+6</span> / <span class="deletions">−2</span></span></div><div class="code-panel"><div class="code-toolbar"><span class="file-name">prompt.md · 统一差异</span><span class="badge">只读</span></div><pre class="code-block"><span class="code-line">  你是一名资深 macOS 工程师。</span><span class="code-line remove">- 请审查 {{repository}} 的代码。</span><span class="code-line add">+ 请审查仓库 {{repository}} 的当前变更。</span><span class="code-line">  </span><span class="code-line">  重点关注：</span><span class="code-line">  {{focus}}</span><span class="code-line">  </span><span class="code-line remove">- 输出问题列表。</span><span class="code-line add">+ 输出要求：</span><span class="code-line add">+ 1. 先列出 correctness 问题，再列测试缺口。</span><span class="code-line add">+ 2. 每个问题附文件路径和行号。</span><span class="code-line add">+ 3. 不修改代码，只给出具体修复建议。</span><span class="code-line add">+ 4. 没有发现问题时明确说明，并列出剩余风险。</span></pre></div><div class="inline-notice" style="margin-top:14px"><svg class="icon"><use href="#i-info"/></svg><span>“以此版本新建草稿”不会回写或删除历史。保存时仍以最新 Head 作为基础版本。</span></div></div>
+              </div>
+            </section>
+
+            <section class="detail-view" data-detail="projects" hidden>
+              <div class="detail-header"><div class="breadcrumb">项目 / Agent Hub</div><div class="detail-title-row"><div class="detail-title-copy"><h1>Agent Hub</h1><p>服务端项目身份保持稳定；每台 Mac 单独授权本地目录和 Agent 环境。</p></div><div class="detail-actions"><button class="button" id="chooseDirectoryButton"><svg class="icon small"><use href="#i-folder"/></svg>添加本机目录…</button><button class="button primary" id="scanProfilesButton">重新检测 Agents</button></div></div><div class="detail-tabs segmented"><button class="active">本机实例</button><button>Agent 环境</button><button>项目绑定</button></div></div>
+              <section class="content-section"><div class="section-heading"><h2>本机目录与 worktree</h2><span>2 个 local instances</span></div><div class="table-wrap"><table><thead><tr><th>名称</th><th>本机路径</th><th>映射</th><th>部署状态</th></tr></thead><tbody><tr class="selected"><td class="cell-title">Main<span class="cell-subtitle mono">local-main</span></td><td class="mono">~/project/mygithub/agent-hub</td><td>Generation 8</td><td><span class="badge success">已映射</span></td></tr><tr><td class="cell-title">Feature worktree<span class="cell-subtitle mono">local-desktop-ui</span></td><td class="mono">~/worktrees/agent-hub-desktop</td><td>Generation 3</td><td><span class="badge success">已映射</span></td></tr></tbody></table></div></section>
+              <section class="content-section"><div class="section-heading"><h2>检测到的 Agent 环境</h2><span>今天 14:28 · 当前 Mac</span></div><div class="table-wrap"><table><thead><tr><th>产品</th><th>版本与 Home</th><th>支持度</th><th>证据 / 验证</th></tr></thead><tbody><tr><td class="cell-title">Claude Code</td><td>2.0.14<span class="cell-subtitle mono">~/.claude</span></td><td><span class="badge success">Native</span></td><td>Docs + Runtime<span class="cell-subtitle">已验证 · 信任当前目录</span></td></tr><tr><td class="cell-title">Codex</td><td>0.31.0<span class="cell-subtitle mono">~/.codex</span></td><td><span class="badge warning">Native limited</span></td><td>Docs<span class="cell-subtitle">未做运行验证</span></td></tr><tr><td class="cell-title">Grok Build</td><td>未检测到<span class="cell-subtitle">可人工指定 binary</span></td><td><span class="badge">Unknown</span></td><td>无<span class="cell-subtitle">不提供部署操作</span></td></tr></tbody></table></div></section>
+            </section>
+
+            <section class="detail-view" data-detail="import" hidden>
+              <div class="detail-header"><div class="breadcrumb">本机工作区 / 发现与导入</div><div class="detail-title-row"><div class="detail-title-copy"><h1>发现本机资产</h1><p>先盘点来源、重复和依赖，再明确选择要上传的内容。</p></div><div class="detail-actions"><button class="button" id="rescanButton"><svg class="icon small"><use href="#i-refresh"/></svg>重新扫描</button><button class="button primary" id="importSelectedButton">导入选中的 3 项</button></div></div><div class="wizard-steps" style="margin-top:20px;margin-bottom:0"><div class="wizard-step done"><span class="step-number"><svg class="icon small"><use href="#i-check"/></svg></span>选择范围</div><div class="wizard-line"></div><div class="wizard-step done"><span class="step-number"><svg class="icon small"><use href="#i-check"/></svg></span>扫描</div><div class="wizard-line"></div><div class="wizard-step active"><span class="step-number">3</span>预览与选择</div><div class="wizard-line"></div><div class="wizard-step"><span class="step-number">4</span>上传与发布</div></div></div>
+              <section class="content-section"><div class="section-heading"><h2>发现 6 项</h2><span>已选 3 项 · 2 项已在库中 · 1 项需检查</span></div><div class="table-wrap"><table><thead><tr><th class="check-cell"><input type="checkbox" checked aria-label="全选可导入项"></th><th>资产</th><th>来源</th><th>本机路径</th><th>检查结果</th></tr></thead><tbody><tr><td class="check-cell"><input type="checkbox" checked aria-label="选择 SwiftUI 审查"></td><td class="cell-title">SwiftUI 审查<span class="cell-subtitle">Skill · 4 个文件</span></td><td>原生</td><td class="mono">.claude/skills/swiftui-review</td><td><span class="badge success">可导入</span></td></tr><tr><td class="check-cell"><input type="checkbox" checked aria-label="选择审查当前变更"></td><td class="cell-title">审查当前变更<span class="cell-subtitle">Command · review-diff</span></td><td>原生</td><td class="mono">.claude/commands/review-diff.md</td><td><span class="badge success">可导入</span></td></tr><tr><td class="check-cell"><input type="checkbox" checked aria-label="选择 API 异常诊断"></td><td class="cell-title">API 异常诊断<span class="cell-subtitle">Prompt · api-diagnose</span></td><td>启动指令引用</td><td class="mono">AGENTS.md → prompts/api.md</td><td><span class="badge success">可导入</span></td></tr><tr><td class="check-cell"><input type="checkbox" disabled aria-label="已存在的发布说明"></td><td class="cell-title">发布说明生成器<span class="cell-subtitle">Prompt · digest 相同</span></td><td>共享</td><td class="mono">.agents/prompts/release.md</td><td><span class="badge">已在库中</span></td></tr><tr><td class="check-cell"><input type="checkbox" disabled aria-label="重复的规则"></td><td class="cell-title">Swift 并发约束<span class="cell-subtitle">Rule · 与 r11 重复</span></td><td>插件缓存</td><td class="mono">.cache/plugin/rules/swift.md</td><td><span class="badge">跳过重复</span></td></tr><tr><td class="check-cell"><input type="checkbox" aria-label="选择共享 Skill"></td><td class="cell-title">仓库导览<span class="cell-subtitle">Skill · 2 个额外读取者</span></td><td>共享 + 软链</td><td class="mono">.agents/skills/repo-guide</td><td><span class="badge warning">检查依赖</span></td></tr></tbody></table></div></section>
+              <section class="content-section"><div class="inline-notice warning"><svg class="icon"><use href="#i-warning"/></svg><span>“可导入”仅表示可上传并创建版本，不表示所有 Agent 都支持。共享 Skill 的额外读取者与语义差异会在部署前再次检查。</span></div></section>
+            </section>
+
+            <section class="detail-view" data-detail="deploy" hidden>
+              <div class="detail-header"><div class="breadcrumb">交付 / 部署与同步</div><div class="detail-title-row"><div class="detail-title-copy"><h1>部署与同步</h1><p>先冻结计划并核验现场，再写入文件、上报回执与检查运行状态。</p></div><div class="detail-actions"><button class="button" id="syncButton"><svg class="icon small"><use href="#i-refresh"/></svg>同步变更</button><button class="button primary" id="newDeploymentButton"><svg class="icon small"><use href="#i-plus"/></svg>新建部署</button></div></div><div class="detail-tabs segmented"><button class="active">全部 6</button><button>进行中 1</button><button>需要处理 1</button><button>已完成 4</button></div></div>
+              <section class="content-section"><div class="table-wrap"><table><thead><tr><th>目标与资源</th><th>范围 / 版本</th><th>环境</th><th>阶段</th><th>运行验证</th></tr></thead><tbody><tr class="selectable selected" data-deploy-row="debug"><td class="cell-title">代码审查助手 + 2 项<span class="cell-subtitle">MacBook Pro · Claude Code</span></td><td>用户级<span class="cell-subtitle mono">Pinned · r12</span></td><td><span class="badge info">调试沙盒</span></td><td><span class="badge warning">待执行</span><span class="cell-subtitle">Plan 剩余 12 分钟</span></td><td><span class="badge">Not verified</span></td></tr><tr class="selectable" data-deploy-row="running"><td class="cell-title">SwiftUI 审查<span class="cell-subtitle">MacBook Pro · Claude Code</span></td><td>用户级<span class="cell-subtitle mono">Follow latest</span></td><td><span class="badge info">调试沙盒</span></td><td><span class="badge info">下载并校验中</span><span class="cell-subtitle">Attempt 8f2a</span></td><td><span class="badge">Not verified</span></td></tr><tr class="selectable" data-deploy-row="conflict"><td class="cell-title">Swift 并发约束<span class="cell-subtitle">MacBook Pro · Claude Code</span></td><td>Agent Hub 项目<span class="cell-subtitle mono">Pinned · r11</span></td><td><span class="badge">真实配置</span></td><td><span class="badge error">外部修改冲突</span><span class="cell-subtitle">未覆盖任何文件</span></td><td><span class="badge">Unknown</span></td></tr><tr class="selectable"><td class="cell-title">审查当前变更<span class="cell-subtitle">MacBook Pro · Claude Code</span></td><td>用户级<span class="cell-subtitle mono">Pinned · r18</span></td><td><span class="badge info">调试沙盒</span></td><td><span class="badge success">Files applied</span><span class="cell-subtitle">今天 13:52</span></td><td><span class="badge">未验证</span></td></tr></tbody></table></div></section>
+              <section class="content-section"><div class="section-heading"><h2>选中部署的操作</h2><span>Plan 8ca1 · 3 项</span></div><div class="table-wrap"><table><thead><tr><th>操作</th><th>逻辑目标</th><th>Owners</th><th>输出摘要</th></tr></thead><tbody><tr><td>Upsert managed file</td><td class="mono">agentsUserSkills/code-review</td><td class="mono">2</td><td class="mono">f09c…7a21</td></tr><tr><td>Upsert managed file</td><td class="mono">claudeUserCommands/review-diff.md</td><td class="mono">1</td><td class="mono">c120…98bf</td></tr><tr><td>No change</td><td class="mono">claudeUserRules/api-contract.md</td><td class="mono">1</td><td class="mono">一致</td></tr></tbody></table></div></section>
+            </section>
+
+            <section class="detail-view" data-detail="activity" hidden>
+              <div class="detail-header"><div class="breadcrumb">交付 / 活动与恢复</div><div class="detail-title-row"><div class="detail-title-copy"><h1>活动与恢复</h1><p>本机保留完整操作轨迹；停止等待不会取消服务端任务。</p></div><div class="detail-actions"><button class="button" id="refreshJobButton"><svg class="icon small"><use href="#i-refresh"/></svg>按 Job ID 刷新</button><button class="button" id="exportLogsButton">导出诊断…</button></div></div><div class="detail-tabs segmented"><button class="active">活动</button><button>冲突与恢复 1</button></div></div>
+              <section class="content-section"><div class="table-wrap"><table><thead><tr><th>时间</th><th>活动</th><th>资源</th><th>阶段</th><th>耗时</th></tr></thead><tbody><tr class="selectable"><td>14:34:12</td><td class="cell-title">编译构件<span class="cell-subtitle mono">Job 7b2f · Attempt 1</span></td><td>SwiftUI 审查 · r6</td><td><span class="badge info">Running</span></td><td>00:18</td></tr><tr class="selectable selected"><td>14:21:08</td><td class="cell-title">部署冲突<span class="cell-subtitle mono">Plan 4f10 · EXTERNAL_WRITE_CONFLICT</span></td><td>Swift 并发约束 · r11</td><td><span class="badge error">需人工处理</span></td><td>—</td></tr><tr class="selectable"><td>13:52:44</td><td class="cell-title">调试目录写入<span class="cell-subtitle mono">Receipt 21ac · filesApplied</span></td><td>审查当前变更 · r18</td><td><span class="badge success">已写入</span></td><td>1.2s</td></tr><tr class="selectable"><td>13:48:03</td><td class="cell-title">上传验证<span class="cell-subtitle mono">Job 81de · verify_upload</span></td><td>API 异常诊断 · r9</td><td><span class="badge success">Published</span></td><td>2.8s</td></tr></tbody></table></div></section>
+              <section class="content-section"><div class="section-heading"><h2>外部修改冲突</h2><span class="badge error">未写入</span></div><div class="inline-notice error" style="margin-bottom:14px"><svg class="icon"><use href="#i-warning"/></svg><span><strong>目标文件在计划创建后被修改。</strong><br><span class="mono">~/project/mygithub/agent-hub/.claude/rules/swift-concurrency.md</span><br>保留现场并停止操作。Hub 不会猜测合并，也不会覆盖第三方修改。</span></div><div class="log-panel"><div class="log-header">事件详情<span>2026-11-23 14:21:08</span></div><pre class="log-body">14:21:07  verify rootIdentityDigest  <span class="success">matched</span>
+14:21:08  verify expectedExistingState  <span class="error">digest mismatch</span>
+14:21:08  expected  8a10…19f2
+14:21:08  actual    e73c…a811
+14:21:08  operation aborted before staging
+14:21:08  receipt  conflict / no files written</pre></div></section>
+            </section>
+          </main>
+
+          <aside class="inspector" id="inspector">
+            <section class="inspector-view" data-inspector="library">
+              <h2 class="inspector-title">详细信息</h2>
+              <div class="inspector-section"><dl class="info-list"><div class="info-row"><dt>标识</dt><dd class="mono" id="inspectorSlug">code-review</dd></div><div class="info-row"><dt>类型</dt><dd id="inspectorKind">Prompt</dd></div><div class="info-row"><dt>更新</dt><dd id="inspectorUpdated">今天 14:32</dd></div><div class="info-row"><dt>标签</dt><dd id="inspectorTags">review, swift</dd></div><div class="info-row"><dt>来源</dt><dd>Agent Hub</dd></div></dl></div>
+              <div class="inspector-section"><h3>交付轨迹</h3><div class="delivery-track"><div class="delivery-step done"><span class="delivery-marker"><svg class="icon"><use href="#i-check"/></svg></span><strong id="deliveryRevision">版本 r12 已发布</strong><span>不可变正文与元数据已保存</span></div><div class="delivery-step done"><span class="delivery-marker"><svg class="icon"><use href="#i-check"/></svg></span><strong>调试构件已就绪</strong><span>不是全目标兼容认证</span></div><div class="delivery-step current"><span class="delivery-marker"><svg class="icon"><use href="#i-link"/></svg></span><strong>2 个绑定</strong><span>管理关系已建立，不等于安装</span></div><div class="delivery-step"><span class="delivery-marker"></span><strong>本机未写入</strong><span>尚无部署回执与运行验证</span></div></div></div>
+              <div class="inspector-section"><h3>当前版本</h3><dl class="info-list"><div class="info-row"><dt>Head</dt><dd class="mono" id="inspectorRevision">r12</dd></div><div class="info-row"><dt>基础版本</dt><dd class="mono">r11</dd></div><div class="info-row"><dt>Digest</dt><dd class="mono">f09c…7a21</dd></div></dl><button class="button small" style="margin-top:10px" data-screen="versions">查看全部版本</button></div>
+            </section>
+
+            <section class="inspector-view" data-inspector="editor" hidden>
+              <h2 class="inspector-title">资产信息</h2>
+              <div class="inspector-section"><label class="field"><span>Slug</span><input class="mono" id="editorSlug" value="code-review"><small class="field-help">小写字母、数字和短横线</small></label><label class="field"><span>描述</span><textarea id="editorDescription" rows="3">按严重级别审查当前变更，给出具体、可操作的修复建议。</textarea></label><label class="field"><span>标签</span><input id="editorTags" value="review, swift"></label></div>
+              <div class="inspector-section"><h3>变量定义</h3><div class="variable-row"><div class="variable-name">{{repository}} · 必填</div><input class="native-input" value="要审查的仓库路径或名称" aria-label="repository 变量说明"></div><div class="variable-row"><div class="variable-name">{{focus}} · 必填</div><input class="native-input" value="本次审查的重点" aria-label="focus 变量说明"></div><button class="button small" style="margin-top:10px" id="addVariableButton"><svg class="icon small"><use href="#i-plus"/></svg>添加未使用变量</button></div>
+              <div class="inspector-section"><h3>版本策略</h3><dl class="info-list"><div class="info-row"><dt>基础版本</dt><dd class="mono" id="editorBaseRevision">r12</dd></div><div class="info-row"><dt>保存后</dt><dd class="mono" id="editorNextRevision">r13</dd></div><div class="info-row"><dt>绑定更新</dt><dd>仅 Follow latest</dd></div></dl></div>
+            </section>
+
+            <section class="inspector-view" data-inspector="versions" hidden>
+              <h2 class="inspector-title">版本 r12</h2>
+              <div class="inspector-section"><dl class="info-list"><div class="info-row"><dt>状态</dt><dd><span class="badge success">Head</span></dd></div><div class="info-row"><dt>创建时间</dt><dd>今天 14:32:18</dd></div><div class="info-row"><dt>基础版本</dt><dd class="mono">r11</dd></div><div class="info-row"><dt>Revision ID</dt><dd class="mono">9d4b31b2-…-80ac</dd></div><div class="info-row"><dt>内容摘要</dt><dd class="mono">f09c31…7a21</dd></div></dl></div>
+              <div class="inspector-section"><h3>发布与构件</h3><div class="preflight-list"><div class="preflight-row"><svg class="icon"><use href="#i-check"/></svg><div class="copy"><strong>Revision 已发布</strong><span>正文不可变</span></div></div><div class="preflight-row"><svg class="icon"><use href="#i-check"/></svg><div class="copy"><strong>调试构件可下载</strong><span>预签名 URL 5 分钟有效</span></div></div><div class="preflight-row warning"><svg class="icon"><use href="#i-warning"/></svg><div class="copy"><strong>源包下载未开放</strong><span>服务端当前返回 UNSUPPORTED</span></div></div></div><button class="button small" style="margin-top:10px" id="artifactButton"><svg class="icon small"><use href="#i-download"/></svg>获取调试构件</button></div>
+              <div class="inspector-section"><div class="inline-notice"><svg class="icon"><use href="#i-info"/></svg><span>Follow latest 绑定会随新 Head 推进；Pinned 绑定保持原版本。</span></div></div>
+            </section>
+
+            <section class="inspector-view" data-inspector="projects" hidden>
+              <h2 class="inspector-title">当前 Mac 环境</h2>
+              <div class="inspector-section"><dl class="info-list"><div class="info-row"><dt>设备</dt><dd>MacBook Pro</dd></div><div class="info-row"><dt>Device ID</dt><dd class="mono">31c0…9af2</dd></div><div class="info-row"><dt>本机实例</dt><dd>2 个</dd></div><div class="info-row"><dt>映射版本</dt><dd class="mono">Generation 8</dd></div><div class="info-row"><dt>最近在线</dt><dd>刚刚</dd></div></dl></div>
+              <div class="inspector-section"><h3>写入边界</h3><div class="inline-notice"><svg class="icon"><use href="#i-info"/></svg><span>“用户级”指当前 macOS 用户的 Agent 配置，不是全系统目录。未映射的项目不会猜测路径。</span></div></div>
+              <div class="inspector-section"><h3>Profile 完整性</h3><div class="preflight-list"><div class="preflight-row"><svg class="icon"><use href="#i-check"/></svg><div class="copy"><strong>Claude Code 已检测</strong><span>binary、home、版本与目录信任</span></div></div><div class="preflight-row warning"><svg class="icon"><use href="#i-warning"/></svg><div class="copy"><strong>Codex 未做实机验证</strong><span>支持度不能替代 runtimeVerified</span></div></div></div></div>
+            </section>
+
+            <section class="inspector-view" data-inspector="import" hidden>
+              <h2 class="inspector-title">导入摘要</h2>
+              <div class="inspector-section"><dl class="info-list"><div class="info-row"><dt>发现</dt><dd>6 项</dd></div><div class="info-row"><dt>已选择</dt><dd>3 项</dd></div><div class="info-row"><dt>文件总数</dt><dd>7 个</dd></div><div class="info-row"><dt>估计大小</dt><dd>184 KiB</dd></div><div class="info-row"><dt>上传上限</dt><dd>32 MiB / 200 文件</dd></div></dl></div>
+              <div class="inspector-section"><h3>发布阶段</h3><div class="delivery-track"><div class="delivery-step current"><span class="delivery-marker"></span><strong>创建上传会话</strong><span>校验摘要、文件数和大小</span></div><div class="delivery-step"><span class="delivery-marker"></span><strong>PUT 到私有对象存储</strong><span>15 分钟内完成</span></div><div class="delivery-step"><span class="delivery-marker"></span><strong>Finalize 与验证</strong><span>安全路径、digest 与 ustar</span></div><div class="delivery-step"><span class="delivery-marker"></span><strong>发布 Revision</strong><span>之后另行等待编译</span></div></div></div>
+              <div class="inspector-section"><div class="inline-notice warning"><svg class="icon"><use href="#i-info"/></svg><span>上传完成、Revision 发布和目标编译成功是三个不同状态。</span></div></div>
+            </section>
+
+            <section class="inspector-view" data-inspector="deploy" hidden>
+              <h2 class="inspector-title">部署摘要</h2>
+              <div class="inspector-section"><dl class="info-list" id="deploySummary"><div class="info-row"><dt>设备</dt><dd>MacBook Pro · 本机</dd></div><div class="info-row"><dt>目标</dt><dd>Claude Code</dd></div><div class="info-row"><dt>范围</dt><dd>用户级</dd></div><div class="info-row"><dt>版本</dt><dd class="mono">Pinned · r12</dd></div><div class="info-row"><dt>环境</dt><dd><span class="badge info">调试沙盒</span></dd></div></dl></div>
+              <div class="inspector-section"><h3>执行前检查</h3><div class="preflight-list"><div class="preflight-row"><svg class="icon"><use href="#i-check"/></svg><div class="copy"><strong>绑定与订阅有效</strong><span>Generations 已冻结</span></div></div><div class="preflight-row"><svg class="icon"><use href="#i-check"/></svg><div class="copy"><strong>构件与摘要匹配</strong><span>2 个变更，1 个无变化</span></div></div><div class="preflight-row"><svg class="icon"><use href="#i-check"/></svg><div class="copy"><strong>本机现场未变化</strong><span>Root identity 与基线一致</span></div></div></div><button class="button primary" style="width:100%;margin-top:12px" id="reviewDeploymentButton">检查并部署到沙盒</button></div>
+              <div class="inspector-section"><h3>三个独立状态轴</h3><dl class="info-list"><div class="info-row"><dt>管理关系</dt><dd><span class="badge success">Bound</span></dd></div><div class="info-row"><dt>预期发现</dt><dd><span class="badge success">Expected visible</span></dd></div><div class="info-row"><dt>运行状态</dt><dd><span class="badge">Not verified</span></dd></div></dl><p class="muted" style="font-size:10px;line-height:1.55;margin:10px 0 0">文件写入不代表 Agent 已加载。正式部署门当前关闭。</p></div>
+            </section>
+
+            <section class="inspector-view" data-inspector="activity" hidden>
+              <h2 class="inspector-title">恢复决定</h2>
+              <div class="inspector-section"><div class="inline-notice error"><svg class="icon"><use href="#i-warning"/></svg><span>检测到外部修改。继续前必须明确选择如何处理本地内容。</span></div></div>
+              <div class="inspector-section"><h3>选择一种方式</h3><div class="recovery-options"><label class="recovery-option"><input type="radio" name="recovery" checked><span><strong>保留本地</strong><span>解除本次计划，不覆盖文件；保留绑定关系供后续处理。</span></span></label><label class="recovery-option"><input type="radio" name="recovery"><span><strong>导入为新版本</strong><span>先把本地修改上传为 Revision，再重新生成部署计划。</span></span></label><label class="recovery-option"><input type="radio" name="recovery"><span><strong>恢复服务器版本</strong><span>保留恢复基线后替换本地文件，需要再次确认。</span></span></label></div><button class="button primary" style="width:100%;margin-top:12px" id="resolveConflictButton">继续所选操作</button></div>
+              <div class="inspector-section"><dl class="info-list"><div class="info-row"><dt>管理关系</dt><dd><span class="badge error">Conflict</span></dd></div><div class="info-row"><dt>文件写入</dt><dd>0 个</dd></div><div class="info-row"><dt>恢复副本</dt><dd>尚未创建</dd></div></dl></div>
+            </section>
+          </aside>
+        </div>
+        <footer class="statusbar"><div class="status-left"><span class="online-dot" style="box-shadow:none"></span><span>已连接到 127.0.0.1:3040</span><span>·</span><span id="statusContext">在线资源库</span></div><div class="status-right"><span id="statusRevision">Head r12</span><span>·</span><span>同步于 14:36:02</span></div></footer>
+
+        <div class="sheet-backdrop" id="promptSheet" hidden>
+          <section class="sheet" role="dialog" aria-modal="true" aria-labelledby="promptSheetTitle">
+            <div class="sheet-header"><h2 id="promptSheetTitle">使用代码审查助手</h2><p>填写变量后复制正文。Agent Hub 只做字面替换，不执行 Prompt。</p></div>
+            <div class="sheet-body"><label class="field"><span>repository · 必填</span><input id="promptRepository" value="agent-hub" placeholder="例如 agent-hub"></label><label class="field"><span>focus · 必填</span><textarea id="promptFocus" rows="3" placeholder="例如：SwiftUI 状态管理和文件写入冲突"></textarea></label><div class="inline-notice error" id="promptValidation" hidden><svg class="icon"><use href="#i-warning"/></svg><span>请填写 focus。未填写必填变量时不会复制。</span></div><div class="code-panel" id="renderedPromptPanel" hidden><div class="code-toolbar"><span class="file-name">填写后的正文</span></div><pre class="code-block" id="renderedPrompt" style="max-height:180px"></pre></div></div>
+            <div class="sheet-footer"><span class="footer-note">复制不是保存、绑定或安装</span><button class="button" data-close-sheet>取消</button><button class="button" id="previewPromptButton">预览</button><button class="button primary" id="copyRenderedButton"><svg class="icon small"><use href="#i-copy"/></svg>复制正文</button></div>
+          </section>
+        </div>
+
+        <div class="sheet-backdrop" id="newAssetSheet" hidden>
+          <section class="sheet" role="dialog" aria-modal="true" aria-labelledby="newAssetTitle">
+            <div class="sheet-header"><h2 id="newAssetTitle">新建资产草稿</h2><p>先在本机编辑；首次保存时才创建 Asset 和 Revision。</p></div>
+            <div class="sheet-body"><label class="field"><span>类型</span><select id="newAssetKind"><option value="prompt">Prompt 提示</option><option value="command">Command 命令</option><option value="skill">Skill 技能</option><option value="rule">Rule 规则</option></select><small class="field-help">每类保留原生语义，不自动转换成其他类型。</small></label><label class="field"><span>标题</span><input id="newAssetTitleInput" value="未命名 Prompt"></label><label class="field"><span>Slug</span><input class="mono" value="untitled-prompt"></label><div class="inline-notice" id="newAssetTypeNote"><svg class="icon"><use href="#i-info"/></svg><span>Prompt 支持 {{variable}} 变量、填写预览与复制。</span></div></div>
+            <div class="sheet-footer"><button class="button" data-close-sheet>取消</button><button class="button primary" id="createDraftButton">创建本机草稿</button></div>
+          </section>
+        </div>
+
+        <div class="sheet-backdrop" id="deploySheet" hidden>
+          <section class="sheet wide" role="dialog" aria-modal="true" aria-labelledby="deploySheetTitle">
+            <div class="sheet-header"><h2 id="deploySheetTitle">新建部署</h2><p id="deploySheetSubtitle">选择目标、固定版本与写入环境。下一步会冻结并检查计划。</p></div>
+            <div class="sheet-body" id="deployConfigure">
+              <div class="sheet-summary"><div class="kind-glyph"><svg class="icon"><use href="#i-prompt"/></svg></div><div><strong>代码审查助手 + 2 项</strong><span>Command、Prompt、Rule · 当前选中的交付集合</span></div></div>
+              <div class="field-row"><label class="field"><span>目标产品</span><select><option>Claude Code</option><option>Codex</option><option disabled>Grok Build · 未检测到</option></select></label><label class="field"><span>设备</span><select><option>MacBook Pro · 本机</option></select></label></div>
+              <div class="field-row"><label class="field"><span>作用域</span><select id="deployScope"><option value="user">用户级</option><option value="project">项目级</option></select></label><label class="field"><span>版本策略</span><select><option>Pinned · r12（默认）</option><option>Follow latest</option></select></label></div>
+              <label class="field" id="deployProjectField" hidden><span>项目与本机实例</span><select><option>Agent Hub / Main</option><option>Agent Hub / Feature worktree</option></select></label>
+              <label class="field"><span>写入环境</span><select><option>调试沙盒 · 可执行</option><option disabled>真实 Agent 配置 · 部署门未开放</option></select><small class="field-help mono">~/Library/Application Support/AgentHub/debug-sandbox</small></label>
+              <div class="inline-notice warning"><svg class="icon"><use href="#i-warning"/></svg><span>当前仅演示调试沙盒。即使 Begin 成功或文件写入完成，也不会标记为真实 Agent 已安装。</span></div>
+            </div>
+            <div class="sheet-body" id="deployReview" hidden>
+              <div class="wizard-steps"><div class="wizard-step done"><span class="step-number"><svg class="icon small"><use href="#i-check"/></svg></span>配置</div><div class="wizard-line"></div><div class="wizard-step active"><span class="step-number">2</span>计划与核验</div><div class="wizard-line"></div><div class="wizard-step"><span class="step-number">3</span>执行与回执</div></div>
+              <div class="preflight-list"><div class="preflight-row"><svg class="icon"><use href="#i-check"/></svg><div class="copy"><strong>3 个 Owner 已解析，目标路径一致</strong><span>Owner set digest 9af2…810c</span></div></div><div class="preflight-row"><svg class="icon"><use href="#i-check"/></svg><div class="copy"><strong>2 个调试构件已编译</strong><span>Prompt 只参与复制，不生成伪安装文件</span></div></div><div class="preflight-row"><svg class="icon"><use href="#i-check"/></svg><div class="copy"><strong>本机 Root identity 与预期状态匹配</strong><span>Plan 15 分钟内有效；Begin 后 5 分钟内开始</span></div></div></div>
+              <div class="table-wrap" style="margin-top:14px"><table><thead><tr><th>操作</th><th>逻辑路径</th><th>现场</th></tr></thead><tbody><tr><td>Upsert</td><td class="mono">agentsUserSkills/code-review</td><td>Absent</td></tr><tr><td>Upsert</td><td class="mono">claudeUserCommands/review-diff.md</td><td>Digest 一致</td></tr><tr><td>No change</td><td class="mono">claudeUserRules/api-contract.md</td><td>无需写入</td></tr></tbody></table></div>
+            </div>
+            <div class="sheet-body" id="deployProgress" hidden>
+              <div class="deploy-progress"><strong id="deployProgressTitle">正在准备部署</strong><div class="progress"><span id="deployProgressBar" style="width:8%"></span></div><div class="deploy-stage current" id="stagePlan"><svg class="icon"><use href="#i-clock"/></svg><span>创建并冻结 DeploymentPlan</span></div><div class="deploy-stage" id="stageBegin"><svg class="icon"><use href="#i-clock"/></svg><span>在线 Begin，确认 generation 快照</span></div><div class="deploy-stage" id="stageWrite"><svg class="icon"><use href="#i-clock"/></svg><span>下载校验并写入调试沙盒</span></div><div class="deploy-stage" id="stageReceipt"><svg class="icon"><use href="#i-clock"/></svg><span>记录 filesApplied 回执</span></div><div class="inline-notice" style="margin-top:15px"><svg class="icon"><use href="#i-info"/></svg><span id="deployResultNote">原型只演示状态变化，不会访问文件系统或发送网络请求。</span></div></div>
+            </div>
+            <div class="sheet-footer" id="deployConfigureFooter"><span class="footer-note">Pinned 是默认版本策略</span><button class="button" data-close-sheet>取消</button><button class="button primary" id="reviewPlanButton">检查部署计划</button></div>
+            <div class="sheet-footer" id="deployReviewFooter" hidden><button class="button" id="backToConfigureButton">返回</button><button class="button" data-close-sheet>取消</button><button class="button primary" id="startDeployButton">开始部署到沙盒</button></div>
+            <div class="sheet-footer" id="deployProgressFooter" hidden><span class="footer-note">状态仅为原型演示</span><button class="button" data-close-sheet>关闭</button><button class="button primary" id="finishDeployButton" disabled>完成</button></div>
+          </section>
+        </div>
+
+        <div class="sheet-backdrop" id="confirmSheet" hidden>
+          <section class="sheet" role="dialog" aria-modal="true" aria-labelledby="confirmTitle"><div class="sheet-header"><h2 id="confirmTitle">保留本地文件？</h2><p id="confirmDescription">本次部署计划将关闭，不会修改任何文件。绑定关系仍然保留，之后可以重新扫描并生成计划。</p></div><div class="sheet-footer"><button class="button" data-close-sheet>取消</button><button class="button primary" id="confirmRecoveryButton">确认保留本地</button></div></section>
+        </div>
+        <div class="toast" id="mainToast" hidden><svg class="icon small"><use href="#i-check"/></svg><span></span></div>
+      </section>
+
+      <section class="mac-window compact-window" id="settingsWindow" aria-label="Agent Hub 设置窗口" hidden>
+        <div class="titlebar compact-titlebar"><div class="titlebar-left"><div class="traffic"><span></span><span></span><span></span></div></div><div class="window-title"><strong>Agent Hub 设置</strong></div><div class="titlebar-right"><button class="tool-button" data-screen="library" title="关闭设置"><svg class="icon"><use href="#i-close"/></svg></button></div></div>
+        <div class="preferences-body"><aside class="preferences-nav"><button class="source-item" data-preference="general"><svg class="icon"><use href="#i-settings"/></svg><span class="label">通用</span></button><button class="source-item active" data-preference="connection"><svg class="icon"><use href="#i-link"/></svg><span class="label">连接与账户</span></button><button class="source-item" data-preference="devices"><svg class="icon"><use href="#i-laptop"/></svg><span class="label">设备与令牌</span></button><button class="source-item" data-preference="advanced"><svg class="icon"><use href="#i-folder"/></svg><span class="label">本地状态</span></button></aside>
+          <main class="preferences-content preference-view" data-preference-view="general" hidden><h1>通用</h1><p>设置窗口外观、资源库和通知。</p><div class="preference-group"><h2>外观</h2><label class="field"><span>应用外观</span><select><option>跟随 macOS</option><option>浅色</option><option>深色</option></select></label><label class="checkbox-row"><input type="checkbox" checked><span>在资产列表中显示正文摘要</span></label></div><div class="preference-group"><h2>通知</h2><label class="checkbox-row"><input type="checkbox" checked><span>部署需要人工处理时通知我</span></label><br><label class="checkbox-row"><input type="checkbox" checked><span>后台编译失败时通知我</span></label></div></main>
+          <main class="preferences-content preference-view" data-preference-view="connection"><h1>连接与账户</h1><p>登录后为此 Mac 签发独立访问令牌；密码不显示在界面中。</p><label class="field"><span>服务地址</span><input class="mono" value="http://127.0.0.1:3040"></label><div class="field-row"><label class="field"><span>显示名</span><input value="agent-hub"></label><label class="field"><span>密码</span><input type="password" value="design-prototype"></label></div><label class="checkbox-row"><input type="checkbox" checked><span>将此设备的访问令牌保存在 macOS 钥匙串</span></label><div class="preference-actions"><button class="button" id="testConnectionButton">测试连接</button><button class="button primary" id="saveConnectionButton">保存并重新登录</button></div><div class="preference-group"><h2>连接状态</h2><div class="preflight-list"><div class="preflight-row"><svg class="icon"><use href="#i-check"/></svg><div class="copy"><strong>服务与数据库可用</strong><span>/health 与 /health/ready · 18 ms</span></div></div><div class="preflight-row"><svg class="icon"><use href="#i-check"/></svg><div class="copy"><strong>PAT 已就绪</strong><span>ah_pat_abcd… · 绑定当前设备</span></div></div><div class="preflight-row warning"><svg class="icon"><use href="#i-warning"/></svg><div class="copy"><strong>正式部署不可用</strong><span>Compiler gate 关闭；Ready 不代表部署已开放</span></div></div></div></div></main>
+          <main class="preferences-content preference-view" data-preference-view="devices" hidden><h1>设备与令牌</h1><p>每台 Mac 使用可独立吊销的 PAT；Device ID 本身不是凭据。</p><div class="table-wrap"><table><thead><tr><th>设备</th><th>令牌</th><th>最近在线</th><th></th></tr></thead><tbody><tr><td class="cell-title">MacBook Pro<span class="cell-subtitle mono">31c0…9af2</span></td><td class="mono">ah_pat_abcd…</td><td>刚刚</td><td><span class="badge success">此设备</span></td></tr><tr><td class="cell-title">Mac mini<span class="cell-subtitle mono">b812…11de</span></td><td class="mono">ah_pat_9f20…</td><td>昨天 22:14</td><td><button class="button small destructive" id="revokeTokenButton">吊销</button></td></tr></tbody></table></div><div class="inline-notice" style="margin-top:18px"><svg class="icon"><use href="#i-info"/></svg><span>新 PAT 明文只在签发时显示一次。吊销后，该设备后续请求会返回 401。</span></div></main>
+          <main class="preferences-content preference-view" data-preference-view="advanced" hidden><h1>本地状态</h1><p>管理调试目录、安装记录和诊断导出，不提供一键清空恢复。</p><label class="field"><span>调试沙盒</span><input class="mono" value="~/Library/Application Support/AgentHub/debug-sandbox" readonly></label><div class="preference-group"><h2>恢复与诊断</h2><div class="preflight-list"><div class="preflight-row"><svg class="icon"><use href="#i-check"/></svg><div class="copy"><strong>Manifest 与 Journal 正常</strong><span>最近校验：今天 14:20</span></div></div><div class="preflight-row warning"><svg class="icon"><use href="#i-warning"/></svg><div class="copy"><strong>1 个外部修改冲突</strong><span>需要人工决定，未自动覆盖</span></div></div></div><div class="preference-actions"><button class="button" data-screen="activity">查看恢复中心</button><button class="button" id="diagnosticButton">导出诊断包…</button></div></div><div class="preference-group"><h2>后台更新</h2><label class="checkbox-row"><input type="checkbox"><span>安装登录 Helper 并自动检查待部署变更</span></label><p class="muted" style="font-size:10px;line-height:1.6">目标能力；当前发行尚未接入 SMAppService。关闭 Helper 后仍保留待部署状态。</p></div></main>
+        </div>
+        <div class="toast" id="settingsToast" hidden><svg class="icon small"><use href="#i-check"/></svg><span></span></div>
+      </section>
+
+      <section class="mac-window login-window" id="loginWindow" aria-label="Agent Hub 首次连接窗口" hidden>
+        <div class="titlebar"><div class="titlebar-left"><div class="traffic"><span></span><span></span><span></span></div></div></div>
+        <div class="login-content"><div class="app-hero-icon"><svg class="icon"><use href="#i-hub"/></svg></div><h1>连接到你的 Agent Hub</h1><p>统一管理 Command、Skill、Prompt 和 Rule，并按明确授权部署到每台 Mac。</p><label class="field"><span>服务地址</span><input class="mono" id="loginURL" value="http://127.0.0.1:3040"></label><label class="field"><span>显示名</span><input id="loginName" value="agent-hub"></label><label class="field"><span>密码</span><input type="password" id="loginPassword" value="design-prototype" placeholder="输入账户密码"></label><label class="checkbox-row"><input type="checkbox" checked><span>将此设备的访问令牌保存在 macOS 钥匙串</span></label><div class="inline-notice error" id="loginError" style="margin-top:14px" hidden><svg class="icon"><use href="#i-warning"/></svg><span>无法连接服务。检查地址是否可访问，以及账户密码是否正确。</span></div><button class="button primary large login-submit" id="loginButton">连接并登录</button><div class="login-help">需要服务管理员预先创建账户 · 不提供公开注册</div><div class="login-version">Agent Hub for macOS · 设计原型 1.0</div></div>
+      </section>
+
+      <div class="notes-strip" id="notesStrip">
+        <div class="note-block"><strong id="noteFocusTitle">本屏重点 · 资源库</strong><p id="noteFocus">三栏浏览与可收起 Inspector；正文、变量、绑定、兼容性不再与部署表单混在长滚动页中。</p></div>
+        <div class="note-block"><strong>实现边界</strong><p id="noteBoundary">现有 UI 已有四类列表、搜索与分页；单资产读取、标签/收藏过滤和完整详情仍需补齐客户端封装。</p></div>
+      </div>
+    </main>
+  </div>
+
+  <section class="document-view" id="mapView" hidden>
+    <div class="document-page">
+      <header class="document-header"><h1>从资产库到本机交付</h1><p>Agent Hub 是个人 AI 资产的原生管理与多 Mac 分发工具，不是聊天客户端。设计围绕不可变版本、显式授权、兼容语义和可恢复部署展开。</p></header>
+      <div class="document-warning"><svg class="icon"><use href="#i-warning"/></svg><div><strong>当前事实：</strong>正式部署 profile 的门仍关闭；现有 macOS 调试链只写 Application Support 沙盒。设计稿中的真实配置管理是目标信息架构，不代表当前已可安装或已通过 Agent 运行验证。</div></div>
+      <section class="doc-section"><h2>功能与实现矩阵</h2><div class="doc-panel"><table class="matrix"><thead><tr><th>功能域</th><th>目标桌面体验</th><th>当前实现依据</th><th>状态</th></tr></thead><tbody>
+        <tr><td>连接、账户与设备</td><td>服务地址、登录、每设备 PAT、Keychain、令牌吊销、过期恢复</td><td>已有登录 → PAT → Me 流程；密码仍从环境变量读取，Keychain/设备创建未接入</td><td><span class="implementation-status wire">部分已接</span></td></tr>
+        <tr><td>四类资产库</td><td>列表、全文搜索、分页、收藏/标签、详情、编辑、归档与删除确认</td><td>UI 已有四类列表、搜索、分页和 Prompt 新建；其他三类编辑与资产更新未接</td><td><span class="implementation-status ui">已有基础 UI</span></td></tr>
+        <tr><td>类型专属编辑</td><td>Command 调用约束；Prompt 变量；Skill 文件树/执行位；Rule 匹配与触发器</td><td>当前只有 Prompt 表单与字面变量替换，其余属于目标设计</td><td><span class="implementation-status target">待完整实现</span></td></tr>
+        <tr><td>不可变版本</td><td>历史、单读、差异、固定/跟随策略、base 冲突与旧版新建草稿</td><td>服务端有列表/单读；Swift 有单读和创建，历史列表及比较 UI 待接</td><td><span class="implementation-status server">服务端已具备</span></td></tr>
+        <tr><td>上传与发现导入</td><td>授权范围、扫描、来源/重复/依赖预览、PUT 进度、Finalize、发布</td><td>服务端有上传会话和验证 Job；Swift Core 与 GUI 尚无上传封装</td><td><span class="implementation-status server">服务端已具备</span></td></tr>
+        <tr><td>项目与 Agent 环境</td><td>项目注册、每 Mac 路径/worktree 映射、profile 检测、能力证据</td><td>服务端有 Project、DeviceProject、AgentProfile；GUI 目前只读取设备数组</td><td><span class="implementation-status target">客户端待接</span></td></tr>
+        <tr><td>绑定与订阅</td><td>用户/项目、多目标、Pinned/Follow latest、启停、世代冲突</td><td>已有基础创建和调试订阅；编辑、删除、多目标及 generation 处理待接</td><td><span class="implementation-status wire">部分已接</span></td></tr>
+        <tr><td>部署计划与执行</td><td>物理目标差异、owners、计划过期、Begin、下载校验、写入、回执</td><td>协议与本地文件核心存在；正式 apply 与部署门仍关闭，receipt 客户端契约需修正</td><td><span class="implementation-status target">仅调试链</span></td></tr>
+        <tr><td>活动、同步与恢复</td><td>本机活动、增量同步、冲突、部分写入、manifest/journal 恢复</td><td>本地状态与部署核心有恢复机制；没有统一 GUI，服务端也没有 Job 列表 API</td><td><span class="implementation-status target">目标设计</span></td></tr>
+        <tr><td>离线与系统集成</td><td>已安装资产离线可用、草稿、诊断导出、登录 Helper、自动更新</td><td>已安装文件天然离线；Helper、签名、公证和发行链路未完成</td><td><span class="implementation-status target">后续产品化</span></td></tr>
+      </tbody></table></div></section>
+      <section class="doc-section"><h2>一次交付不是一个“安装”状态</h2><div class="doc-panel flow-chain"><div class="flow-node"><div class="node-dot">A</div><strong>Asset</strong><span>只有元数据</span></div><div class="flow-link"></div><div class="flow-node"><div class="node-dot">R</div><strong>Revision</strong><span>正文不可变</span></div><div class="flow-link"></div><div class="flow-node"><div class="node-dot">C</div><strong>Compile</strong><span>构件就绪</span></div><div class="flow-link"></div><div class="flow-node"><div class="node-dot">B</div><strong>Binding</strong><span>管理意图</span></div><div class="flow-link"></div><div class="flow-node"><div class="node-dot">P</div><strong>Plan / Begin</strong><span>冻结并授权</span></div><div class="flow-link"></div><div class="flow-node"><div class="node-dot">F</div><strong>Files applied</strong><span>文件已写入</span></div><div class="flow-link"></div><div class="flow-node"><div class="node-dot">V</div><strong>Verified</strong><span>运行已验证</span></div></div></section>
+      <section class="doc-section"><h2>部署结果必须沿三个状态轴表达</h2><div class="doc-panel state-axes"><div class="state-axis"><h3>管理关系</h3><p><span class="mono">bound / unbound / conflict</span><br>绑定是否存在、启用，或现场是否冲突。已解绑不保证共享目录中的内容立即不可见。</p></div><div class="state-axis"><h3>发现状态</h3><p><span class="mono">expectedVisible / expectedNotVisible / unknown</span><br>按路径和额外读取者推断的预期，不冒充 Agent 的真实加载结果。</p></div><div class="state-axis"><h3>运行状态</h3><p><span class="mono">notVerified / pendingReload / verified</span><br>文件写入后可能仍需重载；没有运行证据时保持“未验证”。</p></div></div></section>
+      <section class="doc-section doc-columns"><div><h2>优先落地顺序</h2><div class="doc-panel doc-panel-pad"><ol class="doc-list"><li>先重构主窗口 IA，拆出资源库、项目环境、交付和恢复。</li><li>补齐单资产/版本列表、资产更新与四类只读详情。</li><li>完成 Prompt 闭环，再分别实现 Command、Skill、Rule 专属编辑器。</li><li>接入项目/设备/profile 初始化与上传导入向导。</li><li>修正 Swift receipt、Begin 幂等键和 sync cursor 契约，再接部署计划 UI。</li><li>最后开放经过验证的 profile；未开放前只保留调试沙盒入口。</li></ol></div></div><div><h2>关键代码与文档依据</h2><div class="doc-panel doc-panel-pad"><ul class="reference-list"><li><code>docs/prd.md:19-30,44-69,80-118</code><br>四类内容、资产管理、绑定、发现、同步与凭据。</li><li><code>docs/architecture.md:50-108,160-200</code><br>本机映射、所有权、兼容门与部署链。</li><li><code>apps/macos/.../MainView.swift:19-35,125-323</code><br>当前单滚动页结构与功能覆盖。</li><li><code>apps/macos/.../Models.swift:558-749</code><br>调试部署与沙盒路径，非真实安装。</li><li><code>apps/server/src/revisions/revision.routes.ts:18-72</code><br>版本列表、单读与构件下载能力。</li><li><code>packages/compiler/src/gate.ts:85-121</code><br>当前所有正式部署 profile 均关闭。</li><li><code>docs/deployment-protocol.md:53-91</code><br>共享可见性、计划失效与外部写入冲突。</li></ul></div></div></section>
+    </div>
+  </section>
+
+  <section class="document-view" id="specView" hidden>
+    <div class="document-page">
+      <header class="document-header"><h1>原生 macOS，而非 Web 后台</h1><p>窗口、导航、菜单、编辑和恢复都遵循桌面任务模型。HTML 只是设计载体，最终实现应对应 SwiftUI / AppKit 的 NavigationSplitView、Toolbar、Table、Inspector 与 Sheet。</p></header>
+      <section class="doc-section spec-grid"><div><h2>窗口骨架</h2><div class="doc-panel wireframe">┌──────────────────────────────────────────────────────────┐
+│ macOS 菜单：Agent Hub  文件  编辑  显示  资源  部署  窗口 │
+├──────────────────────────────────────────────────────────┤
+│ ○ ○ ○   侧栏   Agent Hub        搜索       Inspector  新建 │
+├──────────┬─────────────┬────────────────────┬─────────────┤
+│ Source   │ 资产/上下文 │ 正文、编辑器、表格 │ Inspector   │
+│ List     │ 列表        │ 或事务计划         │ 状态与操作  │
+│          │             │                    │             │
+├──────────┴─────────────┴────────────────────┴─────────────┤
+│ 连接状态 / 同步游标 / 当前 Head                           │
+└──────────────────────────────────────────────────────────┘</div></div><div><h2>视觉令牌</h2><div class="doc-panel doc-panel-pad"><div class="token-row"><div class="token"><div class="token-swatch" style="background:#ededf0"></div><strong>Source List</strong><span>#EDEDF0</span></div><div class="token"><div class="token-swatch" style="background:#fff"></div><strong>Content</strong><span>#FFFFFF</span></div><div class="token"><div class="token-swatch" style="background:#347e65"></div><strong>Key Action</strong><span>#347E65</span></div><div class="token"><div class="token-swatch" style="background:#248a3d"></div><strong>Completed</strong><span>#248A3D</span></div><div class="token"><div class="token-swatch" style="background:#fff2d9"></div><strong>Attention</strong><span>#FFF2D9</span></div></div><p class="doc-list" style="margin-top:18px">字体使用 SF Pro / PingFang SC；正文 12–13px，窗口标题 13px，资产标题 23px；代码使用 SF Mono。翡翠绿用于关键动作与选中态，变量紫色和图标星芒仅作轻微 AI 暗示；信息蓝、成功绿、警告橙与冲突红保持独立语义，并随系统深浅色切换。</p></div></div></section>
+      <section class="doc-section doc-columns"><div><h2>菜单与键盘</h2><div class="doc-panel"><table class="matrix shortcut-table"><tbody><tr><td><kbd>⌘1–⌘4</kbd></td><td>切换 Command / Skill / Prompt / Rule</td></tr><tr><td><kbd>⌘F</kbd></td><td>聚焦当前资产库搜索</td></tr><tr><td><kbd>⌘N</kbd></td><td>新建当前类型草稿</td></tr><tr><td><kbd>⌘S</kbd></td><td>保存为新的不可变 Revision</td></tr><tr><td><kbd>⇧⌘C</kbd></td><td>复制填写后的 Prompt 正文</td></tr><tr><td><kbd>⇧⌘D</kbd></td><td>打开部署配置 Sheet</td></tr><tr><td><kbd>⌘,</kbd></td><td>打开独立设置窗口</td></tr><tr><td><kbd>Esc</kbd></td><td>关闭 Sheet；不隐式执行危险操作</td></tr></tbody></table></div></div><div><h2>SwiftUI 对应关系</h2><div class="doc-panel doc-panel-pad"><ul class="doc-list"><li>主导航与列表：NavigationSplitView + List(selection:)</li><li>主操作：ToolbarItem / ToolbarItemGroup，不堆页面按钮</li><li>上下文属性：Inspector，可收起并保持宽度</li><li>部署、导入、冲突：模态 Sheet，分步且可取消</li><li>高密度状态：Table + 行选择 + 排序</li><li>本机目录：NSOpenPanel 与安全作用域授权</li><li>凭据：Keychain；令牌明文只显示一次</li><li>状态反馈：原位进度、错误码、Toast/Notification 分工</li></ul></div></div></section>
+      <section class="doc-section"><h2>交互与异常规则</h2><div class="doc-panel doc-panel-pad doc-columns"><ul class="doc-list"><li>空结果、加载失败、未登录、离线必须是不同界面。</li><li>保留已有列表数据时显示刷新失败，不把分页错误变成空库。</li><li>未知枚举与错误码保留原值，不自动映射成成功或“不支持”。</li><li>创建 Asset 成功但 Revision 失败时明确显示部分完成。</li><li>停止轮询不等于取消 Job；没有取消 API 就不提供取消按钮。</li><li>非幂等创建请求结果不明时，不鼓励自动盲目重试。</li></ul><ul class="doc-list"><li>计划过期或 stale 后必须重新发现、重新 plan。</li><li>外部写入、Root identity 改变、恢复模式都停止写入。</li><li>接管已有文件和恢复服务器版本必须二次确认。</li><li>不支持或未知的目标只展示原因，不给伪安装按钮。</li><li>删除 Asset 会级联版本且不可恢复，必须明确确认。</li><li>所有主要流程支持键盘、VoiceOver、深浅色与减少动态效果。</li></ul></div></section>
+      <section class="doc-section"><h2>设计范围说明</h2><p>本稿是目标产品交互与当前实现的对照，不是可部署能力的认证。活动列表以本机记录为数据来源；服务端当前没有 Job/Plan/Receipt 列表接口。上传、Keychain、Helper、完整四类编辑与真实 Agent 部署需要按功能矩阵逐步落地。</p></section>
+    </div>
+  </section>
+
+  <script>(() => {
+  'use strict';
+
+  const $ = (selector, root = document) => root.querySelector(selector);
+  const $$ = (selector, root = document) => [...root.querySelectorAll(selector)];
+  const icon = (name, extra = '') => `<svg class="icon ${extra}" aria-hidden="true"><use href="#i-${name}"/></svg>`;
+  const escapeHTML = (value) => String(value).replace(/[&<>'"]/g, char => ({'&':'&amp;','<':'&lt;','>':'&gt;',"'":'&#39;','"':'&quot;'}[char]));
+
+  const kindMeta = {
+    prompt: { title: 'Prompt 提示', singular: 'Prompt', icon: 'prompt', file: 'prompt.md' },
+    command: { title: 'Command 命令', singular: 'Command', icon: 'command', file: 'command.md' },
+    skill: { title: 'Skill 技能', singular: 'Skill', icon: 'skill', file: 'SKILL.md' },
+    rule: { title: 'Rule 规则', singular: 'Rule', icon: 'rule', file: 'rule.md' }
+  };
+
+  const defaultBody = `你是一名资深 macOS 工程师。请审查仓库 {{repository}} 的当前变更。\n\n重点关注：\n{{focus}}\n\n输出要求：\n1. 先列出 correctness 问题，再列测试缺口。\n2. 每个问题附文件路径和行号。\n3. 不修改代码，只给出具体修复建议。\n4. 没有发现问题时明确说明，并列出剩余风险。`;
+  const assets = [
+    { id:'code-review', kind:'prompt', title:'代码审查助手', slug:'code-review', description:'按严重级别审查当前变更，给出具体、可操作的修复建议。', updated:'今天 14:32', revision:'r12', favorite:true, tags:'review, swift', variables:['repository','focus'], body:defaultBody },
+    { id:'release-notes', kind:'prompt', title:'发布说明生成器', slug:'release-notes', description:'把已合并的变更整理成面向用户的发布说明。', updated:'昨天 18:06', revision:'r7', favorite:false, tags:'release, writing', variables:['version','changes'], body:'请根据以下变更生成 {{version}} 的发布说明。\n\n{{changes}}\n\n按新功能、修复和升级注意事项分组，避免罗列内部实现。' },
+    { id:'test-cases', kind:'prompt', title:'测试用例拆解', slug:'test-cases', description:'从需求与边界条件生成可执行的测试清单。', updated:'11 月 21 日', revision:'r4', favorite:true, tags:'testing', variables:['feature'], body:'请为 {{feature}} 拆解测试用例。\n\n覆盖正常路径、边界条件、失败恢复和回归风险。' },
+    { id:'api-diagnose', kind:'prompt', title:'API 异常诊断', slug:'api-diagnose', description:'根据请求上下文和错误码定位接口异常。', updated:'11 月 20 日', revision:'r9', favorite:false, tags:'api, debugging', variables:['endpoint','error'], body:'诊断接口 {{endpoint}} 的异常。\n\n错误信息：\n{{error}}\n\n先区分传输、认证、协议校验和业务冲突。' },
+    { id:'review-diff', kind:'command', title:'审查当前变更', slug:'review-diff', description:'人工调用，对当前 Git diff 做正确性审查。', updated:'今天 13:52', revision:'r18', favorite:true, tags:'review, git', body:'审查当前工作区变更。只报告有证据的问题，附文件路径和行号，不自动修改代码。\n\n调用方式：userOnly\n禁用模型自动调用：true' },
+    { id:'clarify', kind:'command', title:'澄清需求', slug:'clarify', description:'通过少量关键问题补全需求边界。', updated:'11 月 18 日', revision:'r5', favorite:false, tags:'planning', body:'先阅读需求，再提出最多三个会改变实现方案的问题。不要复述需求，不要立即写代码。' },
+    { id:'commit-check', kind:'command', title:'提交前检查', slug:'commit-check', description:'检查格式、测试和提交说明。', updated:'11 月 16 日', revision:'r8', favorite:false, tags:'git, testing', body:'运行项目已有的格式检查和测试命令，汇总结果，不自动提交。' },
+    { id:'swiftui-review', kind:'skill', title:'SwiftUI 代码审查', slug:'swiftui-review', description:'包含状态管理、生命周期和可访问性检查清单。', updated:'今天 14:34', revision:'r6', favorite:true, tags:'swiftui, macos', body:'# SwiftUI Review\n\n检查状态所有权、视图更新、任务生命周期和可访问性。\n\n## Files\n- SKILL.md\n- references/state.md\n- references/accessibility.md\n- scripts/check.rb' },
+    { id:'repo-guide', kind:'skill', title:'仓库导览', slug:'repo-guide', description:'帮助 Agent 理解仓库结构和项目约束。', updated:'昨天 16:20', revision:'r3', favorite:false, tags:'repository', body:'# Repository Guide\n\n先读取项目指令，再定位入口、模块边界和测试。\n\n共享 Skill：需要同时检查所有实际读取者的语义。' },
+    { id:'api-contract', kind:'rule', title:'API 兼容性检查', slug:'api-contract', description:'编辑请求与响应 DTO 时保持向后兼容。', updated:'今天 12:08', revision:'r8', favorite:false, tags:'api, contract', body:'修改 API 契约时检查未知字段、可选性、分页游标和错误码兼容性。\n\npathPatterns: [\"**/dto/**\", \"**/*routes.ts\"]\nmatchBase: project\ntriggerEvents: [edit, write]' },
+    { id:'swift-concurrency', kind:'rule', title:'Swift 并发约束', slug:'swift-concurrency', description:'检查 MainActor、Sendable 与任务取消边界。', updated:'昨天 11:42', revision:'r11', favorite:true, tags:'swift, concurrency', body:'Swift 并发代码必须明确隔离域，检查 Sendable 捕获与任务取消。\n\npathPatterns: [\"**/*.swift\"]\nmatchBase: project\ntriggerEvents: [edit, write]' }
+  ];
+
+  const notes = {
+    library: ['本屏重点 · 资源库','三栏浏览与可收起 Inspector；正文、变量、绑定、兼容性不再与部署表单混在长滚动页中。','现有 UI 已有四类列表、搜索与分页；单资产读取、标签/收藏过滤和完整详情仍需补齐客户端封装。'],
+    editor: ['本屏重点 · 类型专属编辑','保存始终创建新 Revision；正文、元数据与变量定义分区，底部明确基础版本和并发行为。','当前仅 Prompt 新建与字面替换已接 UI；Command、Skill、Rule 专属编辑器及本地草稿属于目标设计。'],
+    versions: ['本屏重点 · 不可变版本','历史列表、统一差异、固定/跟随策略和“旧版新建草稿”并列；不提供含糊的一键回滚。','服务端已有版本列表与单读；当前 macOS 的版本区域仍只显示本次创建响应，历史列表封装待接。'],
+    projects: ['本屏重点 · 项目与 Agent 环境','稳定项目身份与每台 Mac 的路径、worktree、Agent Profile 分层，路径只通过显式授权获得。','服务端已有 Project、DeviceProject、AgentProfile；GUI 尚无项目初始化、映射和能力证据流程。'],
+    import: ['本屏重点 · 发现与导入','先授权和盘点，再选择上传；来源、重复、依赖与额外读取者在导入前可见。','服务端已有上传会话、验证与发布 Job；Swift Core 和 GUI 尚未接入上传与扫描向导。'],
+    deploy: ['本屏重点 · 两阶段部署','计划核验与执行回执分开；Pinned 默认，调试沙盒与真实配置严格区分，三轴状态独立。','正式部署门仍关闭。当前客户端只演示沙盒写入；receipt 请求契约、Begin 幂等键和同步游标需先修正。'],
+    activity: ['本屏重点 · 活动与恢复','本机轨迹连接编译、计划、回执和冲突；外部修改必须人工选择，绝不自动覆盖。','活动列表应由本机记录支撑，服务端没有 Job 列表 API；恢复核心已有代码，但尚无统一 GUI。'],
+    settings: ['本屏重点 · 独立设置窗口','账户、设备 PAT、Keychain、本地状态与 Helper 各归其位；Ready 不等于部署可用。','当前密码从环境变量读取，API Client 不写 Keychain；设备创建、吊销、Helper 和正式发行仍待实现。'],
+    login: ['本屏重点 · 首次连接','原生小窗口完成服务地址、账户登录和每设备凭据准备，没有公开注册或团队概念。','登录 → 签发 PAT → Me 已有实现；Keychain、Session 过期恢复和首次设备注册需要补齐。']
+  };
+
+  let currentScreen = 'library';
+  let currentKind = 'prompt';
+  let currentFilter = 'all';
+  let selectedAssetId = 'code-review';
+  let primaryAction = () => openSheet('newAssetSheet');
+  let selectedVersion = 'r12';
+  let toastTimer;
+  let deployTimers = [];
+  let confirmAction = null;
+  let editorIsNew = false;
+  const promptVariableSection = $('[data-inspector="editor"] .inspector-section:nth-of-type(2)').innerHTML;
+
+  function selectedAsset() {
+    return assets.find(asset => asset.id === selectedAssetId) || assets[0];
+  }
+
+  function highlightVariables(body) {
+    return escapeHTML(body).replace(/\{\{([A-Za-z_][A-Za-z0-9_]*)\}\}/g, '<span class="variable">{{$1}}</span>');
+  }
+
+  function renderAssetList() {
+    const query = $('#globalSearch').value.trim().toLowerCase();
+    let filtered = assets.filter(asset => asset.kind === currentKind);
+    if (currentFilter === 'favorite') filtered = filtered.filter(asset => asset.favorite);
+    if (currentFilter === 'recent') filtered = filtered.slice(0, 3);
+    if (query) filtered = filtered.filter(asset => `${asset.title} ${asset.description} ${asset.body}`.toLowerCase().includes(query));
+    const list = $('#assetList');
+    if (!filtered.length) {
+      list.innerHTML = `<div class="empty-state">${icon('search')}<h3>${query ? '没有匹配的资产' : '此筛选下还没有资产'}</h3><p>${query ? '搜索只匹配标题、描述和当前版本正文，不匹配 slug。' : '切换筛选，或新建一个本机草稿。'}</p><button class="button" id="emptyNewAsset">新建资产</button></div>`;
+      $('#emptyNewAsset').addEventListener('click', () => openSheet('newAssetSheet'));
+    } else {
+      list.innerHTML = filtered.map(asset => `<button class="asset-row ${asset.id === selectedAssetId ? 'selected' : ''}" data-asset-id="${asset.id}" role="option" aria-selected="${asset.id === selectedAssetId}"><span class="kind-glyph">${icon(kindMeta[asset.kind].icon)}</span><span class="asset-row-copy"><span class="asset-row-title"><strong>${escapeHTML(asset.title)}</strong>${asset.favorite ? icon('star','small') : ''}</span><span class="asset-slug">${escapeHTML(asset.slug)}</span><span class="asset-description">${escapeHTML(asset.description)}</span><span class="asset-meta"><span class="state-dot"></span><span>${asset.revision}</span><span>·</span><span>${asset.updated}</span></span></span></button>`).join('');
+      $$('[data-asset-id]', list).forEach(button => button.addEventListener('click', () => {
+        selectedAssetId = button.dataset.assetId;
+        switchScreen('library');
+      }));
+    }
+    const total = assets.filter(asset => asset.kind === currentKind).length;
+    $('#assetCountLabel').textContent = `${query || currentFilter !== 'all' ? `${filtered.length} / ${total}` : total} 个资产 · 按最近更新`;
+    $('#assetListFooter').textContent = filtered.length ? '已加载全部资产' : '空结果不是加载失败';
+  }
+
+  function renderLibrary() {
+    const asset = selectedAsset();
+    const meta = kindMeta[asset.kind];
+    $('#libraryBreadcrumb').textContent = `${meta.singular} / ${asset.slug}`;
+    $('#libraryTitle').textContent = asset.title;
+    $('#libraryDescription').textContent = asset.description;
+    $('#libraryBody').innerHTML = highlightVariables(asset.body);
+    $('#headBadge').textContent = `Head ${asset.revision}`;
+    $('#contentFileName').textContent = meta.file;
+    $('#contentHeading').textContent = asset.kind === 'skill' ? '当前版本入口文件' : '当前版本正文';
+    $('#inspectorSlug').textContent = asset.slug;
+    $('#inspectorKind').textContent = meta.singular;
+    $('#inspectorUpdated').textContent = asset.updated;
+    $('#inspectorTags').textContent = asset.tags;
+    $('#inspectorRevision').textContent = asset.revision;
+    $('#deliveryRevision').textContent = `版本 ${asset.revision} 已发布`;
+    $('#statusRevision').textContent = `Head ${asset.revision}`;
+    $('#favoriteButton').style.color = asset.favorite ? '#d58b00' : '';
+    $('#favoriteButton').title = asset.favorite ? '取消收藏' : '收藏';
+    $('#useAssetButton').textContent = asset.kind === 'prompt' ? '使用 Prompt' : '部署到…';
+    const isPrompt = asset.kind === 'prompt';
+    $('#libraryVariablesSection').hidden = !isPrompt;
+    $('[data-library-tab="variables"]').hidden = !isPrompt;
+    $('#librarySafetyNote').textContent = isPrompt ? '使用 Prompt 时只做一次字面替换。变量值不会被再次解析，正文也不会在 Agent Hub 中执行。' : '资产内容只作为受管数据展示。部署前仍需检查目标原生语义、额外读取者和当前部署门。';
+    if (isPrompt) {
+      $('#variableTabCount').textContent = asset.variables.length;
+      $('#libraryVariableChips').innerHTML = asset.variables.map(name => `<span class="variable-chip">{{${name}}} · 必填</span>`).join('');
+    }
+    showLibraryTab('content');
+    renderAssetList();
+  }
+
+  function nextRevision(revision) {
+    const number = Number.parseInt(String(revision || 'r0').replace(/^r/, ''), 10);
+    return `r${Number.isFinite(number) ? number + 1 : 1}`;
+  }
+
+  function configureEditor(kind) {
+    const asset = selectedAsset();
+    currentKind = kind;
+    const typeSection = $('[data-inspector="editor"] .inspector-section:nth-of-type(2)');
+    const fileLabel = $('[data-detail="editor"] .code-toolbar .file-name');
+    const base = editorIsNew ? '未发布' : asset.revision;
+    const next = editorIsNew ? 'r1' : nextRevision(asset.revision);
+    fileLabel.textContent = kindMeta[kind].file;
+    $('#editorBreadcrumb').textContent = `${kindMeta[kind].singular} / ${editorIsNew ? '新建本机草稿' : '编辑草稿'}`;
+    $('#editorBaseDescription').textContent = editorIsNew ? '首次保存时创建 Asset 和 Revision；保存前内容只在此 Mac 上。' : `修改会创建不可变的新版本，不会覆盖 ${asset.revision}。`;
+    $('#editorBaseRevision').textContent = base;
+    $('#editorNextRevision').textContent = next;
+    $('#insertVariableButton').hidden = kind !== 'prompt';
+    if (kind === 'prompt') {
+      typeSection.innerHTML = promptVariableSection;
+      $('#addVariableButton')?.addEventListener('click', () => showToast('可添加正文中未使用的手动变量'));
+      $('#editorStatus').textContent = editorIsNew ? '本机草稿 · 尚未上传' : `基于 ${asset.revision} · 检测到 ${(asset.variables || []).length} 个变量`;
+    } else if (kind === 'command') {
+      typeSection.innerHTML = `<h3>Command 调用</h3><label class="field"><span>调用名</span><input class="mono" value="/${escapeHTML(asset.slug)}"></label><label class="field"><span>参数提示</span><input class="mono" value="[path]"></label><label class="checkbox-row"><input type="checkbox" checked disabled><span>仅允许人工调用（userOnly）</span></label><br><label class="checkbox-row"><input type="checkbox" checked disabled><span>禁止模型自动调用</span></label>`;
+      $('#editorStatus').textContent = `基于 ${base} · userOnly · nativeEntry 保留`;
+    } else if (kind === 'skill') {
+      typeSection.innerHTML = `<h3>Skill 文件</h3><div class="path-row">${icon('file')}<div class="path-copy"><strong>SKILL.md</strong><span>入口文件 · 2.4 KiB</span></div></div><div class="path-row">${icon('file')}<div class="path-copy"><strong>references/state.md</strong><span>相对路径 · 4.1 KiB</span></div></div><div class="path-row">${icon('file')}<div class="path-copy"><strong>scripts/check.rb</strong><span>可执行 · 0755</span></div></div><button class="button small" style="margin-top:10px">${icon('plus','small')}添加文件</button>`;
+      $('#editorStatus').textContent = `基于 ${base} · 4 个文件 · 路径安全校验`;
+    } else {
+      typeSection.innerHTML = `<h3>Rule 匹配</h3><label class="field"><span>路径模式</span><input class="mono" value="**/*.swift"></label><label class="field"><span>匹配基准</span><select><option>项目根目录（project）</option><option>Session primary CWD</option></select></label><label class="field"><span>触发事件</span><select><option>Edit + Write</option><option>Read</option><option>Single-file Bash</option></select></label>`;
+      $('#editorStatus').textContent = `基于 ${base} · project · edit + write`;
+    }
+  }
+
+  function switchScreen(screen) {
+    if (!notes[screen]) return;
+    closeSheets();
+    currentScreen = screen;
+    $$('.screen-button').forEach(button => button.classList.toggle('active', button.dataset.screen === screen));
+    const isCompact = screen === 'settings' || screen === 'login';
+    $('#mainWindow').hidden = isCompact;
+    $('#settingsWindow').hidden = screen !== 'settings';
+    $('#loginWindow').hidden = screen !== 'login';
+    if (!isCompact) {
+      const context = ['library','editor','versions'].includes(screen) ? 'assets' : screen;
+      $$('.context-view').forEach(view => view.hidden = view.dataset.context !== context);
+      $$('.detail-view').forEach(view => view.hidden = view.dataset.detail !== screen);
+      $$('.inspector-view').forEach(view => view.hidden = view.dataset.inspector !== screen);
+      $$('.source-item[data-screen]').forEach(item => item.classList.toggle('active', item.dataset.screen === screen));
+      $$('.source-item[data-kind]').forEach(item => item.classList.toggle('active', ['library','editor','versions'].includes(screen) && item.dataset.kind === currentKind));
+      const subtitles = {library:'个人资源库',editor:'本机草稿 · 不可变版本',versions:'版本历史与比较',projects:'本机目录与 Agent 环境',import:'授权发现与显式上传',deploy:'计划、执行与同步',activity:'本机事件与冲突恢复'};
+      $('#windowSubtitle').textContent = subtitles[screen];
+      $('#toolbarSearch').hidden = !['library','editor','versions'].includes(screen);
+      $('#statusContext').textContent = subtitles[screen];
+      configureToolbar(screen);
+      if (screen === 'library') renderLibrary();
+      if (screen === 'editor') {
+        const asset = selectedAsset();
+        currentKind = asset.kind;
+        $$('.source-item[data-kind]').forEach(item => item.classList.toggle('active', item.dataset.kind === currentKind));
+        if (!editorIsNew) {
+          $('#editorTitle').value = asset.title;
+          $('#editorSlug').value = asset.slug;
+          $('#editorDescription').value = asset.description;
+          $('#editorTags').value = asset.tags;
+          $('#bodyEditor').value = asset.body;
+        }
+        $('#statusRevision').textContent = editorIsNew ? '本机草稿' : `Head ${asset.revision}`;
+        configureEditor(asset.kind);
+      }
+      if (screen === 'deploy') $('#deploySummary').dataset.mode = 'debug';
+      $('#detailPane').scrollTop = 0;
+    }
+    const note = notes[screen];
+    $('#noteFocusTitle').textContent = note[0];
+    $('#noteFocus').textContent = note[1];
+    $('#noteBoundary').textContent = note[2];
+  }
+
+  function configureToolbar(screen) {
+    const button = $('#toolbarPrimary');
+    const configs = {
+      library: { label:'新建资产', icon:'plus', action:() => openSheet('newAssetSheet') },
+      editor: { label:'保存版本', icon:'check', action:saveRevision },
+      projects: { label:'注册项目', icon:'plus', action:() => showToast('原型：打开项目注册 Sheet') },
+      import: { label:'选择目录', icon:'folder', action:() => showToast('原型：此处调用 NSOpenPanel 授权目录') },
+      deploy: { label:'新建部署', icon:'plus', action:openDeployment }
+    };
+    const config = configs[screen];
+    button.hidden = !config;
+    if (config) {
+      button.innerHTML = `${icon(config.icon,'small')}<span>${config.label}</span>`;
+      primaryAction = config.action;
+    }
+  }
+
+  function showLibraryTab(tab) {
+    const isBindings = tab === 'bindings';
+    const isCompatibility = tab === 'compatibility';
+    $('#libraryTabContent').hidden = isBindings || isCompatibility;
+    $('#libraryTabBindings').hidden = !isBindings;
+    $('#libraryTabCompatibility').hidden = !isCompatibility;
+    $$('#libraryTabs [data-library-tab]').forEach(button => button.classList.toggle('active', button.dataset.libraryTab === tab));
+  }
+
+  function showToast(message, window = 'main') {
+    const toast = window === 'settings' ? $('#settingsToast') : $('#mainToast');
+    clearTimeout(toastTimer);
+    $('span', toast).textContent = message;
+    toast.hidden = false;
+    toastTimer = setTimeout(() => { toast.hidden = true; }, 3200);
+  }
+
+  function openSheet(id) {
+    $$('.sheet-backdrop').forEach(sheet => sheet.hidden = true);
+    const sheet = $('#' + id);
+    if (!sheet) return;
+    sheet.hidden = false;
+    if (id === 'promptSheet') {
+      $('#promptSheetTitle').textContent = `使用${selectedAsset().title}`;
+      $('#promptValidation').hidden = true;
+      $('#renderedPromptPanel').hidden = true;
+    }
+    requestAnimationFrame(() => $('input:not([type="checkbox"]), textarea, button', sheet)?.focus());
+  }
+
+  function closeSheets() {
+    $$('.sheet-backdrop').forEach(sheet => sheet.hidden = true);
+    deployTimers.forEach(clearTimeout);
+    deployTimers = [];
+  }
+
+  function promptText() {
+    const repository = $('#promptRepository').value;
+    const focus = $('#promptFocus').value;
+    return selectedAsset().body.replace(/\{\{([A-Za-z_][A-Za-z0-9_]*)\}\}/g, (match, name) => {
+      if (name === 'repository' && repository) return repository;
+      if (name === 'focus' && focus) return focus;
+      return match;
+    });
+  }
+
+  function validatePrompt() {
+    const valid = $('#promptFocus').value.trim().length > 0 && $('#promptRepository').value.trim().length > 0;
+    $('#promptValidation').hidden = valid;
+    return valid;
+  }
+
+  async function copyText(text, successMessage) {
+    try {
+      if (navigator.clipboard && window.isSecureContext) {
+        await navigator.clipboard.writeText(text);
+      } else {
+        const area = document.createElement('textarea');
+        area.value = text;
+        area.style.position = 'fixed';
+        area.style.opacity = '0';
+        document.body.appendChild(area);
+        area.select();
+        const copied = document.execCommand('copy');
+        area.remove();
+        if (!copied) throw new Error('copy failed');
+      }
+      showToast(successMessage);
+      return true;
+    } catch {
+      showToast('复制失败，请在预览中手动选择正文');
+      return false;
+    }
+  }
+
+  function saveRevision() {
+    if (currentScreen !== 'editor') return;
+    const asset = selectedAsset();
+    const revision = editorIsNew ? 'r1' : nextRevision(asset.revision);
+    asset.title = $('#editorTitle').value;
+    asset.slug = $('#editorSlug').value;
+    asset.description = $('#editorDescription').value;
+    asset.tags = $('#editorTags').value;
+    asset.body = $('#bodyEditor').value;
+    asset.revision = revision;
+    asset.updated = '刚刚';
+    editorIsNew = false;
+    $('#draftBadge').hidden = true;
+    configureEditor(asset.kind);
+    $('#editorStatus').textContent = `${revision} 已发布 · 编译排队中`;
+    $('#statusRevision').textContent = `Head ${revision}`;
+    renderAssetList();
+    showToast(`已保存为新版本 ${revision}；编译尚未完成`);
+  }
+
+  function openDeployment() {
+    closeSheets();
+    $('#deployConfigure').hidden = false;
+    $('#deployReview').hidden = true;
+    $('#deployProgress').hidden = true;
+    $('#deployConfigureFooter').hidden = false;
+    $('#deployReviewFooter').hidden = true;
+    $('#deployProgressFooter').hidden = true;
+    $('#deploySheetTitle').textContent = '新建部署';
+    $('#deploySheetSubtitle').textContent = '选择目标、固定版本与写入环境。下一步会冻结并检查计划。';
+    $('#finishDeployButton').disabled = true;
+    openSheet('deploySheet');
+  }
+
+  function startDeployment() {
+    $('#deployConfigure').hidden = true;
+    $('#deployReview').hidden = true;
+    $('#deployProgress').hidden = false;
+    $('#deployConfigureFooter').hidden = true;
+    $('#deployReviewFooter').hidden = true;
+    $('#deployProgressFooter').hidden = false;
+    $('#deploySheetTitle').textContent = '部署到调试沙盒';
+    const stages = [$('#stagePlan'), $('#stageBegin'), $('#stageWrite'), $('#stageReceipt')];
+    stages.forEach(stage => { stage.className = 'deploy-stage'; $('use', stage).setAttribute('href','#i-clock'); });
+    stages[0].classList.add('current');
+    $('#deployProgressBar').style.width = '12%';
+    const updates = [
+      { delay:500, index:1, width:'38%', title:'计划已冻结，正在在线 Begin' },
+      { delay:1100, index:2, width:'64%', title:'Begin 已接受，正在下载并校验' },
+      { delay:1750, index:3, width:'86%', title:'文件已写入，正在记录回执' },
+      { delay:2400, index:4, width:'100%', title:'调试目录已写入' }
+    ];
+    updates.forEach(update => {
+      deployTimers.push(setTimeout(() => {
+        const completed = update.index - 1;
+        if (stages[completed]) {
+          stages[completed].className = 'deploy-stage done';
+          $('use', stages[completed]).setAttribute('href','#i-check');
+        }
+        if (stages[update.index]) stages[update.index].classList.add('current');
+        $('#deployProgressBar').style.width = update.width;
+        $('#deployProgressTitle').textContent = update.title;
+        if (update.index === 4) {
+          $('#deployResultNote').textContent = 'filesApplied · 仅调试沙盒；真实 Agent 的发现与运行状态仍未验证。';
+          $('#finishDeployButton').disabled = false;
+        }
+      }, update.delay));
+    });
+  }
+
+  function askConfirm(title, description, buttonLabel, action) {
+    $('#confirmTitle').textContent = title;
+    $('#confirmDescription').textContent = description;
+    $('#confirmRecoveryButton').textContent = buttonLabel;
+    confirmAction = action;
+    openSheet('confirmSheet');
+  }
+
+  function updateDeployRow(row) {
+    $$('[data-deploy-row]').forEach(item => item.classList.toggle('selected', item === row));
+    const mode = row.dataset.deployRow;
+    const button = $('#reviewDeploymentButton');
+    if (mode === 'conflict') {
+      $('#deploySummary').innerHTML = '<div class="info-row"><dt>设备</dt><dd>MacBook Pro · 本机</dd></div><div class="info-row"><dt>目标</dt><dd>Claude Code</dd></div><div class="info-row"><dt>范围</dt><dd>Agent Hub 项目</dd></div><div class="info-row"><dt>版本</dt><dd class="mono">Pinned · r11</dd></div><div class="info-row"><dt>环境</dt><dd><span class="badge">真实配置</span></dd></div>';
+      button.textContent = '存在外部修改冲突';
+      button.disabled = true;
+    } else if (mode === 'running') {
+      $('#deploySummary').innerHTML = '<div class="info-row"><dt>设备</dt><dd>MacBook Pro · 本机</dd></div><div class="info-row"><dt>目标</dt><dd>Claude Code</dd></div><div class="info-row"><dt>资源</dt><dd>SwiftUI 审查 · r6</dd></div><div class="info-row"><dt>版本</dt><dd class="mono">Follow latest</dd></div><div class="info-row"><dt>环境</dt><dd><span class="badge info">调试沙盒</span></dd></div>';
+      button.textContent = '下载与校验中';
+      button.disabled = true;
+    } else {
+      $('#deploySummary').innerHTML = '<div class="info-row"><dt>设备</dt><dd>MacBook Pro · 本机</dd></div><div class="info-row"><dt>目标</dt><dd>Claude Code</dd></div><div class="info-row"><dt>范围</dt><dd>用户级</dd></div><div class="info-row"><dt>版本</dt><dd class="mono">Pinned · r12</dd></div><div class="info-row"><dt>环境</dt><dd><span class="badge info">调试沙盒</span></dd></div>';
+      button.textContent = '检查并部署到沙盒';
+      button.disabled = false;
+    }
+  }
+
+  function bindEvents() {
+    $$('.viewer-tab').forEach(button => button.addEventListener('click', () => {
+      const view = button.dataset.document;
+      $$('.viewer-tab').forEach(item => item.classList.toggle('active', item === button));
+      $('#designView').hidden = view !== 'design';
+      $('#mapView').hidden = view !== 'map';
+      $('#specView').hidden = view !== 'spec';
+      window.scrollTo({top:0, behavior:'instant'});
+    }));
+
+    $('#themeButton').addEventListener('click', () => {
+      const dark = document.documentElement.dataset.theme !== 'dark';
+      document.documentElement.dataset.theme = dark ? 'dark' : 'light';
+      $('#themeButton').textContent = dark ? '浅色外观' : '深色外观';
+    });
+    $('#notesButton').addEventListener('click', () => {
+      $('#notesStrip').hidden = !$('#notesStrip').hidden;
+      $('#notesButton').textContent = $('#notesStrip').hidden ? '显示标注' : '隐藏标注';
+    });
+
+    $$('[data-screen]').forEach(button => button.addEventListener('click', event => {
+      event.stopPropagation();
+      switchScreen(button.dataset.screen);
+    }));
+    $$('.source-item[data-kind]').forEach(button => button.addEventListener('click', () => {
+      currentKind = button.dataset.kind;
+      const first = assets.find(asset => asset.kind === currentKind);
+      if (first) selectedAssetId = first.id;
+      switchScreen('library');
+    }));
+    $$('#assetFilters [data-filter]').forEach(button => button.addEventListener('click', () => {
+      currentFilter = button.dataset.filter;
+      $$('#assetFilters [data-filter]').forEach(item => item.classList.toggle('active', item === button));
+      renderAssetList();
+    }));
+    $('#globalSearch').addEventListener('input', () => {
+      if (!['library','editor','versions'].includes(currentScreen)) switchScreen('library');
+      renderAssetList();
+    });
+    $('#toolbarPrimary').addEventListener('click', () => primaryAction());
+    $('#inspectorButton').addEventListener('click', () => {
+      $('#appShell').classList.toggle('inspector-hidden');
+      $('#inspectorButton').classList.toggle('active');
+    });
+    $('#useAssetButton').addEventListener('click', () => selectedAsset().kind === 'prompt' ? openSheet('promptSheet') : openDeployment());
+    $('#editAssetButton').addEventListener('click', () => { editorIsNew = false; switchScreen('editor'); });
+    $('#favoriteButton').addEventListener('click', () => {
+      const asset = selectedAsset();
+      asset.favorite = !asset.favorite;
+      renderLibrary();
+      showToast(asset.favorite ? '已加入收藏' : '已取消收藏');
+    });
+    $$('#libraryTabs [data-library-tab]').forEach(button => button.addEventListener('click', () => showLibraryTab(button.dataset.libraryTab)));
+    $('#copyRawButton').addEventListener('click', () => copyText(selectedAsset().body, '已复制原始正文'));
+
+    $$('[data-close-sheet]').forEach(button => button.addEventListener('click', closeSheets));
+    $$('.sheet-backdrop').forEach(backdrop => backdrop.addEventListener('mousedown', event => { if (event.target === backdrop) closeSheets(); }));
+    $('#previewPromptButton').addEventListener('click', () => {
+      if (!validatePrompt()) return;
+      $('#renderedPrompt').textContent = promptText();
+      $('#renderedPromptPanel').hidden = false;
+    });
+    $('#copyRenderedButton').addEventListener('click', async () => {
+      if (!validatePrompt()) return;
+      $('#renderedPrompt').textContent = promptText();
+      $('#renderedPromptPanel').hidden = false;
+      if (await copyText(promptText(), '已复制填写后的正文；这不是安装')) closeSheets();
+    });
+
+    $('#newAssetKind').addEventListener('change', () => {
+      const kind = $('#newAssetKind').value;
+      const descriptions = {
+        prompt:'Prompt 支持 {{variable}} 变量、填写预览与复制。',
+        command:'Command 包含调用名、参数、userOnly 和禁用模型自动调用约束。',
+        skill:'Skill 使用多文件树，至少包含 SKILL.md，并保留相对路径与执行位。',
+        rule:'Rule 包含路径模式、匹配基准、触发事件与目标专属选项。'
+      };
+      $('#newAssetTypeNote span').textContent = descriptions[kind];
+      $('#newAssetTitleInput').value = `未命名 ${kindMeta[kind].singular}`;
+    });
+    $('#createDraftButton').addEventListener('click', () => {
+      currentKind = $('#newAssetKind').value;
+      selectedAssetId = assets.find(asset => asset.kind === currentKind).id;
+      editorIsNew = true;
+      $('#editorTitle').value = $('#newAssetTitleInput').value;
+      $('#editorSlug').value = `untitled-${currentKind}`;
+      $('#editorDescription').value = '';
+      $('#editorTags').value = '';
+      $('#bodyEditor').value = currentKind === 'prompt' ? '请处理 {{topic}}，并说明限制。' : selectedAsset().body;
+      $('#draftBadge').hidden = false;
+      switchScreen('editor');
+      showToast('已创建本机草稿；尚未上传或发布');
+    });
+    $('#bodyEditor').addEventListener('input', () => {
+      $('#draftBadge').hidden = false;
+      if (currentKind === 'prompt') {
+        const count = new Set([...$('#bodyEditor').value.matchAll(/\{\{([A-Za-z_][A-Za-z0-9_]*)\}\}/g)].map(match => match[1])).size;
+        $('#editorStatus').textContent = `未保存 · 检测到 ${count} 个变量`;
+      }
+    });
+    $('#saveRevisionButton').addEventListener('click', saveRevision);
+    $('#insertVariableButton').addEventListener('click', () => {
+      const editor = $('#bodyEditor');
+      const start = editor.selectionStart;
+      editor.setRangeText('{{variable}}', start, editor.selectionEnd, 'end');
+      editor.dispatchEvent(new Event('input'));
+      editor.focus();
+    });
+    $('#editorPreviewButton').addEventListener('click', () => showToast('预览只替换字面变量，不执行正文'));
+
+    $$('.version-item').forEach(button => button.addEventListener('click', () => {
+      selectedVersion = button.dataset.version;
+      $$('.version-item').forEach(item => item.classList.toggle('selected', item === button));
+      $('[data-inspector="versions"] .inspector-title').textContent = `版本 ${selectedVersion}`;
+    }));
+    $('#restoreDraftButton').addEventListener('click', () => {
+      editorIsNew = false;
+      switchScreen('editor');
+      $('#draftBadge').hidden = false;
+      showToast(`已基于 ${selectedVersion} 创建草稿；保存仍以最新 Head 为基础`);
+    });
+    $('#artifactButton').addEventListener('click', () => showToast('原型：此处请求 5 分钟有效的调试构件 URL'));
+
+    $('#chooseDirectoryButton').addEventListener('click', () => showToast('原型：此处调用 NSOpenPanel 并保存目录授权'));
+    $('#scanProfilesButton').addEventListener('click', () => showToast('已更新本机 Agent 环境示例；运行验证仍独立显示'));
+    $('#rescanButton').addEventListener('click', () => {
+      $('#rescanButton').disabled = true;
+      setTimeout(() => { $('#rescanButton').disabled = false; showToast('扫描完成：发现 6 项，没有自动上传'); }, 650);
+    });
+    $('#importSelectedButton').addEventListener('click', () => askConfirm('导入选中的 3 项？','将创建上传会话并上传到私有对象存储。上传完成不等于 Revision 已发布，也不等于目标编译成功。','开始上传', () => showToast('原型：上传任务已加入本机活动')));
+
+    $('#newDeploymentButton').addEventListener('click', openDeployment);
+    $('#reviewDeploymentButton').addEventListener('click', openDeployment);
+    $('#reviewPlanButton').addEventListener('click', () => {
+      $('#deployConfigure').hidden = true;
+      $('#deployReview').hidden = false;
+      $('#deployConfigureFooter').hidden = true;
+      $('#deployReviewFooter').hidden = false;
+      $('#deploySheetTitle').textContent = '检查部署计划';
+      $('#deploySheetSubtitle').textContent = '计划已冻结 revision、owners、generations 与本机现场。';
+    });
+    $('#backToConfigureButton').addEventListener('click', openDeployment);
+    $('#startDeployButton').addEventListener('click', startDeployment);
+    $('#finishDeployButton').addEventListener('click', () => { closeSheets(); showToast('调试目录已写入；运行状态仍未验证'); });
+    $('#deployScope').addEventListener('change', () => $('#deployProjectField').hidden = $('#deployScope').value !== 'project');
+    $$('[data-deploy-row]').forEach(row => row.addEventListener('click', () => updateDeployRow(row)));
+    $('#syncButton').addEventListener('click', () => showToast('同步完成：游标 18430，收到 2 个变更（演示）'));
+
+    $('#refreshJobButton').addEventListener('click', () => showToast('Job 7b2f 仍在 Running；停止等待不会取消任务'));
+    $('#exportLogsButton').addEventListener('click', () => showToast('原型：此处导出脱敏诊断包'));
+    $('#resolveConflictButton').addEventListener('click', () => {
+      const choice = $$('input[name="recovery"]').findIndex(input => input.checked);
+      if (choice === 1) {
+        askConfirm('先把本地修改导入为新版本？','本机内容将上传并创建新 Revision，随后重新扫描并生成部署计划。不会直接覆盖服务器历史。','导入并重新计划', () => switchScreen('import'));
+      } else if (choice === 2) {
+        askConfirm('恢复服务器版本？','将先保存所有权基线与恢复副本，再替换本地文件。外部修改可能改变现场，执行前还会再次核验。','确认恢复服务器版本', () => showToast('原型：已保存基线并请求重新生成计划'));
+      } else {
+        askConfirm('保留本地文件？','本次部署计划将关闭，不会修改任何文件。绑定关系仍然保留，之后可以重新扫描并生成计划。','确认保留本地', () => showToast('已保留本地文件；冲突仍记录在本机活动中'));
+      }
+    });
+    $('#confirmRecoveryButton').addEventListener('click', () => { const action = confirmAction; closeSheets(); if (action) action(); });
+
+    $$('[data-preference]').forEach(button => button.addEventListener('click', () => {
+      $$('[data-preference]').forEach(item => item.classList.toggle('active', item === button));
+      $$('.preference-view').forEach(view => view.hidden = view.dataset.preferenceView !== button.dataset.preference);
+    }));
+    $('#testConnectionButton').addEventListener('click', () => showToast('服务与数据库可用；正式部署门仍关闭', 'settings'));
+    $('#saveConnectionButton').addEventListener('click', () => showToast('原型：保存连接并为此设备重新签发 PAT', 'settings'));
+    $('#revokeTokenButton').addEventListener('click', () => {
+      switchScreen('settings');
+      showToast('吊销需要确认；此原型不访问真实令牌', 'settings');
+    });
+    $('#diagnosticButton').addEventListener('click', () => showToast('原型：导出不含凭据明文的诊断包', 'settings'));
+    $('#loginButton').addEventListener('click', () => {
+      const valid = $('#loginURL').value.trim() && $('#loginName').value.trim() && $('#loginPassword').value;
+      $('#loginError').hidden = Boolean(valid);
+      if (!valid) return;
+      $('#loginButton').disabled = true;
+      $('#loginButton').textContent = '正在连接并准备设备凭据…';
+      setTimeout(() => {
+        $('#loginButton').disabled = false;
+        $('#loginButton').textContent = '连接并登录';
+        switchScreen('library');
+        showToast('原型：连接成功，进入个人资源库');
+      }, 700);
+    });
+
+    document.addEventListener('keydown', event => {
+      if (event.key === 'Escape') { closeSheets(); return; }
+      if (!(event.metaKey || event.ctrlKey)) return;
+      const key = event.key.toLowerCase();
+      if (['1','2','3','4'].includes(key)) {
+        event.preventDefault();
+        currentKind = ({'1':'command','2':'skill','3':'prompt','4':'rule'})[key];
+        selectedAssetId = assets.find(asset => asset.kind === currentKind).id;
+        switchScreen('library');
+      } else if (key === 'f') {
+        event.preventDefault();
+        if (currentScreen !== 'library') switchScreen('library');
+        $('#globalSearch').focus();
+      } else if (key === 'n') {
+        event.preventDefault();
+        if ($('#mainWindow').hidden) switchScreen('library');
+        openSheet('newAssetSheet');
+      } else if (key === 's' && currentScreen === 'editor') {
+        event.preventDefault();
+        saveRevision();
+      } else if (key === 'd' && event.shiftKey) {
+        event.preventDefault();
+        if ($('#mainWindow').hidden) switchScreen('deploy');
+        openDeployment();
+      } else if (key === 'c' && event.shiftKey) {
+        event.preventDefault();
+        if ($('#mainWindow').hidden) switchScreen('library');
+        openSheet('promptSheet');
+      } else if (key === ',') {
+        event.preventDefault();
+        switchScreen('settings');
+      }
+    });
+  }
+
+  bindEvents();
+  renderAssetList();
+  renderLibrary();
+  switchScreen('library');
+})();
+</script>
+</body>
+</html>
