@@ -87,6 +87,11 @@ public final class SessionModel {
         }
     }
 
+    func registerCreatedDevice(_ device: Device) {
+        devices.removeAll { $0.id == device.id }
+        devices.append(device)
+    }
+
     private func recordLoginFields(_ request: LoginRequest) {
         lastLoginDisplayName = request.displayName
         let encoder = JSONEncoder()
@@ -100,7 +105,7 @@ public final class SessionModel {
         lastLoginFieldNames = object.keys.sorted()
     }
 
-    static func idempotencyKey() -> String {
+    public static func idempotencyKey() -> String {
         UUID().uuidString
     }
 }
@@ -126,9 +131,12 @@ public final class AssetBrowserModel {
     public private(set) var lastQuery: AssetListQuery?
 
     private let session: SessionModel
+    private let activity: ActivityModel?
+    private var requestID = 0
 
-    public init(session: SessionModel) {
+    public init(session: SessionModel, activity: ActivityModel? = nil) {
         self.session = session
+        self.activity = activity
     }
 
     /// Non-empty 200 only. An empty page and any error, including 401, are not success.
@@ -137,36 +145,51 @@ public final class AssetBrowserModel {
     }
 
     public func load() async {
-        await fetch(cursor: nil, appending: false)
+        await fetch(cursor: nil, appending: false, preservingOnFailure: false)
+    }
+
+    /// Unlike `load()`, a failed refresh keeps the last non-empty page visible.
+    public func refresh() async {
+        await fetch(cursor: nil, appending: false, preservingOnFailure: !assets.isEmpty)
     }
 
     public func loadMore() async {
         guard let nextCursor else { return }
-        await fetch(cursor: nextCursor, appending: true)
+        await fetch(cursor: nextCursor, appending: true, preservingOnFailure: false)
     }
 
-    private func fetch(cursor: String?, appending: Bool) async {
-        if !appending {
+    private func fetch(cursor: String?, appending: Bool, preservingOnFailure: Bool) async {
+        requestID += 1
+        let request = requestID
+        let requestedKind = kind
+        let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !appending, !preservingOnFailure {
             phase = .loading
             assets = []
             nextCursor = nil
+        } else if !appending {
+            phase = .loading
         }
         failure = nil
         guard let api = session.api else {
-            assets = []
-            phase = .failed
-            failure = PresentedFailure(code: "MISSING_CREDENTIAL", message: "未登录。", status: nil)
+            if !preservingOnFailure, !appending { assets = [] }
+            phase = preservingOnFailure && !assets.isEmpty ? .ready : .failed
+            let presented = PresentedFailure(code: "MISSING_CREDENTIAL", message: "未登录。", status: nil)
+            failure = presented
+            activity?.record(action: "asset.list", summary: "资产列表读取失败。", outcome: .failed, failure: presented)
             return
         }
-        let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
         let listQuery = AssetListQuery(
-            kind: kind.rawValue,
+            kind: requestedKind.rawValue,
             q: trimmed.isEmpty ? nil : trimmed,
             cursor: cursor
         )
         lastQuery = listQuery
         do {
             let page = try await api.listAssets(listQuery)
+            guard requestID == request, kind == requestedKind,
+                  query.trimmingCharacters(in: .whitespacesAndNewlines) == trimmed
+            else { return }
             if appending {
                 assets.append(contentsOf: page.items)
             } else {
@@ -177,13 +200,28 @@ public final class AssetBrowserModel {
             if let selectedID, !assets.contains(where: { $0.id.raw == selectedID }) {
                 self.selectedID = nil
             }
+            activity?.record(
+                action: "asset.list",
+                summary: "已读取 \(page.items.count) 个资产。",
+                outcome: .succeeded
+            )
         } catch {
-            if !appending {
+            guard requestID == request, kind == requestedKind,
+                  query.trimmingCharacters(in: .whitespacesAndNewlines) == trimmed
+            else { return }
+            if !appending, !preservingOnFailure {
                 assets = []
             }
-            nextCursor = appending ? nextCursor : nil
-            phase = .failed
-            failure = HubFailureMap.present(error)
+            if !appending, !preservingOnFailure { nextCursor = nil }
+            phase = preservingOnFailure && !assets.isEmpty ? .ready : .failed
+            let presented = HubFailureMap.present(error)
+            failure = presented
+            activity?.record(
+                action: "asset.list",
+                summary: preservingOnFailure ? "刷新失败，保留旧列表。" : "资产列表读取失败。",
+                outcome: .failed,
+                failure: presented
+            )
         }
     }
 }
@@ -220,9 +258,11 @@ public final class PromptDraftModel {
     public private(set) var copyBlocked: [String] = []
 
     private let session: SessionModel
+    private let activity: ActivityModel?
 
-    public init(session: SessionModel) {
+    public init(session: SessionModel, activity: ActivityModel? = nil) {
         self.session = session
+        self.activity = activity
     }
 
     /// True only after the server returns a revision. Asset-only create is not a saved prompt body.
@@ -344,11 +384,24 @@ public final class PromptDraftModel {
                 idempotencyKey: SessionModel.idempotencyKey()
             )
             revisionSaved = true
+            activity?.record(
+                action: "prompt.create",
+                summary: "Prompt 资产与 Revision 已保存。",
+                resourceID: revision.id.raw,
+                outcome: .succeeded
+            )
             return PromptCreateOutcome(assetID: asset.id.raw, revision: revision, failure: nil)
         } catch {
             let presented = HubFailureMap.present(error)
             failure = presented
             revisionSaved = false
+            activity?.record(
+                action: "prompt.create",
+                summary: "Prompt 保存未确认；资产可能已创建，正文未标记为已保存。",
+                resourceID: assetID,
+                outcome: .failed,
+                failure: presented
+            )
             return PromptCreateOutcome(assetID: assetID, revision: nil, failure: presented)
         }
     }
@@ -383,30 +436,136 @@ public final class RevisionListModel {
     public private(set) var opened = false
     public private(set) var assetID: String?
     public private(set) var revisions: [Revision] = []
+    public private(set) var nextCursor: String?
+    public private(set) var phase: BrowserPhase = .idle
+    public private(set) var failure: PresentedFailure?
+    public private(set) var lastQuery: PageQuery?
     public let unavailableReason = HubClientGap.revisionList
 
-    /// The list endpoint is not available, so opening it is never a successful fetch.
-    public var presentsSuccess: Bool { false }
+    private let session: SessionModel?
+    private let activity: ActivityModel?
+    private var requestID = 0
 
-    public init() {}
+    public var presentsSuccess: Bool {
+        phase == .ready && !visible.isEmpty && failure == nil
+    }
+
+    public init(session: SessionModel? = nil, activity: ActivityModel? = nil) {
+        self.session = session
+        self.activity = activity
+    }
 
     public var visible: [Revision] {
         guard let assetID else { return revisions }
         return revisions.filter { $0.assetId.raw == assetID }
     }
 
+    /// Selection invalidates older responses. Call `load()` or `refresh()` to fetch server history.
     public func open(assetID: String?) {
+        let normalized = assetID?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let selected = normalized?.isEmpty == true ? nil : normalized
+        if self.assetID != selected {
+            requestID += 1
+            self.assetID = selected
+            nextCursor = nil
+            failure = nil
+            phase = visible.isEmpty ? .idle : .ready
+        }
         opened = true
-        self.assetID = assetID
     }
 
+    public func select(assetID: String?) async {
+        open(assetID: assetID)
+        await load()
+    }
+
+    public func load() async {
+        await fetch(cursor: nil, appending: false, preservingOnFailure: false)
+    }
+
+    public func refresh() async {
+        await fetch(cursor: nil, appending: false, preservingOnFailure: !visible.isEmpty)
+    }
+
+    public func loadMore() async {
+        guard let nextCursor else { return }
+        await fetch(cursor: nextCursor, appending: true, preservingOnFailure: false)
+    }
+
+    /// A create response is only an immediate supplement; the next load replaces it with server history.
     public func record(_ revision: Revision) {
+        if assetID == nil || assetID == revision.assetId.raw {
+            requestID += 1
+        }
         revisions.removeAll { $0.id.raw == revision.id.raw }
         revisions.append(revision)
         if assetID == nil {
             assetID = revision.assetId.raw
         }
+        if opened, assetID == revision.assetId.raw {
+            phase = .ready
+            failure = nil
+        }
     }
+
+    private func fetch(cursor: String?, appending: Bool, preservingOnFailure: Bool) async {
+        guard let assetID, !assetID.isEmpty else {
+            phase = .failed
+            failure = PresentedFailure(code: "INVALID_REQUEST", message: "先选择一个资产。", status: nil)
+            return
+        }
+        guard let api = session?.api else {
+            if !preservingOnFailure { removeRevisions(for: assetID) }
+            phase = preservingOnFailure && !visible.isEmpty ? .ready : .failed
+            failure = PresentedFailure(code: "MISSING_CREDENTIAL", message: "未登录。", status: nil)
+            return
+        }
+        requestID += 1
+        let request = requestID
+        if !appending, !preservingOnFailure {
+            removeRevisions(for: assetID)
+            nextCursor = nil
+        }
+        phase = .loading
+        failure = nil
+        let pageQuery = PageQuery(cursor: cursor)
+        lastQuery = pageQuery
+        do {
+            let page = try await api.listRevisions(assetId: assetID, query: pageQuery)
+            guard requestID == request, self.assetID == assetID else { return }
+            if !appending { removeRevisions(for: assetID) }
+            revisions.append(contentsOf: page.items)
+            nextCursor = page.nextCursor?.raw
+            phase = visible.isEmpty ? .empty : .ready
+            activity?.record(
+                action: "revision.list",
+                summary: "已读取 \(page.items.count) 个服务端 Revision。",
+                resourceID: assetID,
+                outcome: .succeeded
+            )
+        } catch {
+            guard requestID == request, self.assetID == assetID else { return }
+            phase = preservingOnFailure && !visible.isEmpty ? .ready : .failed
+            let presented = HubFailureMap.present(error)
+            failure = presented
+            activity?.record(
+                action: "revision.list",
+                summary: preservingOnFailure ? "刷新失败，保留旧版本历史。" : "版本历史读取失败。",
+                resourceID: assetID,
+                outcome: .failed,
+                failure: presented
+            )
+        }
+    }
+
+    private func removeRevisions(for assetID: String) {
+        revisions.removeAll { $0.assetId.raw == assetID }
+    }
+}
+
+public enum BindingRevisionMode: String, CaseIterable, Equatable, Sendable {
+    case pinned
+    case followLatest
 }
 
 @MainActor
@@ -416,56 +575,252 @@ public final class BindingModel {
     public var projectID = ""
     public var product = "claude"
     public var nativeEntry = "prompt-copy"
+    public var revisionMode: BindingRevisionMode = .pinned
+    /// Optional explicit revision. In Pinned mode, an omitted value resolves to the asset's current Head.
+    public var pinnedRevisionID: String?
     public private(set) var accepted = false
     public private(set) var bindingID: String?
+    public private(set) var currentBinding: Binding?
     public private(set) var failure: PresentedFailure?
     public private(set) var attempted = false
 
-    /// A binding record is not an install.
+    /// A binding record, subscription or deployment plan is not an install.
     public var installed: Bool { false }
+    public var generation: String? { currentBinding?.generation.raw }
+    public var statusDetail: String { "绑定只是管理关系，不代表文件写入、安装或运行验证。" }
 
     private let session: SessionModel
+    private let activity: ActivityModel?
+    private var requestID = 0
 
-    public init(session: SessionModel) {
+    public init(session: SessionModel, activity: ActivityModel? = nil) {
         self.session = session
+        self.activity = activity
     }
 
     public var statusTitle: String { "未安装" }
 
     public func submit(assetID: String?) async {
+        await submit(assetID: assetID, headRevisionID: nil)
+    }
+
+    /// Creates only a binding. Pinned defaults to `headRevisionID`, then to a real `GET asset` Head lookup.
+    public func submit(assetID: String?, headRevisionID: String?) async {
+        requestID += 1
+        let request = requestID
         attempted = true
         accepted = false
         bindingID = nil
+        currentBinding = nil
         failure = nil
         guard let api = session.api else {
-            failure = PresentedFailure(code: "MISSING_CREDENTIAL", message: "未登录。", status: nil)
+            fail(PresentedFailure(code: "MISSING_CREDENTIAL", message: "未登录。", status: nil), action: "binding.create")
             return
         }
         guard let assetID, !assetID.isEmpty else {
-            failure = PresentedFailure(code: "INVALID_REQUEST", message: "先选择一个资产。", status: nil)
+            fail(PresentedFailure(code: "INVALID_REQUEST", message: "先选择一个资产。", status: nil), action: "binding.create")
             return
         }
-        let project = projectID.trimmingCharacters(in: .whitespacesAndNewlines)
-        let request = BindingCreateRequest(
-            assetId: assetID,
-            scope: scope,
-            projectId: scope == "user" ? nil : (project.isEmpty ? nil : project),
-            targets: [
-                BindingTargetBody(product: product, surface: scope, nativeEntry: nativeEntry),
-            ],
-            revisionSelector: RevisionSelectorBody(kind: "followLatest", revisionId: nil),
-            enabled: true,
-            generation: "0",
-            requiredSemantics: nil
-        )
         do {
-            let binding = try await api.createBinding(request, idempotencyKey: SessionModel.idempotencyKey())
+            let selector = try await resolveSelector(
+                api: api,
+                assetID: assetID,
+                headRevisionID: headRevisionID,
+                mode: revisionMode
+            )
+            guard requestID == request else { return }
+            let project = projectID.trimmingCharacters(in: .whitespacesAndNewlines)
+            let body = BindingCreateRequest(
+                assetId: assetID,
+                scope: scope,
+                projectId: scope == "user" ? nil : (project.isEmpty ? nil : project),
+                targets: [
+                    BindingTargetBody(product: product, surface: scope, nativeEntry: nativeEntry),
+                ],
+                revisionSelector: selector,
+                enabled: true,
+                generation: "0",
+                requiredSemantics: nil
+            )
+            let binding = try await api.createBinding(body, idempotencyKey: SessionModel.idempotencyKey())
+            guard requestID == request else { return }
             accepted = true
             bindingID = binding.id.raw
+            currentBinding = binding
+            activity?.record(
+                action: "binding.create",
+                summary: "绑定已创建；未安装。",
+                resourceID: binding.id.raw,
+                outcome: .succeeded
+            )
         } catch {
+            guard requestID == request else { return }
             accepted = false
-            failure = HubFailureMap.present(error)
+            fail(HubFailureMap.present(error), action: "binding.create", resourceID: assetID)
         }
+    }
+
+    @discardableResult
+    public func refreshBinding(id: String? = nil) async -> Binding? {
+        guard let api = session.api else {
+            fail(PresentedFailure(code: "MISSING_CREDENTIAL", message: "未登录。", status: nil), action: "binding.load")
+            return nil
+        }
+        let id = id ?? bindingID
+        guard let id, !id.isEmpty else {
+            fail(PresentedFailure(code: "INVALID_REQUEST", message: "先提供 Binding ID。", status: nil), action: "binding.load")
+            return nil
+        }
+        requestID += 1
+        let request = requestID
+        failure = nil
+        do {
+            let binding = try await api.binding(id: id)
+            guard requestID == request else { return nil }
+            currentBinding = binding
+            bindingID = binding.id.raw
+            accepted = binding.enabled
+            activity?.record(action: "binding.load", summary: "绑定已读取；未安装。", resourceID: id, outcome: .succeeded)
+            return binding
+        } catch {
+            guard requestID == request else { return nil }
+            fail(HubFailureMap.present(error), action: "binding.load", resourceID: id)
+            return nil
+        }
+    }
+
+    @discardableResult
+    public func setEnabled(_ enabled: Bool) async -> Binding? {
+        await patch(action: "binding.update") { generation in
+            PatchBindingRequest(baseGeneration: generation, enabled: enabled)
+        }
+    }
+
+    @discardableResult
+    public func updateRevisionSelector(
+        _ mode: BindingRevisionMode,
+        revisionID: String? = nil
+    ) async -> Binding? {
+        guard let binding = currentBinding, let api = session.api else {
+            fail(saveBindingFailure(), action: "binding.update")
+            return nil
+        }
+        do {
+            let selector = try await resolveSelector(
+                api: api,
+                assetID: binding.assetId.raw,
+                headRevisionID: revisionID,
+                mode: mode
+            )
+            revisionMode = mode
+            pinnedRevisionID = selector.revisionId
+            return await patch(action: "binding.update") { generation in
+                PatchBindingRequest(baseGeneration: generation, revisionSelector: selector)
+            }
+        } catch {
+            fail(HubFailureMap.present(error), action: "binding.update", resourceID: binding.id.raw)
+            return nil
+        }
+    }
+
+    /// DELETE returns the tombstoned Binding. It never claims to uninstall local files.
+    @discardableResult
+    public func remove() async -> Binding? {
+        guard let api = session.api, let bindingID else {
+            fail(saveBindingFailure(), action: "binding.delete")
+            return nil
+        }
+        requestID += 1
+        let request = requestID
+        failure = nil
+        do {
+            let binding = try await api.deleteBinding(id: bindingID, idempotencyKey: SessionModel.idempotencyKey())
+            guard requestID == request else { return nil }
+            currentBinding = binding
+            accepted = false
+            activity?.record(
+                action: "binding.delete",
+                summary: "绑定已 tombstone；没有卸载本机文件。",
+                resourceID: bindingID,
+                outcome: .succeeded
+            )
+            return binding
+        } catch {
+            guard requestID == request else { return nil }
+            fail(HubFailureMap.present(error), action: "binding.delete", resourceID: bindingID)
+            return nil
+        }
+    }
+
+    private func patch(
+        action: String,
+        body: (String) -> PatchBindingRequest
+    ) async -> Binding? {
+        guard let api = session.api, let binding = currentBinding else {
+            fail(saveBindingFailure(), action: action)
+            return nil
+        }
+        requestID += 1
+        let request = requestID
+        let generation = binding.generation.raw
+        failure = nil
+        do {
+            let updated = try await api.patchBinding(
+                id: binding.id.raw,
+                request: body(generation),
+                idempotencyKey: SessionModel.idempotencyKey()
+            )
+            guard requestID == request else { return nil }
+            currentBinding = updated
+            bindingID = updated.id.raw
+            activity?.record(action: action, summary: "绑定已更新；未安装。", resourceID: updated.id.raw, outcome: .succeeded)
+            return updated
+        } catch {
+            guard requestID == request else { return nil }
+            fail(HubFailureMap.present(error), action: action, resourceID: binding.id.raw)
+            return nil
+        }
+    }
+
+    private func resolveSelector(
+        api: any HubAPI,
+        assetID: String,
+        headRevisionID: String?,
+        mode: BindingRevisionMode
+    ) async throws -> RevisionSelectorBody {
+        switch mode {
+        case .followLatest:
+            return RevisionSelectorBody(kind: "followLatest", revisionId: nil)
+        case .pinned:
+            let explicit = pinnedRevisionID?.trimmingCharacters(in: .whitespacesAndNewlines)
+            let supplied = headRevisionID?.trimmingCharacters(in: .whitespacesAndNewlines)
+            var revisionID = explicit?.isEmpty == false ? explicit : supplied
+            if revisionID?.isEmpty != false {
+                revisionID = try await api.asset(id: assetID).headRevisionId?.raw
+            }
+            guard let revisionID, !revisionID.isEmpty else {
+                throw HubClientError.invalidRequest("Pinned 绑定需要当前 Head 或显式 Revision ID。")
+            }
+            return RevisionSelectorBody(kind: "pinned", revisionId: revisionID)
+        }
+    }
+
+    private func saveBindingFailure() -> PresentedFailure {
+        if session.api == nil {
+            return PresentedFailure(code: "MISSING_CREDENTIAL", message: "未登录。", status: nil)
+        }
+        return PresentedFailure(code: "INVALID_REQUEST", message: "先读取或创建一个绑定。", status: nil)
+    }
+
+    private func fail(_ presented: PresentedFailure, action: String, resourceID: String? = nil) {
+        failure = presented
+        activity?.record(
+            action: action,
+            summary: "操作未确认；本机安装状态不变。",
+            resourceID: resourceID,
+            outcome: .failed,
+            failure: presented
+        )
     }
 }
 
@@ -487,10 +842,9 @@ public final class DeployModel {
     public let localGateCode = "PRECONDITION_FAILED"
     public let localGateMessage = CompilerGate.productRefusal
 
-    /// Never true. The compiler gate is closed and file execution is not connected.
-    public var installed: Bool { false }
-
-    public var statusTitle: String { "未安装" }
+    public private(set) var installed = false
+    public private(set) var statusTitle = "未安装"
+    public private(set) var sandboxPath = ""
 
     private let session: SessionModel
 
@@ -498,10 +852,16 @@ public final class DeployModel {
         self.session = session
     }
 
-    public func attempt() async {
+    public func attempt(asset: Asset? = nil) async {
+        if let asset {
+            await deployAsset(asset)
+            return
+        }
         phase = .loading
         serverCode = nil
         serverMessage = ""
+        installed = false
+        statusTitle = "未安装"
         planAttempted = false
         beginAttempted = false
         guard let api = session.api else {
@@ -550,6 +910,200 @@ public final class DeployModel {
         }
     }
 
+    private func deployAsset(_ asset: Asset) async {
+        phase = .loading
+        serverCode = nil
+        serverMessage = ""
+        installed = false
+        statusTitle = "未安装"
+        sandboxPath = ""
+        planAttempted = false
+        beginAttempted = false
+        guard let api = session.api as? LiveHubAPI else {
+            phase = .refused
+            serverCode = "MISSING_CREDENTIAL"
+            serverMessage = "当前连接不能做本机调试部署。"
+            return
+        }
+        guard let deviceID = session.devices.first?.id.raw else {
+            phase = .refused
+            serverCode = "PRECONDITION_FAILED"
+            serverMessage = "登录后没有设备。先重新登录再部署。"
+            return
+        }
+        guard case let .known(kind) = asset.kind else {
+            phase = .refused
+            serverCode = "UNSUPPORTED"
+            serverMessage = "未知资产类型，没有安装文件。"
+            return
+        }
+        guard let target = Self.debugTarget(kind: kind, slug: asset.slug) else {
+            phase = .refused
+            serverCode = "UNSUPPORTED"
+            serverMessage = "Prompt 只复制正文，不会安装到客户端。"
+            return
+        }
+        do {
+            let binding = try await api.createBinding(
+                BindingCreateRequest(
+                    assetId: asset.id.raw,
+                    scope: "user",
+                    projectId: nil,
+                    targets: [BindingTargetBody(product: "claude", surface: "user", nativeEntry: target.entry)],
+                    revisionSelector: RevisionSelectorBody(kind: "followLatest", revisionId: nil),
+                    enabled: true,
+                    generation: "0",
+                    requiredSemantics: nil
+                ),
+                idempotencyKey: SessionModel.idempotencyKey()
+            )
+            _ = try await api.putSubscription(
+                deviceId: deviceID,
+                bindingId: binding.id.raw,
+                request: SubscriptionBody(
+                    baseGeneration: "0",
+                    localInstanceIds: [deviceID],
+                    enabled: true,
+                    tombstone: false
+                ),
+                idempotencyKey: SessionModel.idempotencyKey()
+            )
+            let compile = try await api.compileAsset(assetId: asset.id.raw, idempotencyKey: SessionModel.idempotencyKey())
+            let finished = try await Self.waitForJob(api, id: compile.id.raw)
+            guard case .known(.succeeded) = finished.status else {
+                phase = .refused
+                serverCode = "PENDING_COMPILATION"
+                serverMessage = finished.lastError ?? "编译没有完成。"
+                return
+            }
+            planAttempted = true
+            let sandbox = try Self.sandboxLayout()
+            sandboxPath = sandbox.projectRoot.path
+            let digest = try RootIdentity.hex(layout: sandbox)
+            let plan = try await api.createDeploymentPlan(
+                CreateDeploymentPlanBody(
+                    deviceId: deviceID,
+                    localInstanceId: deviceID,
+                    targetGroupId: "debug-\(asset.slug)",
+                    logicalPath: LogicalPathBody(root: target.root, relativePath: target.relative),
+                    expectedExistingState: .absent(),
+                    localMappingGeneration: "0",
+                    rootIdentityDigest: digest,
+                    discoveredReaders: ["claude"]
+                ),
+                idempotencyKey: SessionModel.idempotencyKey()
+            )
+            beginAttempted = true
+            let began = try await api.beginDeployment(
+                planId: plan.id.raw,
+                request: Self.beginBody(for: plan),
+                idempotencyKey: SessionModel.idempotencyKey()
+            )
+            let revisionID = plan.ownerSet.first?.resolvedRevisionId.raw ?? asset.headRevisionId?.raw
+            let downloaded: Data
+            if let revisionID {
+                let remote = try await api.artifactURL(revisionId: revisionID)
+                let (data, response) = try await URLSession.shared.data(from: remote)
+                guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
+                    throw HubClientError.transport("artifact download failed")
+                }
+                downloaded = data
+            } else {
+                downloaded = Data()
+            }
+            let payloads = plan.operations.map { operation in
+                FixturePayload(operationId: operation.id.raw, files: Self.payloadFiles(downloaded, relativePath: operation.logicalPath.relativePath))
+            }
+            let stateDirectory = sandbox.projectRoot.appendingPathComponent("state", isDirectory: true)
+            try FileManager.default.createDirectory(at: stateDirectory, withIntermediateDirectories: true)
+            let state = LocalStateStore(directory: stateDirectory)
+            if case .recoveryRequired(.missing) = try await state.readManifest() {
+                try await state.writeManifest(InstallManifest(entries: []))
+            }
+            if case .recoveryRequired(.missing) = try await state.readJournal() {
+                try await state.writeJournal(LocalJournal(records: []))
+            }
+            let core = DeploymentCore(stateDirectory: stateDirectory)
+            let outcome = try await core.applyFixture(
+                plan: plan,
+                context: DeploymentContext(
+                    layout: sandbox,
+                    begin: .accepted(
+                        attemptId: began.attemptId.raw,
+                        startBefore: ISO8601DateFormatter().date(from: began.startBefore.raw) ?? Date().addingTimeInterval(600)
+                    ),
+                    now: Date()
+                ),
+                payloads: payloads
+            )
+            installed = !outcome.filesWritten.isEmpty
+            statusTitle = installed ? "已写入调试目录" : "未安装"
+            phase = installed ? .notExecuted : .refused
+            serverCode = outcome.code
+            serverMessage = "\(outcome.message) 调试目录：\(sandbox.projectRoot.path)。这不是已认证客户端里的安装。"
+        } catch {
+            let presented = HubFailureMap.present(error)
+            phase = .refused
+            serverCode = presented.code
+            serverMessage = presented.message
+            installed = false
+            statusTitle = "未安装"
+        }
+    }
+
+    private static func waitForJob(_ api: LiveHubAPI, id: String) async throws -> Job {
+        var latest: Job?
+        for _ in 0..<12 {
+            let job = try await api.job(id: id)
+            latest = job
+            if case .known(.succeeded) = job.status { return job }
+            if case .known(.failed) = job.status { return job }
+            try await Task.sleep(nanoseconds: 1_000_000_000)
+        }
+        if let latest { return latest }
+        throw HubClientError.transport("compile job was not found")
+    }
+
+    private static func debugTarget(kind: AssetKind, slug: String) -> (root: String, relative: String, entry: String)? {
+        switch kind {
+        case .skill:
+            return ("agentsUserSkills", slug, "skill")
+        case .command:
+            return ("claudeUserCommands", "\(slug).md", "command")
+        case .rule:
+            return ("claudeUserRules", "\(slug).md", "paths")
+        case .prompt:
+            return nil
+        }
+    }
+
+    private static func payloadFiles(_ data: Data, relativePath: String) -> [String: Data] {
+        struct Envelope: Decodable {
+            var layout: String
+            var text: String?
+            var files: [String: String]?
+        }
+        if let envelope = try? JSONDecoder().decode(Envelope.self, from: data) {
+            if envelope.layout == "tree", let files = envelope.files {
+                return files.mapValues { Data($0.utf8) }
+            }
+            if envelope.layout == "file", let text = envelope.text {
+                return [relativePath: Data(text.utf8)]
+            }
+        }
+        return [relativePath: data]
+    }
+
+    private static func sandboxLayout() throws -> DiscoveryLayout {
+        let root = FileManager.default.homeDirectoryForCurrentUser
+            .appendingPathComponent("Library/Application Support/AgentHub/debug-sandbox", isDirectory: true)
+        let project = root.appendingPathComponent("project", isDirectory: true)
+        let home = root.appendingPathComponent("home", isDirectory: true)
+        try FileManager.default.createDirectory(at: project, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: home, withIntermediateDirectories: true)
+        return DiscoveryLayout(projectRoot: project, homeRoot: home)
+    }
+
     static func beginBody(for plan: DeploymentPlan) -> BeginDeploymentBody {
         func refs(_ items: [GenerationRef]) -> [GenerationRefBody] {
             items.map { GenerationRefBody(id: $0.id.raw, generation: $0.generation.raw) }
@@ -580,17 +1134,27 @@ public final class AppModel {
     public let revisions: RevisionListModel
     public let binding: BindingModel
     public let deploy: DeployModel
+    public let editor: AssetEditorModel
+    public let promptUse: PromptUseModel
+    public let projects: ProjectModel
+    public let activity: ActivityModel
+    public var assetEditor: AssetEditorModel { editor }
     public var focus: HubFocusTarget?
     public private(set) var focusToken = 0
 
     public init(makeClient: @escaping @MainActor (String?) -> any HubAPI) {
         let session = SessionModel(makeClient: makeClient)
         self.session = session
-        browser = AssetBrowserModel(session: session)
-        prompt = PromptDraftModel(session: session)
-        revisions = RevisionListModel()
-        binding = BindingModel(session: session)
+        let activity = ActivityModel(session: session)
+        self.activity = activity
+        browser = AssetBrowserModel(session: session, activity: activity)
+        prompt = PromptDraftModel(session: session, activity: activity)
+        revisions = RevisionListModel(session: session, activity: activity)
+        binding = BindingModel(session: session, activity: activity)
         deploy = DeployModel(session: session)
+        editor = AssetEditorModel(session: session, activity: activity)
+        promptUse = PromptUseModel(editor: editor)
+        projects = ProjectModel(session: session, activity: activity)
     }
 
     public func requestFocus(_ target: HubFocusTarget) {

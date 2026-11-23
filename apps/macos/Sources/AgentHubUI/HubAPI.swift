@@ -11,7 +11,24 @@ public protocol HubAPI: AnyObject {
         idempotencyKey: String?
     ) async throws -> IssueAccessTokenResponse
     func me() async throws -> Me
+    func createDevice(_ request: CreateDeviceRequest, idempotencyKey: String?) async throws -> Device
+    func createProject(_ request: CreateProjectRequest, idempotencyKey: String?) async throws -> Project
+    func putDeviceProject(
+        id: String,
+        request: PutDeviceProjectRequest,
+        idempotencyKey: String?
+    ) async throws -> DeviceProject
+    func putAgentProfile(
+        deviceId: String,
+        profileId: String,
+        request: PutAgentProfileRequest,
+        idempotencyKey: String?
+    ) async throws -> AgentProfile
     func listAssets(_ query: AssetListQuery) async throws -> AssetPage
+    func asset(id: String) async throws -> Asset
+    func updateAsset(id: String, request: UpdateAssetRequest, idempotencyKey: String?) async throws -> Asset
+    func listRevisions(assetId: String, query: PageQuery) async throws -> RevisionPage
+    func revision(assetId: String, revisionId: String) async throws -> Revision
     func createAsset(
         _ request: CreateAssetRequest,
         idempotencyKey: String?
@@ -25,6 +42,10 @@ public protocol HubAPI: AnyObject {
         _ request: BindingCreateRequest,
         idempotencyKey: String?
     ) async throws -> Binding
+    func binding(id: String) async throws -> Binding
+    func patchBinding(id: String, request: PatchBindingRequest, idempotencyKey: String?) async throws -> Binding
+    func deleteBinding(id: String, idempotencyKey: String?) async throws -> Binding
+    func job(id: String) async throws -> Job
     func createDeploymentPlan(
         _ request: CreateDeploymentPlanBody,
         idempotencyKey: String?
@@ -63,8 +84,58 @@ public final class LiveHubAPI: HubAPI {
         try await client.me()
     }
 
+    public func createDevice(_ request: CreateDeviceRequest, idempotencyKey: String? = nil) async throws -> Device {
+        try await client.createDevice(request, idempotencyKey: idempotencyKey)
+    }
+
+    public func createProject(_ request: CreateProjectRequest, idempotencyKey: String? = nil) async throws -> Project {
+        try await client.createProject(request, idempotencyKey: idempotencyKey)
+    }
+
+    public func putDeviceProject(
+        id: String,
+        request: PutDeviceProjectRequest,
+        idempotencyKey: String? = nil
+    ) async throws -> DeviceProject {
+        try await client.putDeviceProject(id: id, request: request, idempotencyKey: idempotencyKey)
+    }
+
+    public func putAgentProfile(
+        deviceId: String,
+        profileId: String,
+        request: PutAgentProfileRequest,
+        idempotencyKey: String? = nil
+    ) async throws -> AgentProfile {
+        try await client.putAgentProfile(
+            deviceId: deviceId,
+            profileId: profileId,
+            request: request,
+            idempotencyKey: idempotencyKey
+        )
+    }
+
     public func listAssets(_ query: AssetListQuery) async throws -> AssetPage {
         try await client.listAssets(query)
+    }
+
+    public func asset(id: String) async throws -> Asset {
+        try await client.asset(id: id)
+    }
+
+    public func updateAsset(
+        id: String,
+        request: UpdateAssetRequest,
+        idempotencyKey: String? = nil
+    ) async throws -> Asset {
+        try await client.updateAsset(id: id, request: request, idempotencyKey: idempotencyKey)
+    }
+
+    public func listRevisions(assetId: String, query: PageQuery = PageQuery()) async throws -> RevisionPage {
+        try await client.listRevisions(assetId: assetId, query: query)
+    }
+
+    public func revision(assetId: String, revisionId: String) async throws -> Revision {
+        try await client.revision(assetId: assetId, revisionId: revisionId)
     }
 
     public func createAsset(
@@ -89,11 +160,57 @@ public final class LiveHubAPI: HubAPI {
         try await client.createBinding(request, idempotencyKey: idempotencyKey)
     }
 
+    public func binding(id: String) async throws -> Binding {
+        try await client.binding(id: id)
+    }
+
+    public func patchBinding(
+        id: String,
+        request: PatchBindingRequest,
+        idempotencyKey: String? = nil
+    ) async throws -> Binding {
+        try await client.patchBinding(id: id, request: request, idempotencyKey: idempotencyKey)
+    }
+
+    public func deleteBinding(id: String, idempotencyKey: String? = nil) async throws -> Binding {
+        try await client.deleteBinding(id: id, idempotencyKey: idempotencyKey)
+    }
+
     public func createDeploymentPlan(
         _ request: CreateDeploymentPlanBody,
         idempotencyKey: String?
     ) async throws -> DeploymentPlan {
         try await client.createDeploymentPlan(request, idempotencyKey: idempotencyKey)
+    }
+
+    public func artifactURL(revisionId: String) async throws -> URL {
+        let body = try await client.artifactDownload(revisionId: revisionId)
+        guard let url = URL(string: body.url) else {
+            throw HubClientError.transport("artifact URL is invalid")
+        }
+        return url
+    }
+
+    public func compileAsset(assetId: String, idempotencyKey: String? = nil) async throws -> Job {
+        try await client.compileAsset(assetId: assetId, idempotencyKey: idempotencyKey)
+    }
+
+    public func job(id: String) async throws -> Job {
+        try await client.job(id: id)
+    }
+
+    public func putSubscription(
+        deviceId: String,
+        bindingId: String,
+        request: SubscriptionBody,
+        idempotencyKey: String? = nil
+    ) async throws -> DeviceSubscription {
+        try await client.putSubscription(
+            deviceId: deviceId,
+            bindingId: bindingId,
+            request: request,
+            idempotencyKey: idempotencyKey
+        )
     }
 
     public func beginDeployment(
@@ -106,9 +223,9 @@ public final class LiveHubAPI: HubAPI {
 }
 
 public enum HubClientGap {
-    /// `GET /api/v1/assets/{id}/revisions` and `GET .../revisions/{revisionId}` are not on `HubAPIClient`.
+    /// History is fetched from the server. `record(_:)` only supplements it with a just-created revision.
     public static let revisionList =
-        "HubAPIClient 没有列出或读取 revision 的方法。打开的列表只含本次会话里 createRevision 成功返回的版本，不是服务端历史列表。"
+        "选择资产后通过 listRevisions 读取真实历史；没有登录或资产 ID 时不可用。"
     public static let revisionCreateBody =
         "createRevision 只发送 baseRevisionId 和 content。"
     public static let deploymentPlanBody =
@@ -116,5 +233,5 @@ public enum HubClientGap {
     public static let deploymentExecution =
         "DeploymentCore.apply、applyFixture 和 deployment receipt 都没有接到界面。编译门关闭，不会写本机 Agent 配置。"
     public static let projectsAndDevices =
-        "HubAPIClient 没有创建项目、设备或订阅的方法。"
+        "项目、设备、DeviceProject 与 AgentProfile 只来自真实创建或更新响应；没有项目列表与本机路径发现 API。"
 }

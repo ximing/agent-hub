@@ -14,71 +14,161 @@ enum HubEndpoint {
     }
 }
 
+enum HubDestination: Hashable {
+    case assets(AssetKind)
+    case editor
+    case revisions
+    case projects
+    case `import`
+    case deployment
+    case activity
+}
+
+@MainActor
+@Observable
+final class HubShellState {
+    var destination: HubDestination = .assets(.prompt)
+    var showsInspector = true
+    var presentsPromptUse = false
+    var presentsDeployment = false
+    var isSaving = false
+    var saveFailure: PresentedFailure?
+    var saveStatus: String?
+}
+
 @main
 struct AgentHubApp: App {
     @State private var model = AppModel { token in
         LiveHubAPI(baseURL: HubEndpoint.baseURL(), bearerToken: token)
     }
+    @State private var shell = HubShellState()
 
     var body: some Scene {
-        WindowGroup {
-            RootView(model: model)
+        WindowGroup("Agent Hub") {
+            RootView(model: model, shell: shell)
         }
+        .windowResizability(.contentMinSize)
+        .windowToolbarStyle(.unified)
         .commands {
-            HubCommands(model: model)
+            HubCommands(model: model, shell: shell)
         }
+
+        Settings {
+            SettingsRootView(model: model)
+        }
+        .windowResizability(.contentMinSize)
     }
 }
 
 struct HubCommands: Commands {
     var model: AppModel
+    var shell: HubShellState
 
     var body: some Commands {
-        CommandMenu("管理") {
-            Button("登录") {
-                Task { await model.session.signIn(displayName: model.session.displayName, password: HubEndpoint.password) }
+        CommandGroup(after: .appInfo) {
+            Button("登录…") {
+                Task {
+                    await model.session.signIn(
+                        displayName: model.session.displayName,
+                        password: HubEndpoint.password
+                    )
+                }
             }
             .keyboardShortcut("l", modifiers: .command)
-            .accessibilityLabel("登录")
+            .disabled(model.session.authenticated || model.session.phase == .loading)
+        }
 
-            Button("Command 命令") { Task { await model.reloadKind(.command) } }
-                .keyboardShortcut("1", modifiers: .command)
-                .accessibilityLabel("列出 Command")
-            Button("Skill 技能") { Task { await model.reloadKind(.skill) } }
-                .keyboardShortcut("2", modifiers: .command)
-                .accessibilityLabel("列出 Skill")
-            Button("Prompt 提示") { Task { await model.reloadKind(.prompt) } }
-                .keyboardShortcut("3", modifiers: .command)
-                .accessibilityLabel("列出 Prompt")
-            Button("Rule 规则") { Task { await model.reloadKind(.rule) } }
-                .keyboardShortcut("4", modifiers: .command)
-                .accessibilityLabel("列出 Rule")
-            Button("搜索") { model.requestFocus(.search) }
-                .keyboardShortcut("f", modifiers: .command)
-                .accessibilityLabel("搜索当前类型")
-            Button("新建 Prompt") { Task { await model.createPrompt() } }
-                .keyboardShortcut("n", modifiers: .command)
-                .accessibilityLabel("新建 Prompt")
-            Button("版本列表") {
-                model.revisions.open(assetID: model.browser.selectedID ?? model.prompt.assetID)
-                model.requestFocus(.revisionList)
+        CommandGroup(replacing: .newItem) {
+            Button("新建\(kindTitle(model.browser.kind))草稿") {
+                beginNewDraft(model: model, shell: shell)
+            }
+            .keyboardShortcut("n", modifiers: .command)
+            .disabled(!model.session.authenticated)
+        }
+
+        CommandGroup(replacing: .saveItem) {
+            Button("保存为新的不可变 Revision") {
+                Task { await saveAssetDraft(model: model, shell: shell) }
+            }
+            .keyboardShortcut("s", modifiers: .command)
+            .disabled(!canSaveAssetDraft(model: model, shell: shell))
+        }
+
+        CommandGroup(after: .sidebar) {
+            Button(shell.showsInspector ? "隐藏检查器" : "显示检查器") {
+                shell.showsInspector.toggle()
+            }
+            .keyboardShortcut("i", modifiers: [.command, .option])
+        }
+
+        CommandMenu("资源") {
+            ForEach(AssetKind.allCases, id: \.self) { kind in
+                Button(kindTitle(kind)) {
+                    selectAssetKind(kind, model: model, shell: shell)
+                }
+                .keyboardShortcut(kindShortcut(kind), modifiers: .command)
+                .disabled(!model.session.authenticated)
+            }
+
+            Divider()
+
+            Button("搜索当前资产库") {
+                focusAssetSearch(model: model, shell: shell)
+            }
+            .keyboardShortcut("f", modifiers: .command)
+            .disabled(!model.session.authenticated)
+
+            Button("版本历史") {
+                openRevisionHistory(model: model, shell: shell)
             }
             .keyboardShortcut("r", modifiers: [.command, .shift])
-            .accessibilityLabel("打开版本列表")
-            Button("复制填写后的正文") {
-                model.prompt.requestCopy()
-                pasteCopiedText(model.prompt.copyText)
+            .disabled(model.browser.selectedID == nil && model.prompt.assetID == nil)
+
+            Button("填写并复制 Prompt 正文…") {
+                let selectedID = model.browser.selectedID
+                shell.destination = .assets(.prompt)
+                shell.presentsPromptUse = true
+                Task { await model.promptUse.load(assetID: selectedID) }
             }
             .keyboardShortcut("c", modifiers: [.command, .shift])
-            .accessibilityLabel("复制填写后的 Prompt 正文")
+            .disabled(
+                model.browser.kind != .prompt || model.browser.selectedID == nil ||
+                    !model.session.authenticated
+            )
+
             Button("提交绑定") {
-                Task { await model.binding.submit(assetID: model.browser.selectedID ?? model.prompt.assetID) }
+                Task {
+                    let asset = model.browser.assets.first { $0.id.raw == model.browser.selectedID }
+                    await model.binding.submit(
+                        assetID: model.browser.selectedID ?? model.prompt.assetID,
+                        headRevisionID: asset?.headRevisionId?.raw
+                    )
+                }
             }
             .keyboardShortcut("b", modifiers: [.command, .shift])
-            .accessibilityLabel("提交绑定")
-            Button("请求部署") { Task { await model.deploy.attempt() } }
-                .keyboardShortcut("d", modifiers: [.command, .shift])
-                .accessibilityLabel("请求部署，不会写入本机配置")
+            .disabled(model.browser.selectedID == nil && model.prompt.assetID == nil)
+        }
+
+        CommandMenu("部署") {
+            Button("打开部署配置…") {
+                shell.presentsDeployment = true
+            }
+            .keyboardShortcut("d", modifiers: [.command, .shift])
+            .disabled(!model.session.authenticated)
+
+            Button("活动与恢复") {
+                shell.destination = .activity
+            }
+            .disabled(!model.session.authenticated)
+        }
+    }
+
+    private func kindShortcut(_ kind: AssetKind) -> KeyEquivalent {
+        switch kind {
+        case .command: "1"
+        case .skill: "2"
+        case .prompt: "3"
+        case .rule: "4"
         }
     }
 }
@@ -93,11 +183,12 @@ func pasteCopiedText(_ text: String?) {
 struct RootView: View {
     @Environment(\.colorScheme) private var colorScheme
     var model: AppModel
+    var shell: HubShellState
 
     var body: some View {
         Group {
             if model.session.authenticated {
-                MainView(model: model)
+                MainView(model: model, shell: shell)
             } else {
                 LoginView(model: model)
             }
@@ -105,54 +196,22 @@ struct RootView: View {
         .environment(\.hubPalette, HubPalette.resolve(colorScheme))
         .background(HubPalette.resolve(colorScheme).background)
         .foregroundStyle(HubPalette.resolve(colorScheme).text)
-        .frame(minWidth: 980, minHeight: 680)
+        .frame(
+            minWidth: model.session.authenticated ? 1100 : 480,
+            idealWidth: model.session.authenticated ? 1280 : 480,
+            minHeight: model.session.authenticated ? 700 : 585,
+            idealHeight: model.session.authenticated ? 820 : 585
+        )
     }
 }
 
-struct LoginView: View {
-    @Environment(\.hubPalette) private var palette
-    @FocusState private var focus: HubFieldFocus?
+private struct SettingsRootView: View {
+    @Environment(\.colorScheme) private var colorScheme
     var model: AppModel
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            Text("Agent Hub")
-                .font(.largeTitle.weight(.semibold))
-                .foregroundStyle(palette.text)
-                .accessibilityAddTraits(.isHeader)
-            Text("管理面连接到 \(HubEndpoint.baseURL().absoluteString)。密码只从环境变量 AGENT_HUB_PASSWORD 读取，不会写入界面或仓库。")
-                .foregroundStyle(palette.secondaryText)
-                .fixedSize(horizontal: false, vertical: true)
-            HubField(
-                title: "显示名",
-                text: Bindable(model.session).displayName,
-                focus: $focus,
-                target: .displayName
-            )
-            if HubEndpoint.password.isEmpty {
-                Text("未设置 AGENT_HUB_PASSWORD。登录不会发送。")
-                    .foregroundStyle(palette.warning)
-                    .accessibilityLabel("未设置环境变量 AGENT_HUB_PASSWORD")
-            } else {
-                Text("已从环境变量读到密码，不在界面显示。")
-                    .foregroundStyle(palette.secondaryText)
-                    .accessibilityLabel("密码已从环境变量读取")
-            }
-            if let failure = model.session.failure {
-                HubErrorBanner(failure: failure)
-            }
-            HubAction(title: model.session.phase == .loading ? "正在登录" : "登录", label: "登录", enabled: model.session.phase != .loading) {
-                Task { await model.session.signIn(displayName: model.session.displayName, password: HubEndpoint.password) }
-            }
-            .keyboardShortcut(.defaultAction)
-            Text("键盘：Tab 到显示名，Return 登录，或按 Command-L。")
-                .font(.caption)
-                .foregroundStyle(palette.secondaryText)
-                .accessibilityLabel("键盘路径：Tab 到显示名，Return 登录，或按 Command-L")
-            Spacer()
-        }
-        .padding(28)
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .onAppear { focus = .displayName }
+        SettingsView(model: model)
+            .environment(\.hubPalette, HubPalette.resolve(colorScheme))
+            .foregroundStyle(HubPalette.resolve(colorScheme).text)
     }
 }

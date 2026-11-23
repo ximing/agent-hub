@@ -169,6 +169,7 @@ final class ViewModelTests: XCTestCase {
                 HubServerError(status: 400, code: "VALIDATION", message: "project scope requires projectId", details: nil)
             )
         )
+        app.model.binding.revisionMode = .followLatest
         await app.model.binding.submit(assetID: "24242424-2424-4242-8242-242424242424")
         XCTAssertFalse(app.model.binding.installed)
         XCTAssertFalse(app.model.binding.accepted)
@@ -220,10 +221,87 @@ final class ViewModelTests: XCTestCase {
                 HubServerError(status: 409, code: "CONFLICT", message: "baseGeneration does not match.", details: nil)
             )
         )
+        app.model.binding.revisionMode = .followLatest
         await app.model.binding.submit(assetID: "24242424-2424-4242-8242-242424242424")
         XCTAssertEqual(app.model.binding.failure?.code, "CONFLICT")
         XCTAssertFalse(app.model.binding.installed)
         XCTAssertFalse(app.model.binding.accepted)
+    }
+
+    func testBrowserRefreshAndPaginationFailuresRetainLoadedAssets() async throws {
+        let app = try await signedInApp()
+        let asset = try ModelTestFixtures.asset()
+        app.fake.pages["prompt"] = try ModelTestFixtures.assetPage(assets: [asset], nextCursor: "2")
+        await app.model.browser.load()
+        XCTAssertEqual(app.model.browser.assets, [asset])
+        app.fake.listError = HubClientError.http(
+            HubServerError(status: 503, code: "UNAVAILABLE", message: "Later.", details: nil)
+        )
+
+        await app.model.browser.refresh()
+        XCTAssertEqual(app.model.browser.assets, [asset])
+        XCTAssertEqual(app.model.browser.nextCursor, "2")
+        XCTAssertEqual(app.model.browser.phase, .ready)
+        XCTAssertEqual(app.model.browser.failure?.code, "UNAVAILABLE")
+
+        await app.model.browser.loadMore()
+        XCTAssertEqual(app.model.browser.assets, [asset])
+        XCTAssertEqual(app.model.browser.nextCursor, "2")
+        XCTAssertEqual(app.model.browser.phase, .failed)
+        XCTAssertEqual(app.model.browser.failure?.code, "UNAVAILABLE")
+        XCTAssertEqual(app.fake.assetQueries.map(\.cursor), [nil, nil, "2"])
+    }
+
+    func testBindingPinnedFallbacksAndFollowLatestNullSelector() async throws {
+        let app = try await signedInApp()
+        app.model.binding.scope = "user"
+        app.fake.bindingResult = .success(try ModelTestFixtures.binding())
+        app.model.binding.pinnedRevisionID = ModelTestIDs.revision3
+
+        await app.model.binding.submit(
+            assetID: ModelTestIDs.promptAsset,
+            headRevisionID: ModelTestIDs.revision2
+        )
+        XCTAssertEqual(app.fake.bindingRequests.last?.revisionSelector.kind, "pinned")
+        XCTAssertEqual(app.fake.bindingRequests.last?.revisionSelector.revisionId, ModelTestIDs.revision3)
+
+        app.model.binding.pinnedRevisionID = nil
+        await app.model.binding.submit(
+            assetID: ModelTestIDs.promptAsset,
+            headRevisionID: ModelTestIDs.revision2
+        )
+        XCTAssertEqual(app.fake.bindingRequests.last?.revisionSelector.revisionId, ModelTestIDs.revision2)
+
+        app.fake.assetResults[ModelTestIDs.promptAsset] = .success(
+            try ModelTestFixtures.asset(head: ModelTestIDs.revision3)
+        )
+        await app.model.binding.submit(assetID: ModelTestIDs.promptAsset, headRevisionID: nil)
+        XCTAssertEqual(app.fake.bindingRequests.last?.revisionSelector.revisionId, ModelTestIDs.revision3)
+
+        app.model.binding.revisionMode = .followLatest
+        await app.model.binding.submit(assetID: ModelTestIDs.promptAsset, headRevisionID: nil)
+        XCTAssertEqual(app.fake.bindingRequests.last?.revisionSelector.kind, "followLatest")
+        XCTAssertNil(app.fake.bindingRequests.last?.revisionSelector.revisionId)
+    }
+
+    func testBindingPatchUsesLatestReturnedGeneration() async throws {
+        let app = try await signedInApp()
+        app.model.binding.scope = "user"
+        app.model.binding.pinnedRevisionID = ModelTestIDs.revision1
+        app.fake.bindingResult = .success(try ModelTestFixtures.binding(generation: "4"))
+        await app.model.binding.submit(assetID: ModelTestIDs.promptAsset)
+
+        app.fake.patchBindingResult = .success(try ModelTestFixtures.binding(generation: "5", enabled: false))
+        _ = await app.model.binding.setEnabled(false)
+        XCTAssertEqual(app.fake.patchBindingRequests.last?.baseGeneration, "4")
+        XCTAssertEqual(app.model.binding.generation, "5")
+
+        app.fake.patchBindingResult = .success(try ModelTestFixtures.binding(generation: "6"))
+        _ = await app.model.binding.updateRevisionSelector(.followLatest)
+        XCTAssertEqual(app.fake.patchBindingRequests.last?.baseGeneration, "5")
+        XCTAssertEqual(app.fake.patchBindingRequests.last?.revisionSelector?.kind, "followLatest")
+        XCTAssertNil(app.fake.patchBindingRequests.last?.revisionSelector?.revisionId)
+        XCTAssertEqual(app.model.binding.generation, "6")
     }
 
     private func signedInApp() async throws -> (model: AppModel, fake: FakeHub) {
@@ -279,12 +357,33 @@ final class FakeHub: HubAPI {
     var listError: Error?
     var pages: [String: AssetPage] = [:]
     var assetQueries: [AssetListQuery] = []
+    var listAssetsHandler: ((AssetListQuery) async throws -> AssetPage)?
+    var assetResults: [String: Result<Asset, Error>] = [:]
+    var assetHandler: ((String) async throws -> Asset)?
+    var revisionResults: [String: Result<Revision, Error>] = [:]
+    var revisionPages: [String: RevisionPage] = [:]
+    var revisionPageQueries: [PageQuery] = []
+    var listRevisionsHandler: ((String, PageQuery) async throws -> RevisionPage)?
+    var revisionListError: Error?
+    var updateAssetResult: Result<Asset, Error> = .failure(HubClientError.transport("update asset not stubbed"))
+    var updateAssetRequests: [UpdateAssetRequest] = []
+    var createDeviceResult: Result<Device, Error> = .failure(HubClientError.transport("create device not stubbed"))
+    var createProjectResult: Result<Project, Error> = .failure(HubClientError.transport("create project not stubbed"))
+    var createProjectHandler: ((CreateProjectRequest) async throws -> Project)?
+    var deviceProjectResult: Result<DeviceProject, Error> = .failure(HubClientError.transport("device project not stubbed"))
+    var deviceProjectRequests: [PutDeviceProjectRequest] = []
+    var profileResult: Result<AgentProfile, Error> = .failure(HubClientError.transport("profile not stubbed"))
+    var profileRequests: [PutAgentProfileRequest] = []
+    var jobResult: Result<Job, Error> = .failure(HubClientError.transport("job not stubbed"))
     var loginRequests: [LoginRequest] = []
     var createAssetResult: Result<Asset, Error> = .failure(HubClientError.transport("create asset not stubbed"))
     var createRevisionResult: Result<Revision, Error> = .failure(HubClientError.transport("create revision not stubbed"))
     var revisionRequests: [CreateRevisionRequest] = []
     var bindingResult: Result<Binding, Error> = .failure(HubClientError.transport("binding not stubbed"))
     var bindingRequests: [BindingCreateRequest] = []
+    var patchBindingResult: Result<Binding, Error> = .failure(HubClientError.transport("patch binding not stubbed"))
+    var patchBindingRequests: [PatchBindingRequest] = []
+    var deleteBindingResult: Result<Binding, Error> = .failure(HubClientError.transport("delete binding not stubbed"))
     var planResult: Result<DeploymentPlan, Error> = .failure(HubClientError.transport("plan not stubbed"))
     var beginResult: Result<BeginDeploymentResponse, Error> = .failure(HubClientError.transport("begin not stubbed"))
 
@@ -306,8 +405,94 @@ final class FakeHub: HubAPI {
         try meResult.get()
     }
 
+    func createDevice(_ request: CreateDeviceRequest, idempotencyKey: String?) async throws -> Device {
+        _ = request
+        _ = idempotencyKey
+        return try createDeviceResult.get()
+    }
+
+    func createProject(_ request: CreateProjectRequest, idempotencyKey: String?) async throws -> Project {
+        _ = idempotencyKey
+        if let createProjectHandler { return try await createProjectHandler(request) }
+        return try createProjectResult.get()
+    }
+
+    func putDeviceProject(
+        id: String,
+        request: PutDeviceProjectRequest,
+        idempotencyKey: String?
+    ) async throws -> DeviceProject {
+        _ = id
+        _ = idempotencyKey
+        deviceProjectRequests.append(request)
+        return try deviceProjectResult.get()
+    }
+
+    func putAgentProfile(
+        deviceId: String,
+        profileId: String,
+        request: PutAgentProfileRequest,
+        idempotencyKey: String?
+    ) async throws -> AgentProfile {
+        _ = deviceId
+        _ = profileId
+        _ = idempotencyKey
+        profileRequests.append(request)
+        return try profileResult.get()
+    }
+
+    func asset(id: String) async throws -> Asset {
+        if let assetHandler { return try await assetHandler(id) }
+        if let result = assetResults[id] { return try result.get() }
+        throw HubClientError.transport("asset not stubbed")
+    }
+
+    func updateAsset(id: String, request: UpdateAssetRequest, idempotencyKey: String?) async throws -> Asset {
+        _ = id
+        _ = idempotencyKey
+        updateAssetRequests.append(request)
+        return try updateAssetResult.get()
+    }
+
+    func listRevisions(assetId: String, query: PageQuery) async throws -> RevisionPage {
+        revisionPageQueries.append(query)
+        if let listRevisionsHandler { return try await listRevisionsHandler(assetId, query) }
+        if let revisionListError { throw revisionListError }
+        if let page = revisionPages[assetId] { return page }
+        throw HubClientError.transport("revision page not stubbed")
+    }
+
+    func revision(assetId: String, revisionId: String) async throws -> Revision {
+        if let result = revisionResults["\(assetId)/\(revisionId)"] { return try result.get() }
+        throw HubClientError.transport("revision not stubbed")
+    }
+
+    func job(id: String) async throws -> Job {
+        _ = id
+        return try jobResult.get()
+    }
+
+    func binding(id: String) async throws -> Binding {
+        _ = id
+        return try bindingResult.get()
+    }
+
+    func patchBinding(id: String, request: PatchBindingRequest, idempotencyKey: String?) async throws -> Binding {
+        _ = id
+        _ = idempotencyKey
+        patchBindingRequests.append(request)
+        return try patchBindingResult.get()
+    }
+
+    func deleteBinding(id: String, idempotencyKey: String?) async throws -> Binding {
+        _ = id
+        _ = idempotencyKey
+        return try deleteBindingResult.get()
+    }
+
     func listAssets(_ query: AssetListQuery) async throws -> AssetPage {
         assetQueries.append(query)
+        if let listAssetsHandler { return try await listAssetsHandler(query) }
         if let listError { throw listError }
         if let page = pages[query.kind ?? ""] { return page }
         throw HubClientError.transport("missing page for \(query.kind ?? "all")")

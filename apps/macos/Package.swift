@@ -28,7 +28,7 @@ let package = Package(
         ),
         .testTarget(
             name: "AgentHubUITests",
-            dependencies: ["AgentHubUI"]
+            dependencies: ["AgentHubUI", .product(name: "AgentHubCore", package: "AgentHubCore")]
         ),
     ]
 )

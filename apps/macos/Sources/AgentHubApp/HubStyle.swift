@@ -1,6 +1,10 @@
 import AgentHubUI
 import SwiftUI
 
+/// The semantic colors shared by every native Agent Hub screen.
+///
+/// Prefer these roles over hard-coded colors so light and dark appearances stay
+/// coordinated. New roles have defaults to preserve the original memberwise API.
 struct HubPalette: Equatable {
     var background: Color
     var surface: Color
@@ -13,37 +17,85 @@ struct HubPalette: Equatable {
     var warning: Color
     var separator: Color
     var field: Color
+    var selection: Color = .accentColor.opacity(0.14)
+    var selectionText: Color = .accentColor
+    var focus: Color = .accentColor
+    var success: Color = .green
+    var successSurface: Color = .green.opacity(0.12)
+    var info: Color = .blue
+    var infoSurface: Color = .blue.opacity(0.12)
+    var warningSurface: Color = .orange.opacity(0.12)
+    var accentHover: Color = .accentColor
+    var tertiaryText: Color = .secondary
+    var subtleSurface: Color = .secondary.opacity(0.08)
+    var controlBorder: Color = .secondary
 
     static let light = HubPalette(
-        background: Color(red: 0.96, green: 0.96, blue: 0.95),
-        surface: Color(red: 1, green: 1, blue: 0.99),
-        text: Color(red: 0.08, green: 0.09, blue: 0.11),
-        secondaryText: Color(red: 0.22, green: 0.25, blue: 0.30),
-        accent: Color(red: 0.05, green: 0.28, blue: 0.58),
-        accentText: Color(red: 0.98, green: 0.98, blue: 1),
-        error: Color(red: 0.55, green: 0.05, blue: 0.05),
-        errorSurface: Color(red: 1, green: 0.93, blue: 0.91),
-        warning: Color(red: 0.40, green: 0.24, blue: 0),
-        separator: Color(red: 0.75, green: 0.76, blue: 0.78),
-        field: Color.white
+        background: Color(hubHex: 0xF6F6F8),
+        surface: Color(hubHex: 0xFFFFFF),
+        text: Color(hubHex: 0x1D1D1F),
+        secondaryText: Color(hubHex: 0x646469),
+        accent: Color(hubHex: 0x347E65),
+        accentText: Color(hubHex: 0xFFFFFF),
+        error: Color(hubHex: 0xBD302C),
+        errorSurface: Color(hubHex: 0xFFEBE9),
+        warning: Color(hubHex: 0x935100),
+        separator: Color(hubHex: 0xD9D9DE),
+        field: Color(hubHex: 0xFFFFFF),
+        selection: Color(hubHex: 0xDDEBE4),
+        selectionText: Color(hubHex: 0x2F735B),
+        focus: Color(hubHex: 0x347E65),
+        success: Color(hubHex: 0x1E7835),
+        successSurface: Color(hubHex: 0xE7F5E9),
+        info: Color(hubHex: 0x3B6F88),
+        infoSurface: Color(hubHex: 0xE8F0F3),
+        warningSurface: Color(hubHex: 0xFFF2D9),
+        accentHover: Color(hubHex: 0x2A6B54),
+        tertiaryText: Color(hubHex: 0x8E8E93),
+        subtleSurface: Color(hubHex: 0xE8E8EC),
+        controlBorder: Color(hubHex: 0x8E8E93)
     )
 
     static let dark = HubPalette(
-        background: Color(red: 0.11, green: 0.12, blue: 0.14),
-        surface: Color(red: 0.16, green: 0.17, blue: 0.20),
-        text: Color(red: 0.95, green: 0.96, blue: 0.97),
-        secondaryText: Color(red: 0.78, green: 0.81, blue: 0.86),
-        accent: Color(red: 0.35, green: 0.62, blue: 0.95),
-        accentText: Color(red: 0.05, green: 0.10, blue: 0.16),
-        error: Color(red: 1, green: 0.72, blue: 0.66),
-        errorSurface: Color(red: 0.32, green: 0.12, blue: 0.10),
-        warning: Color(red: 1, green: 0.84, blue: 0.50),
-        separator: Color(red: 0.35, green: 0.38, blue: 0.42),
-        field: Color(red: 0.13, green: 0.14, blue: 0.17)
+        background: Color(hubHex: 0x242426),
+        surface: Color(hubHex: 0x1E1E20),
+        text: Color(hubHex: 0xF5F5F7),
+        secondaryText: Color(hubHex: 0xAEAEB4),
+        accent: Color(hubHex: 0x70B596),
+        accentText: Color(hubHex: 0x102D23),
+        error: Color(hubHex: 0xFF8178),
+        errorSurface: Color(hubHex: 0x442726),
+        warning: Color(hubHex: 0xF0B75B),
+        separator: Color(hubHex: 0x454549),
+        field: Color(hubHex: 0x2D2D30),
+        selection: Color(hubHex: 0x293E34),
+        selectionText: Color(hubHex: 0x91CBAE),
+        focus: Color(hubHex: 0x70B596),
+        success: Color(hubHex: 0x63C174),
+        successSurface: Color(hubHex: 0x203A27),
+        info: Color(hubHex: 0x8DB7C8),
+        infoSurface: Color(hubHex: 0x26373E),
+        warningSurface: Color(hubHex: 0x41341F),
+        accentHover: Color(hubHex: 0x86C5A8),
+        tertiaryText: Color(hubHex: 0x8D8D93),
+        subtleSurface: Color(hubHex: 0x36363A),
+        controlBorder: Color(hubHex: 0x8D8D93)
     )
 
     static func resolve(_ scheme: ColorScheme) -> HubPalette {
         scheme == .dark ? .dark : .light
+    }
+}
+
+private extension Color {
+    init(hubHex: UInt32) {
+        self.init(
+            .sRGB,
+            red: Double((hubHex >> 16) & 0xFF) / 255,
+            green: Double((hubHex >> 8) & 0xFF) / 255,
+            blue: Double(hubHex & 0xFF) / 255,
+            opacity: 1
+        )
     }
 }
 
@@ -58,40 +110,104 @@ extension EnvironmentValues {
     }
 }
 
+/// The visual treatment of a `HubAction`.
+enum HubActionRole {
+    case primary
+    case secondary
+    case quiet
+    case destructive
+}
+
+/// A compact, flat action button using the Hub semantic palette.
+///
+/// The original title, accessibility label, enabled state, and action interface
+/// remains valid. Use `role` and `systemImage` for secondary or icon actions.
+@MainActor
 struct HubAction: View {
     @Environment(\.hubPalette) private var palette
     var title: String
     var label: String
     var enabled: Bool = true
+    var role: HubActionRole = .primary
+    var systemImage: String? = nil
     var action: () -> Void
 
     var body: some View {
         Button(action: action) {
-            Text(title)
+            labelContent
                 .font(.body.weight(.semibold))
-                .foregroundStyle(enabled ? palette.accentText : palette.secondaryText)
+                .foregroundStyle(foregroundColor)
                 .padding(.horizontal, 12)
                 .padding(.vertical, 7)
-                .background(enabled ? palette.accent : palette.separator, in: RoundedRectangle(cornerRadius: 6))
+                .background(backgroundColor, in: RoundedRectangle(cornerRadius: 6))
+                .overlay {
+                    RoundedRectangle(cornerRadius: 6)
+                        .stroke(borderColor, lineWidth: borderWidth)
+                }
         }
         .buttonStyle(.plain)
         .disabled(!enabled)
+        .opacity(enabled ? 1 : 0.45)
         .accessibilityLabel(label)
+    }
+
+    @ViewBuilder
+    private var labelContent: some View {
+        if let systemImage {
+            Label(title, systemImage: systemImage)
+        } else {
+            Text(title)
+        }
+    }
+
+    private var foregroundColor: Color {
+        switch role {
+        case .primary: palette.accentText
+        case .secondary: palette.text
+        case .quiet: palette.accent
+        case .destructive: palette.error
+        }
+    }
+
+    private var backgroundColor: Color {
+        switch role {
+        case .primary: palette.accent
+        case .secondary: palette.surface
+        case .quiet, .destructive: .clear
+        }
+    }
+
+    private var borderColor: Color {
+        switch role {
+        case .primary: palette.accent
+        case .secondary, .destructive: palette.separator
+        case .quiet: .clear
+        }
+    }
+
+    private var borderWidth: CGFloat {
+        role == .quiet ? 0 : 1
     }
 }
 
+@MainActor
 struct HubErrorBanner: View {
     @Environment(\.hubPalette) private var palette
     var failure: PresentedFailure
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text(failure.code)
-                .font(.headline)
+        HStack(alignment: .top, spacing: 8) {
+            Image(systemName: "exclamationmark.circle.fill")
                 .foregroundStyle(palette.error)
-            Text(failure.message)
-                .foregroundStyle(palette.text)
-                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 4) {
+                Text(failure.code)
+                    .font(.headline)
+                    .foregroundStyle(palette.error)
+                Text(failure.message)
+                    .foregroundStyle(palette.text)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
         }
         .padding(10)
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -101,6 +217,7 @@ struct HubErrorBanner: View {
     }
 }
 
+@MainActor
 struct HubSection<Content: View>: View {
     @Environment(\.hubPalette) private var palette
     var title: String
@@ -123,6 +240,7 @@ struct HubSection<Content: View>: View {
     }
 }
 
+@MainActor
 struct HubField: View {
     @Environment(\.hubPalette) private var palette
     var title: String
@@ -140,10 +258,27 @@ struct HubField: View {
                 .foregroundStyle(palette.text)
                 .padding(6)
                 .background(palette.field, in: RoundedRectangle(cornerRadius: 6))
-                .overlay(RoundedRectangle(cornerRadius: 6).stroke(palette.separator))
+                .overlay {
+                    RoundedRectangle(cornerRadius: 6)
+                        .stroke(borderColor, lineWidth: 1)
+                }
+                .overlay {
+                    if isFocused {
+                        RoundedRectangle(cornerRadius: 7)
+                            .stroke(palette.focus.opacity(0.18), lineWidth: 5)
+                    }
+                }
                 .focused(focus, equals: target)
                 .accessibilityLabel(title)
         }
+    }
+
+    private var isFocused: Bool {
+        focus.wrappedValue == target
+    }
+
+    private var borderColor: Color {
+        isFocused ? palette.focus : palette.controlBorder
     }
 }
 

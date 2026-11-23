@@ -1,5 +1,7 @@
 import AgentHubContract
+import AgentHubCore
 import AgentHubUI
+import CryptoKit
 import XCTest
 
 @MainActor
@@ -103,5 +105,93 @@ final class LiveServiceTests: XCTestCase {
         let serverCode = try XCTUnwrap(model.deploy.serverCode)
         XCTAssertFalse(serverCode.isEmpty)
         print("LIVE kinds=\(counts.joined(separator: ",")) asset=\(assetID) deploy=\(serverCode) begin=\(model.deploy.beginAttempted) installed=\(model.deploy.installed)")
+
+        let live = try XCTUnwrap(model.session.api as? LiveHubAPI)
+        let commandSlug = "t09-cmd-\(Int(Date().timeIntervalSince1970))"
+        let command = try await live.createAsset(
+            CreateAssetRequest(
+                kind: "command",
+                slug: commandSlug,
+                title: "本机调试命令",
+                description: nil,
+                tags: [],
+                favorite: false,
+                source: nil
+            ),
+            idempotencyKey: UUID().uuidString
+        )
+        _ = try await live.createRevision(
+            assetId: command.id.raw,
+            request: CreateRevisionRequest(
+                baseRevisionId: nil,
+                content: .object([
+                    "kind": .string("command"),
+                    "callName": .string(commandSlug),
+                    "description": .string("debug"),
+                    "argumentHint": .null,
+                    "body": .string("Say debug."),
+                    "parameters": .array([]),
+                    "invocation": .string("userOnly"),
+                    "disableModelInvocation": .bool(true),
+                    "nativeEntry": .object([
+                        "claudeCommand": .bool(true),
+                        "grokCommand": .bool(false),
+                        "codexPreset": .bool(false),
+                    ]),
+                    "codexPreset": .null,
+                ])
+            ),
+            idempotencyKey: UUID().uuidString
+        )
+        await model.deploy.attempt(asset: command)
+        print("LIVE command deploy=\(model.deploy.serverCode ?? "") installed=\(model.deploy.installed) message=\(model.deploy.serverMessage) path=\(model.deploy.sandboxPath)")
+        XCTAssertTrue(model.deploy.installed, model.deploy.serverMessage)
+
+        let skillSlug = "t09-skill-\(Int(Date().timeIntervalSince1970))"
+        let skillText = "---\nname: \(skillSlug)\ndescription: Debug skill\ndisable-model-invocation: true\n---\n\nUse this skill.\n"
+        let skillDigest = SHA256.hash(data: Data(skillText.utf8)).map { String(format: "%02x", $0) }.joined()
+        let skill = try await live.createAsset(
+            CreateAssetRequest(
+                kind: "skill",
+                slug: skillSlug,
+                title: "本机调试技能",
+                description: "Debug skill",
+                tags: [],
+                favorite: false,
+                source: nil
+            ),
+            idempotencyKey: UUID().uuidString
+        )
+        _ = try await live.createRevision(
+            assetId: skill.id.raw,
+            request: CreateRevisionRequest(
+                baseRevisionId: nil,
+                content: .object([
+                    "kind": .string("skill"),
+                    "description": .string("Debug skill"),
+                    "requiredSemantics": .object([
+                        "invocation": .string("userOnly"),
+                        "toolAuthorization": .bool(false),
+                        "subAgent": .bool(false),
+                        "dynamicPreprocess": .bool(false),
+                    ]),
+                    "optionalExtensions": .array([]),
+                    "files": .array([
+                        .object([
+                            "relativePath": .string("SKILL.md"),
+                            "byteLength": .number(Double(skillText.utf8.count)),
+                            "digest": .string(skillDigest),
+                            "mediaType": .string("text/markdown"),
+                            "executable": .bool(false),
+                            "text": .string(skillText),
+                        ]),
+                    ]),
+                ])
+            ),
+            idempotencyKey: UUID().uuidString
+        )
+        await model.deploy.attempt(asset: skill)
+        print("LIVE skill deploy=\(model.deploy.serverCode ?? "") installed=\(model.deploy.installed) message=\(model.deploy.serverMessage)")
+        XCTAssertTrue(model.deploy.installed, model.deploy.serverMessage)
     }
 }

@@ -46,17 +46,19 @@ public enum PromptText {
     }
 
     /// Literal replacement only. Inserted values are not scanned again and are not executed.
+    /// If a name is declared more than once, its first declaration is used consistently.
     public static func render(body: String, variables: [VariableDraft]) -> PromptRenderResult {
-        var missing: [String] = []
-        for variable in variables where variable.required && variable.value.isEmpty {
-            missing.append(variable.name)
+        var effective: [VariableDraft] = []
+        for variable in variables where !effective.contains(where: { $0.name == variable.name }) {
+            effective.append(variable)
         }
+        let missing = effective.filter { $0.required && $0.value.isEmpty }.map(\.name)
         var result = ""
         var cursor = body.startIndex
         for match in body.matches(of: pattern()) {
             result += body[cursor..<match.range.lowerBound]
             let name = String(match.output.1)
-            if let variable = variables.first(where: { $0.name == name }),
+            if let variable = effective.first(where: { $0.name == name }),
                !(variable.required && variable.value.isEmpty) {
                 result += variable.value
             } else {
@@ -89,10 +91,10 @@ public enum PromptText {
     }
 
     public static func isSlug(_ value: String) -> Bool {
-        value.range(of: #"^[a-z0-9]+(?:-[a-z0-9]+)*$"#, options: .regularExpression) != nil
+        value.wholeMatch(of: /^[a-z0-9]+(?:-[a-z0-9]+)*$/) != nil
     }
 
     public static func isVariableName(_ value: String) -> Bool {
-        value.range(of: #"^[A-Za-z_][A-Za-z0-9_]*$"#, options: .regularExpression) != nil
+        value.wholeMatch(of: /^[A-Za-z_][A-Za-z0-9_]*$/) != nil
     }
 }
