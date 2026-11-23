@@ -1,0 +1,6 @@
+{
+  "name": "cursor-string",
+  "schema": "Cursor",
+  "expect": "accept",
+  "value": "42"
+}

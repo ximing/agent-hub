@@ -1,0 +1,6 @@
+{
+  "name": "generation-leading-zero",
+  "schema": "Generation",
+  "expect": "reject",
+  "value": "01"
+}

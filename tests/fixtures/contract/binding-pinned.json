@@ -1,0 +1,27 @@
+{
+  "name": "binding-pinned",
+  "schema": "Binding",
+  "expect": "accept",
+  "value": {
+    "id": "77777777-7777-4777-8777-777777777777",
+    "assetId": "22222222-2222-4222-8222-222222222222",
+    "scope": "project",
+    "projectId": "55555555-5555-4555-8555-555555555555",
+    "targets": [
+      {
+        "product": "claude",
+        "surface": "project",
+        "nativeEntry": "claudeCommand"
+      }
+    ],
+    "revisionSelector": {
+      "kind": "pinned",
+      "revisionId": "33333333-3333-4333-8333-333333333333"
+    },
+    "enabled": true,
+    "generation": "3",
+    "requiredSemantics": null,
+    "createdAt": "2026-11-22T12:00:00.000Z",
+    "updatedAt": "2026-11-22T12:05:00.000Z"
+  }
+}

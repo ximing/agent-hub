@@ -1,0 +1,12 @@
+{
+  "name": "project",
+  "schema": "Project",
+  "expect": "accept",
+  "value": {
+    "id": "55555555-5555-4555-8555-555555555555",
+    "name": "agent-hub",
+    "repositoryHint": null,
+    "createdAt": "2026-11-22T12:00:00.000Z",
+    "updatedAt": "2026-11-22T12:05:00.000Z"
+  }
+}

@@ -1,0 +1,14 @@
+{
+  "name": "http-error-stale-plan",
+  "schema": "HttpErrorBody",
+  "expect": "accept",
+  "value": {
+    "error": {
+      "code": "STALE_PLAN",
+      "message": "Plan generations no longer match.",
+      "details": {
+        "planId": "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb"
+      }
+    }
+  }
+}

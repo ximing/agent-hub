@@ -1,0 +1,9 @@
+{
+  "name": "revoke-access-token",
+  "schema": "RevokeAccessTokenResponse",
+  "expect": "accept",
+  "value": {
+    "id": "12121212-1212-4121-8121-121212121212",
+    "revokedAt": "2026-11-22T12:05:00.000Z"
+  }
+}

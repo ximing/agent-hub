@@ -1,0 +1,41 @@
+{
+  "name": "begin-deployment-response",
+  "schema": "BeginDeploymentResponse",
+  "expect": "accept",
+  "value": {
+    "attemptId": "dddddddd-dddd-4ddd-8ddd-dddddddddddd",
+    "planId": "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
+    "acceptedGenerationSnapshot": {
+      "bindings": [
+        {
+          "id": "77777777-7777-4777-8777-777777777777",
+          "generation": "3"
+        },
+        {
+          "id": "15151515-1515-4151-8151-151515151515",
+          "generation": "4"
+        }
+      ],
+      "subscriptions": [
+        {
+          "id": "88888888-8888-4888-8888-888888888888",
+          "generation": "5"
+        }
+      ],
+      "deviceProjects": [
+        {
+          "id": "14141414-1414-4141-8141-141414141414",
+          "generation": "2"
+        }
+      ],
+      "agentProfiles": [
+        {
+          "id": "99999999-9999-4999-8999-999999999999",
+          "generation": "7"
+        }
+      ]
+    },
+    "startBefore": "2026-11-22T12:10:00Z",
+    "phase": "queued"
+  }
+}

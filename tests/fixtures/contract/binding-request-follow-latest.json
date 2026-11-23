@@ -1,0 +1,24 @@
+{
+  "name": "binding-request-follow-latest",
+  "schema": "BindingRequest",
+  "expect": "accept",
+  "value": {
+    "assetId": "23232323-2323-4232-8232-232323232323",
+    "scope": "user",
+    "projectId": null,
+    "targets": [
+      {
+        "product": "grok",
+        "surface": "user",
+        "nativeEntry": "skill"
+      }
+    ],
+    "revisionSelector": {
+      "kind": "followLatest",
+      "revisionId": null
+    },
+    "enabled": true,
+    "generation": "4",
+    "requiredSemantics": null
+  }
+}

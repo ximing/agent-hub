@@ -1,0 +1,32 @@
+{
+  "name": "binding-follow-latest",
+  "schema": "Binding",
+  "expect": "accept",
+  "value": {
+    "id": "77777777-7777-4777-8777-777777777777",
+    "assetId": "23232323-2323-4232-8232-232323232323",
+    "scope": "user",
+    "projectId": null,
+    "targets": [
+      {
+        "product": "grok",
+        "surface": "user",
+        "nativeEntry": "skill"
+      }
+    ],
+    "revisionSelector": {
+      "kind": "followLatest",
+      "revisionId": null
+    },
+    "enabled": true,
+    "generation": "4",
+    "requiredSemantics": {
+      "invocation": "userOnly",
+      "toolAuthorization": false,
+      "subAgent": false,
+      "dynamicPreprocess": false
+    },
+    "createdAt": "2026-11-22T12:00:00.000Z",
+    "updatedAt": "2026-11-22T12:05:00.000Z"
+  }
+}

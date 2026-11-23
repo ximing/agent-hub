@@ -1,0 +1,15 @@
+{
+  "name": "cli-envelope-error",
+  "schema": "CliEnvelope",
+  "expect": "accept",
+  "value": {
+    "ok": false,
+    "data": null,
+    "error": {
+      "code": "STALE_PLAN",
+      "message": "Plan generations no longer match.",
+      "details": null
+    },
+    "requestId": "req_456"
+  }
+}

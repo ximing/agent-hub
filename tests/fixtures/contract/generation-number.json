@@ -1,0 +1,6 @@
+{
+  "name": "generation-number",
+  "schema": "Generation",
+  "expect": "reject",
+  "value": 1
+}

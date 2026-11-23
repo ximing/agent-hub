@@ -1,0 +1,11 @@
+{
+  "name": "sync-cursor-number",
+  "schema": "SyncPage",
+  "expect": "reject",
+  "value": {
+    "cursor": 128,
+    "resetRequired": true,
+    "more": false,
+    "changes": []
+  }
+}

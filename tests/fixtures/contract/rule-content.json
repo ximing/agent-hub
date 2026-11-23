@@ -1,0 +1,35 @@
+{
+  "name": "rule-content",
+  "schema": "RuleContent",
+  "expect": "accept",
+  "value": {
+    "kind": "rule",
+    "body": "Prefer small patches.",
+    "pathPatterns": [
+      "src/**/*.ts"
+    ],
+    "matchBase": "project",
+    "triggerEvents": [
+      "read",
+      "write"
+    ],
+    "scope": "project",
+    "targets": [
+      {
+        "product": "claude",
+        "nativeEntry": "paths"
+      }
+    ],
+    "perTargetOptions": [
+      {
+        "target": "claude",
+        "pathPatterns": null,
+        "matchBase": "sessionPrimaryCwd",
+        "triggerEvents": [
+          "read"
+        ],
+        "notes": null
+      }
+    ]
+  }
+}

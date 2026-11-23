@@ -1,0 +1,12 @@
+{
+  "name": "http-error-unknown-code",
+  "schema": "HttpErrorBody",
+  "expect": "accept",
+  "value": {
+    "error": {
+      "code": "FUTURE_CODE",
+      "message": "Reserved for a newer server.",
+      "details": null
+    }
+  }
+}

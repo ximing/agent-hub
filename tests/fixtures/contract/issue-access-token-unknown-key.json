@@ -1,0 +1,10 @@
+{
+  "name": "issue-access-token-unknown-key",
+  "schema": "IssueAccessTokenRequest",
+  "expect": "reject",
+  "value": {
+    "deviceId": "66666666-6666-4666-8666-666666666666",
+    "label": "studio-mac",
+    "token": "client-must-not-send-this"
+  }
+}

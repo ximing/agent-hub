@@ -1,0 +1,19 @@
+{
+  "name": "semantic-gap",
+  "schema": "SemanticGapDiagnostic",
+  "expect": "accept",
+  "value": {
+    "code": "CROSS_READER_SEMANTIC_GAP",
+    "reader": "grok",
+    "semantic": "invocation:userOnly",
+    "expression": "unsupported",
+    "evidenceKind": "source",
+    "message": "Grok cannot preserve userOnly for this shared skill.",
+    "requiredSemantics": {
+      "invocation": "userOnly",
+      "toolAuthorization": false,
+      "subAgent": false,
+      "dynamicPreprocess": false
+    }
+  }
+}

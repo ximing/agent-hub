@@ -1,0 +1,15 @@
+{
+  "name": "transaction-preimage-summary",
+  "schema": "TransactionPreimageSummary",
+  "expect": "accept",
+  "value": {
+    "preimageId": "17171717-1717-4171-8171-171717171717",
+    "digest": "ffeeddccbbaa99887766554433221100ffeeddccbbaa99887766554433221100",
+    "phase": "staged",
+    "logicalPath": {
+      "root": "claudeProjectCommands",
+      "relativePath": "ah-review.md"
+    },
+    "capturedAt": "2026-11-22T12:00:00.000Z"
+  }
+}

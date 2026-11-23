@@ -1,0 +1,47 @@
+{
+  "name": "skill-content-request",
+  "schema": "SkillContentRequest",
+  "expect": "accept",
+  "value": {
+    "kind": "skill",
+    "description": "Review helper",
+    "requiredSemantics": {
+      "invocation": "userOnly",
+      "toolAuthorization": false,
+      "subAgent": false,
+      "dynamicPreprocess": false
+    },
+    "optionalExtensions": [
+      {
+        "key": "when-to-use",
+        "value": "When asked to review",
+        "source": "claude",
+        "unresolved": false
+      },
+      {
+        "key": "x-vendor-hint",
+        "value": null,
+        "source": null,
+        "unresolved": true
+      }
+    ],
+    "files": [
+      {
+        "relativePath": "SKILL.md",
+        "byteLength": 12,
+        "digest": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+        "mediaType": "text/markdown",
+        "executable": false,
+        "text": "# Review\n"
+      },
+      {
+        "relativePath": "scripts/run.sh",
+        "byteLength": 24,
+        "digest": "abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789",
+        "mediaType": "text/x-shellscript",
+        "executable": true,
+        "text": null
+      }
+    ]
+  }
+}

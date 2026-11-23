@@ -1,0 +1,6 @@
+{
+  "name": "sha256",
+  "schema": "Sha256Hex",
+  "expect": "accept",
+  "value": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+}

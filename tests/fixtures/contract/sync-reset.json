@@ -1,0 +1,11 @@
+{
+  "name": "sync-reset",
+  "schema": "SyncPage",
+  "expect": "accept",
+  "value": {
+    "cursor": "128",
+    "resetRequired": true,
+    "more": false,
+    "changes": []
+  }
+}

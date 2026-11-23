@@ -1,0 +1,12 @@
+{
+  "name": "http-error",
+  "schema": "HttpErrorBody",
+  "expect": "accept",
+  "value": {
+    "error": {
+      "code": "VALIDATION",
+      "message": "Slug is already taken.",
+      "details": null
+    }
+  }
+}

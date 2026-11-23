@@ -1,0 +1,26 @@
+{
+  "name": "command-content-request-preset-name",
+  "schema": "CommandContentRequest",
+  "expect": "reject",
+  "value": {
+    "kind": "command",
+    "callName": "ah-review",
+    "description": null,
+    "argumentHint": null,
+    "body": "Review the selected change.",
+    "parameters": [],
+    "invocation": "userOnly",
+    "disableModelInvocation": true,
+    "nativeEntry": {
+      "claudeCommand": false,
+      "grokCommand": false,
+      "codexPreset": true
+    },
+    "codexPreset": {
+      "slot": 4,
+      "label": "Review",
+      "input": "Review the change",
+      "name": "/review"
+    }
+  }
+}

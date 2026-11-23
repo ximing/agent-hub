@@ -1,0 +1,17 @@
+{
+  "name": "skill-content-rich-text",
+  "schema": "SkillContentRequest",
+  "expect": "reject",
+  "value": {
+    "kind": "skill",
+    "description": "Just text",
+    "body": "only a rich text field",
+    "requiredSemantics": {
+      "invocation": "userOnly",
+      "toolAuthorization": false,
+      "subAgent": false,
+      "dynamicPreprocess": false
+    },
+    "optionalExtensions": []
+  }
+}

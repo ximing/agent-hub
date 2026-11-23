@@ -1,0 +1,17 @@
+{
+  "name": "prompt-content",
+  "schema": "PromptContent",
+  "expect": "accept",
+  "value": {
+    "kind": "prompt",
+    "description": "Review prompt",
+    "body": "Review {{topic}}",
+    "variables": [
+      {
+        "name": "topic",
+        "description": null,
+        "required": true
+      }
+    ]
+  }
+}

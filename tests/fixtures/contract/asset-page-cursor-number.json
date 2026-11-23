@@ -1,0 +1,9 @@
+{
+  "name": "asset-page-cursor-number",
+  "schema": "AssetPage",
+  "expect": "reject",
+  "value": {
+    "items": [],
+    "nextCursor": 20
+  }
+}

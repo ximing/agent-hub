@@ -1,0 +1,52 @@
+{
+  "name": "deployment-receipt",
+  "schema": "DeploymentReceipt",
+  "expect": "accept",
+  "value": {
+    "id": "18181818-1818-4181-8181-181818181818",
+    "planId": "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
+    "operationId": "cccccccc-cccc-4ccc-8ccc-cccccccccccc",
+    "attemptId": "dddddddd-dddd-4ddd-8ddd-dddddddddddd",
+    "phase": "filesApplied",
+    "groupId": "tg-claude-project",
+    "ownerSetDigest": "a7f6b2b4280575d31b07f5ac0c059e6fa07075ebac61e7628f9a7d4a633ae5b9",
+    "outputDigest": "abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789",
+    "fileHashes": [
+      {
+        "logicalPath": {
+          "root": "claudeProjectCommands",
+          "relativePath": "ah-review.md"
+        },
+        "digest": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+      }
+    ],
+    "managementState": "unbound",
+    "discoveryState": "expectedVisible",
+    "discoverySource": "shared-directory",
+    "runtimeState": "pendingReload",
+    "error": null,
+    "appliedAt": "2026-11-22T12:05:00.000Z",
+    "ownershipBaseline": {
+      "baselineId": "16161616-1616-4161-8161-161616161616",
+      "digest": "00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff",
+      "originallyPresent": true,
+      "logicalPath": {
+        "root": "codexUserPresetSlot",
+        "relativePath": "4"
+      },
+      "ownerIds": [
+        "77777777-7777-4777-8777-777777777777"
+      ]
+    },
+    "transactionPreimage": {
+      "preimageId": "17171717-1717-4171-8171-171717171717",
+      "digest": "ffeeddccbbaa99887766554433221100ffeeddccbbaa99887766554433221100",
+      "phase": "staged",
+      "logicalPath": {
+        "root": "claudeProjectCommands",
+        "relativePath": "ah-review.md"
+      },
+      "capturedAt": "2026-11-22T12:00:00.000Z"
+    }
+  }
+}

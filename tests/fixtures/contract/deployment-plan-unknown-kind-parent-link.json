@@ -1,0 +1,175 @@
+{
+  "name": "deployment-plan-unknown-kind-parent-link",
+  "schema": "DeploymentPlan",
+  "expect": "reject",
+  "value": {
+    "id": "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
+    "deviceId": "66666666-6666-4666-8666-666666666666",
+    "localInstanceId": "13131313-1313-4131-8131-131313131313",
+    "planDigest": "00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff",
+    "expiresAt": "2026-11-22T13:00:00Z",
+    "ownerSetDigest": "a7f6b2b4280575d31b07f5ac0c059e6fa07075ebac61e7628f9a7d4a633ae5b9",
+    "ownerSet": [
+      {
+        "ownerId": "77777777-7777-4777-8777-777777777777",
+        "generation": "3",
+        "resolvedRevisionId": "33333333-3333-4333-8333-333333333333",
+        "digest": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+        "semantics": "{\"invocation\":\"userOnly\",\"toolAuthorization\":false,\"subAgent\":false,\"dynamicPreprocess\":false}"
+      },
+      {
+        "ownerId": "15151515-1515-4151-8151-151515151515",
+        "generation": "4",
+        "resolvedRevisionId": "44444444-4444-4444-8444-444444444444",
+        "digest": "abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789",
+        "semantics": "{\"invocation\":\"modelSelectable\",\"toolAuthorization\":false,\"subAgent\":false,\"dynamicPreprocess\":false}"
+      }
+    ],
+    "targetGroupId": "tg-claude-project",
+    "localMappingGeneration": "8",
+    "rootIdentityDigest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "generations": {
+      "bindings": [
+        {
+          "id": "77777777-7777-4777-8777-777777777777",
+          "generation": "3"
+        },
+        {
+          "id": "15151515-1515-4151-8151-151515151515",
+          "generation": "4"
+        }
+      ],
+      "subscriptions": [
+        {
+          "id": "88888888-8888-4888-8888-888888888888",
+          "generation": "5"
+        }
+      ],
+      "deviceProjects": [
+        {
+          "id": "14141414-1414-4141-8141-141414141414",
+          "generation": "2"
+        }
+      ],
+      "agentProfiles": [
+        {
+          "id": "99999999-9999-4999-8999-999999999999",
+          "generation": "7"
+        }
+      ]
+    },
+    "capabilitySnapshotDigest": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+    "operations": [
+      {
+        "id": "cccccccc-cccc-4ccc-8ccc-cccccccccccc",
+        "kind": "upsertManagedFile",
+        "logicalPath": {
+          "root": "claudeProjectCommands",
+          "relativePath": "ah-review.md"
+        },
+        "expectedExistingState": {
+          "kind": "future-node",
+          "digest": null,
+          "identity": null,
+          "mode": null,
+          "linkTarget": "../secret"
+        },
+        "outputDigest": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+        "ownerIds": [
+          "77777777-7777-4777-8777-777777777777",
+          "15151515-1515-4151-8151-151515151515"
+        ],
+        "artifactId": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+        "adapterDigest": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+      },
+      {
+        "id": "cdcdcdcd-cdcd-4cdc-8cdc-cdcdcdcdcdcd",
+        "kind": "replaceManagedDirectory",
+        "logicalPath": {
+          "root": "agentsProjectSkills",
+          "relativePath": "ah-demo"
+        },
+        "expectedExistingState": {
+          "kind": "directory",
+          "digest": "abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789",
+          "identity": {
+            "device": "16777230",
+            "inode": "100"
+          },
+          "mode": "0755",
+          "linkTarget": null
+        },
+        "outputDigest": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+        "ownerIds": [
+          "77777777-7777-4777-8777-777777777777",
+          "15151515-1515-4151-8151-151515151515"
+        ],
+        "artifactId": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+        "adapterDigest": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+      },
+      {
+        "id": "cececece-cece-4cec-8cec-cececececece",
+        "kind": "createSkillSymlink",
+        "logicalPath": {
+          "root": "claudeProjectSkillLink",
+          "relativePath": "ah-demo"
+        },
+        "expectedExistingState": {
+          "kind": "symlink",
+          "digest": null,
+          "identity": {
+            "device": "16777230",
+            "inode": "101"
+          },
+          "mode": "0755",
+          "linkTarget": ".agents/skills/ah-demo"
+        },
+        "outputDigest": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+        "ownerIds": [
+          "77777777-7777-4777-8777-777777777777",
+          "15151515-1515-4151-8151-151515151515"
+        ],
+        "artifactId": null,
+        "adapterDigest": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+      },
+      {
+        "id": "cfcfcfcf-cfcf-4cfc-8cfc-cfcfcfcfcfcf",
+        "kind": "upsertCodexPresetKeys",
+        "logicalPath": {
+          "root": "codexUserPresetSlot",
+          "relativePath": "4"
+        },
+        "expectedExistingState": {
+          "kind": "absent",
+          "digest": null,
+          "identity": null,
+          "mode": null,
+          "linkTarget": null
+        },
+        "outputDigest": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+        "ownerIds": [
+          "77777777-7777-4777-8777-777777777777",
+          "15151515-1515-4151-8151-151515151515"
+        ],
+        "artifactId": null,
+        "adapterDigest": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+      }
+    ],
+    "diagnostics": [
+      {
+        "code": "CROSS_READER_SEMANTIC_GAP",
+        "reader": "grok",
+        "semantic": "invocation:userOnly",
+        "expression": "unsupported",
+        "evidenceKind": "source",
+        "message": "Grok cannot preserve userOnly for this shared skill.",
+        "requiredSemantics": {
+          "invocation": "userOnly",
+          "toolAuthorization": false,
+          "subAgent": false,
+          "dynamicPreprocess": false
+        }
+      }
+    ]
+  }
+}

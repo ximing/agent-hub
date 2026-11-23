@@ -1,0 +1,6 @@
+{
+  "name": "generation-zero",
+  "schema": "Generation",
+  "expect": "accept",
+  "value": "0"
+}

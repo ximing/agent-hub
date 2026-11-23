@@ -1,0 +1,6 @@
+{
+  "name": "iso-date-time",
+  "schema": "IsoDateTime",
+  "expect": "accept",
+  "value": "2026-11-22T12:00:00+08:00"
+}

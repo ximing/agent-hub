@@ -1,0 +1,73 @@
+{
+  "name": "asset-page",
+  "schema": "AssetPage",
+  "expect": "accept",
+  "value": {
+    "items": [
+      {
+        "id": "22222222-2222-4222-8222-222222222222",
+        "kind": "command",
+        "slug": "ah-review",
+        "title": "Review",
+        "description": null,
+        "tags": [
+          "command"
+        ],
+        "favorite": false,
+        "headRevisionId": "33333333-3333-4333-8333-333333333333",
+        "source": null,
+        "createdAt": "2026-11-22T12:00:00.000Z",
+        "updatedAt": "2026-11-22T12:05:00.000Z"
+      },
+      {
+        "id": "23232323-2323-4232-8232-232323232323",
+        "kind": "skill",
+        "slug": "ah-helper",
+        "title": "Helper",
+        "description": null,
+        "tags": [
+          "skill"
+        ],
+        "favorite": false,
+        "headRevisionId": "33333333-3333-4333-8333-333333333333",
+        "source": {
+          "name": "import",
+          "externalId": null
+        },
+        "createdAt": "2026-11-22T12:00:00.000Z",
+        "updatedAt": "2026-11-22T12:05:00.000Z"
+      },
+      {
+        "id": "24242424-2424-4242-8242-242424242424",
+        "kind": "prompt",
+        "slug": "ah-prompt",
+        "title": "Prompt",
+        "description": null,
+        "tags": [
+          "prompt"
+        ],
+        "favorite": false,
+        "headRevisionId": "33333333-3333-4333-8333-333333333333",
+        "source": null,
+        "createdAt": "2026-11-22T12:00:00.000Z",
+        "updatedAt": "2026-11-22T12:05:00.000Z"
+      },
+      {
+        "id": "25252525-2525-4252-8252-252525252525",
+        "kind": "rule",
+        "slug": "ah-rule",
+        "title": "Rule",
+        "description": null,
+        "tags": [
+          "rule"
+        ],
+        "favorite": false,
+        "headRevisionId": "33333333-3333-4333-8333-333333333333",
+        "source": null,
+        "createdAt": "2026-11-22T12:00:00.000Z",
+        "updatedAt": "2026-11-22T12:05:00.000Z"
+      }
+    ],
+    "nextCursor": "20"
+  }
+}

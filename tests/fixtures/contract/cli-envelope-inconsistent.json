@@ -1,0 +1,17 @@
+{
+  "name": "cli-envelope-inconsistent",
+  "schema": "CliEnvelope",
+  "expect": "reject",
+  "value": {
+    "ok": true,
+    "data": {
+      "id": "22222222-2222-4222-8222-222222222222"
+    },
+    "error": {
+      "code": "VALIDATION",
+      "message": "nope",
+      "details": null
+    },
+    "requestId": "req_789"
+  }
+}

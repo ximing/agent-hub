@@ -1,0 +1,24 @@
+{
+  "name": "binding-request-unknown-selector",
+  "schema": "BindingRequest",
+  "expect": "reject",
+  "value": {
+    "assetId": "22222222-2222-4222-8222-222222222222",
+    "scope": "user",
+    "projectId": null,
+    "targets": [
+      {
+        "product": "claude",
+        "surface": "user",
+        "nativeEntry": "claudeCommand"
+      }
+    ],
+    "revisionSelector": {
+      "kind": "branch",
+      "revisionId": null
+    },
+    "enabled": true,
+    "generation": "1",
+    "requiredSemantics": null
+  }
+}

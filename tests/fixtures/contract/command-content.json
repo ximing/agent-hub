@@ -1,0 +1,28 @@
+{
+  "name": "command-content",
+  "schema": "CommandContent",
+  "expect": "accept",
+  "value": {
+    "kind": "command",
+    "callName": "ah-review",
+    "description": "Review the change",
+    "argumentHint": "[path]",
+    "body": "Review the selected change.",
+    "parameters": [
+      {
+        "name": "path",
+        "description": null,
+        "required": false,
+        "valueType": "string"
+      }
+    ],
+    "invocation": "userOnly",
+    "disableModelInvocation": true,
+    "nativeEntry": {
+      "claudeCommand": true,
+      "grokCommand": true,
+      "codexPreset": false
+    },
+    "codexPreset": null
+  }
+}
