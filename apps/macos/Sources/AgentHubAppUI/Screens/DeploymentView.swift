@@ -43,6 +43,9 @@ struct DeploymentView: View {
         }
         .background(palette.background)
         .navigationTitle("部署与同步")
+        .onAppear {
+            Task { await model.projects.refreshProjects() }
+        }
         .sheet(isPresented: $showsExecutionReview) {
             executionReview
         }
@@ -178,12 +181,12 @@ struct DeploymentView: View {
 
     private var bindingSection: some View {
         HubSection(title: "1. 创建绑定与订阅", label: "创建绑定与订阅") {
-            Text("以下表单只调用 BindingModel.submit，创建管理绑定，不写文件、不部署。独立订阅创建入口尚未接入；调试执行会使用 DeployModel 内部自己的 user 绑定与订阅，不复用此处 Binding ID。")
+            Text("选择资产、全局或一个项目，以及 Claude 或 Grok。应用填写 ID 和 nativeEntry，并订阅这台 Mac。这不是安装。Prompt 只复制正文。")
                 .supportingText(palette)
 
             LabeledContent("目标产品") {
                 HubSelect(title: "目标产品", selection: Bindable(model.binding).product,
-                    options: [("Claude Code", "claude"), ("Codex", "codex"), ("Grok Build", "grok"), ("Antigravity", "antigravity")], showsTitle: false)
+                    options: [("Claude Code", "claude"), ("Grok Build", "grok"), ("Codex", "codex"), ("Antigravity", "antigravity")], showsTitle: false)
                 .labelsHidden()
                 .frame(maxWidth: 260)
                 .accessibilityLabel("绑定目标产品")
@@ -197,23 +200,20 @@ struct DeploymentView: View {
                 .accessibilityLabel("绑定范围")
             }
 
-            HubField(
-                title: "项目 ID",
-                text: Bindable(model.binding).projectID,
-                focus: $fieldFocus,
-                target: .projectID
-            )
-            .disabled(model.binding.scope == "user")
-            .opacity(model.binding.scope == "user" ? 0.55 : 1)
-            Text(model.binding.scope == "user" ? "用户级绑定不会发送项目 ID。" : "项目级绑定使用此处输入的 projectId；留空时由服务端返回真实校验结果。")
+            if model.binding.scope == "project" {
+                HubSelect(
+                    title: "项目",
+                    selection: Bindable(model.binding).projectID,
+                    options: [("选择项目", "")] + model.projects.projects.map { ("\($0.name)", $0.id.raw) }
+                )
+                .accessibilityLabel("绑定项目")
+            }
+            Text(plannedInstallText)
                 .supportingText(palette)
-
-            HubField(
-                title: "nativeEntry",
-                text: Bindable(model.binding).nativeEntry,
-                focus: $fieldFocus,
-                target: .nativeEntry
-            )
+            if let bindingBlockedReason {
+                Text(bindingBlockedReason)
+                    .supportingText(palette)
+            }
 
             LabeledContent("版本策略") {
                 HubRadioGroup(title: "版本策略", selection: Bindable(model.binding).revisionMode,
@@ -265,32 +265,56 @@ struct DeploymentView: View {
                     .supportingText(palette)
             }
             HStack {
-                HubAction(
-                    title: "订阅到此 Mac",
-                    label: "把已创建的绑定订阅到此 Mac，不是安装",
-                    enabled: model.binding.accepted && !isSubmittingBinding,
-                    role: .secondary,
-                    systemImage: "dot.radiowaves.up.forward"
-                ) {
-                    Task { await model.binding.subscribeThisDevice() }
-                }
                 Spacer()
                 HubAction(
-                    title: isSubmittingBinding ? "正在创建绑定" : "仅创建绑定",
-                    label: "创建绑定，不部署",
-                    enabled: selectedAsset != nil && !isSubmittingBinding,
+                    title: isSubmittingBinding ? "正在创建绑定" : "创建绑定并订阅此 Mac",
+                    label: "创建绑定并订阅此 Mac，不写入 Agent 目录",
+                    enabled: bindingBlockedReason == nil && !isSubmittingBinding,
                     systemImage: "link"
                 ) {
-                    let assetID = selectedAsset?.id.raw
-                    let headRevisionID = selectedAsset?.headRevisionId?.raw
+                    guard let asset = selectedAsset else { return }
                     isSubmittingBinding = true
                     Task {
-                        await model.binding.submit(assetID: assetID, headRevisionID: headRevisionID)
+                        await model.binding.submitAndSubscribe(asset: asset)
                         isSubmittingBinding = false
                     }
                 }
             }
         }
+    }
+
+    private var plannedInstallText: String {
+        guard let asset = selectedAsset else {
+            return "先选择资产。这里只显示计划路径，不会写入。"
+        }
+        guard case .known(.skill) = asset.kind else {
+            if case .known(.prompt) = asset.kind {
+                return "Prompt 只复制正文，没有安装路径。"
+            }
+            return "部署门仍然关闭，这里不会写入 Agent 目录。"
+        }
+        if model.binding.scope == "user" {
+            return "逻辑根 agentsUserSkills / \(asset.slug)。部署门仍然关闭，这里不会写入该目录。"
+        }
+        let projectID = model.binding.projectID.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !projectID.isEmpty, let directory = model.projects.rememberedDirectory(projectID: projectID) else {
+            return "这台 Mac 还没有记下该项目的目录。部署门仍然关闭，这里不会写入。"
+        }
+        return "计划路径 \(directory)/.agents/skills/\(asset.slug)。部署门仍然关闭，这里不会写入该目录。"
+    }
+
+    private var bindingBlockedReason: String? {
+        guard let asset = selectedAsset else { return "先选择一个资产。" }
+        guard case let .known(kind) = asset.kind else {
+            return "这个类型还不能安装到所选 Agent。Prompt 只复制正文。"
+        }
+        guard BindingModel.installEntry(kind: kind, product: model.binding.product) != nil else {
+            return "这个类型还不能安装到所选 Agent。Prompt 只复制正文。"
+        }
+        if model.binding.scope == "project", model.binding.projectID.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            return "先选择一个项目。"
+        }
+        return nil
     }
 
     private var planSection: some View {

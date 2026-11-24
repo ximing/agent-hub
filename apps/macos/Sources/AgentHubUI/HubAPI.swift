@@ -13,6 +13,7 @@ public protocol HubAPI: AnyObject {
     func me() async throws -> Me
     func createDevice(_ request: CreateDeviceRequest, idempotencyKey: String?) async throws -> Device
     func createProject(_ request: CreateProjectRequest, idempotencyKey: String?) async throws -> Project
+    func listProjects(cursor: String?) async throws -> ProjectPage
     func putDeviceProject(
         id: String,
         request: PutDeviceProjectRequest,
@@ -102,6 +103,10 @@ extension HubAPI {
     ) async throws -> DeviceSubscription {
         throw HubClientError.invalidRequest("subscription is not available")
     }
+
+    public func listProjects(cursor: String?) async throws -> ProjectPage {
+        throw HubClientError.invalidRequest("project list is not available")
+    }
 }
 
 @MainActor
@@ -137,6 +142,10 @@ public final class LiveHubAPI: HubAPI {
 
     public func createProject(_ request: CreateProjectRequest, idempotencyKey: String? = nil) async throws -> Project {
         try await client.createProject(request, idempotencyKey: idempotencyKey)
+    }
+
+    public func listProjects(cursor: String? = nil) async throws -> ProjectPage {
+        try await client.listProjects(cursor: cursor)
     }
 
     public func putDeviceProject(

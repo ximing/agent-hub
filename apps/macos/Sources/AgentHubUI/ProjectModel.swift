@@ -2,7 +2,7 @@ import AgentHubContract
 import AgentHubCore
 import Foundation
 
-/// Project and device state returned by real API calls. There is no project-list or local-path discovery route.
+/// Project list comes from GET /api/v1/projects. Checkout folders stay on this Mac.
 @MainActor
 @Observable
 public final class ProjectModel {
@@ -15,10 +15,12 @@ public final class ProjectModel {
 
     private let session: SessionModel
     private let activity: ActivityModel?
+    private let checkouts: LocalCheckoutStore
 
-    public init(session: SessionModel, activity: ActivityModel? = nil) {
+    public init(session: SessionModel, activity: ActivityModel? = nil, checkouts: LocalCheckoutStore? = nil) {
         self.session = session
         self.activity = activity
+        self.checkouts = checkouts ?? .applicationSupport()
     }
 
     public var isMutating: Bool { pendingMutations > 0 }
@@ -64,6 +66,80 @@ public final class ProjectModel {
             self.projects.removeAll { $0.id == project.id }
             self.projects.append(project)
         }
+    }
+
+    /// Replaces the session project list with pages from GET /api/v1/projects. Signed-out calls do nothing.
+    public func refreshProjects() async {
+        guard session.authenticated, let api = session.api else { return }
+        let epoch = session.sessionEpoch
+        pendingMutations += 1
+        failure = nil
+        defer { pendingMutations -= 1 }
+        do {
+            var collected: [Project] = []
+            var cursor: String?
+            var seen: Set<String> = []
+            for _ in 0..<40 {
+                let page = try await api.listProjects(cursor: cursor)
+                guard session.sessionEpoch == epoch else { return }
+                collected.append(contentsOf: page.items)
+                guard let next = page.nextCursor?.raw, !next.isEmpty, seen.insert(next).inserted else { break }
+                cursor = next
+            }
+            guard session.sessionEpoch == epoch else { return }
+            projects = collected
+            activity?.record(action: "project.list", summary: "已读取项目列表。", outcome: .succeeded)
+        } catch {
+            guard session.sessionEpoch == epoch else { return }
+            let presented = HubFailureMap.present(error)
+            failure = presented
+            activity?.record(action: "project.list", summary: "项目列表读取失败。", outcome: .failed, failure: presented)
+        }
+    }
+
+    /// The folder this Mac remembered for the project. Missing or unreadable storage yields nil.
+    public func rememberedDirectory(projectID: String) -> String? {
+        try? checkouts.checkout(projectID: projectID)?.directoryPath
+    }
+
+    /// Registers this Mac's folder for a project. The absolute path is stored locally and is not sent.
+    @discardableResult
+    public func mapCheckout(projectID: String, directory: URL) async -> DeviceProject? {
+        guard let deviceID = session.thisDeviceID else {
+            return reject("先登录，让这台 Mac 记下设备。", action: "deviceProject.put")
+        }
+        let projectID = projectID.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !projectID.isEmpty else {
+            return reject("先选择或创建一个项目。", action: "deviceProject.put")
+        }
+        let existing: LocalCheckout?
+        do {
+            existing = try checkouts.checkout(projectID: projectID)
+        } catch {
+            return reject("本机目录记录无法读取。", action: "deviceProject.put")
+        }
+        let deviceProjectID = existing?.deviceProjectID ?? UUID().uuidString
+        let localInstanceID = existing?.localInstanceID ?? UUID().uuidString
+        guard let mapping = await putDeviceProject(
+            id: deviceProjectID,
+            deviceID: deviceID,
+            projectID: projectID,
+            localInstanceID: localInstanceID
+        ) else { return nil }
+        let path = directory.standardizedFileURL.path
+        do {
+            try checkouts.remember(LocalCheckout(
+                deviceProjectID: mapping.id.raw,
+                projectID: mapping.projectId.raw,
+                localInstanceID: mapping.localInstanceId.raw,
+                directoryPath: path
+            ))
+        } catch {
+            let presented = PresentedFailure(code: "LOCAL_STORE", message: "映射已保存，但这台 Mac 没有记下目录。", status: nil)
+            failure = presented
+            activity?.record(action: "deviceProject.put", summary: presented.message, resourceID: mapping.id.raw, outcome: .failed, failure: presented)
+        }
+        return mapping
     }
 
     /// The first mapping uses base generation 0. Later writes use only the last generation returned by the server.

@@ -220,6 +220,23 @@ public struct HubAPIClient: Sendable {
         )
     }
 
+    public func listProjects(cursor: String? = nil) async throws -> ProjectPage {
+        var items: [URLQueryItem] = []
+        if let cursor {
+            guard DecimalString.isValid(cursor) else {
+                throw HubClientError.invalidRequest("project cursor must be a decimal string")
+            }
+            items.append(URLQueryItem(name: "cursor", value: cursor))
+        }
+        return try await perform(
+            method: "GET",
+            path: Path.projects,
+            query: items,
+            authorize: true,
+            as: ProjectPage.self
+        )
+    }
+
     public func createProject(
         _ request: CreateProjectRequest,
         idempotencyKey: String? = nil

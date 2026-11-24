@@ -348,8 +348,8 @@ struct AssetLibraryView: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
 
-            HubSection(title: "创建绑定记录", label: "为选中资产创建绑定") {
-                Text("此操作只调用现有 BindingModel.submit。绑定被接受不等于写入本机配置，也不等于 Agent 已安装或完成运行验证。")
+            HubSection(title: "创建绑定记录", label: "为选中资产创建绑定并订阅此 Mac") {
+                Text("选择全局或一个项目，以及 Claude 或 Grok。应用填写 nativeEntry 并订阅这台 Mac。这不是安装。Prompt 只复制正文。部署门仍然关闭，不会写入 Agent 目录。")
                     .font(.caption)
                     .foregroundStyle(palette.secondaryText)
                     .fixedSize(horizontal: false, vertical: true)
@@ -360,20 +360,49 @@ struct AssetLibraryView: View {
                     options: [("Claude", "claude"), ("Grok", "grok"), ("Codex", "codex"), ("Antigravity", "antigravity")])
                 .accessibilityLabel("绑定产品")
                 if model.binding.scope == "project" {
-                    HubField(title: "项目 ID", text: Bindable(model.binding).projectID, focus: $focus, target: .projectID)
+                    HubSelect(
+                        title: "项目",
+                        selection: Bindable(model.binding).projectID,
+                        options: [("选择项目", "")] + model.projects.projects.map { ("\($0.name)", $0.id.raw) }
+                    )
+                    .accessibilityLabel("绑定项目")
                 }
-                HubField(title: "nativeEntry", text: Bindable(model.binding).nativeEntry, focus: $focus, target: .nativeEntry)
+                Text(libraryPlannedInstallText(asset))
+                    .font(.caption)
+                    .foregroundStyle(palette.secondaryText)
+                    .fixedSize(horizontal: false, vertical: true)
+                if let reason = libraryBindingBlockedReason(asset) {
+                    Text(reason)
+                        .font(.caption)
+                        .foregroundStyle(palette.warning)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
                 if model.binding.accepted, let bindingID = model.binding.bindingID {
                     Label("已接受绑定 \(bindingID)。不是已安装。", systemImage: "link")
                         .foregroundStyle(palette.success)
                         .accessibilityLabel("绑定已接受，不是已安装")
                 }
+                if !model.binding.subscriptionStatus.isEmpty {
+                    Text(model.binding.subscriptionStatus)
+                        .font(.caption)
+                        .foregroundStyle(palette.secondaryText)
+                }
                 if let failure = model.binding.failure {
                     HubErrorBanner(failure: failure)
                 }
-                HubAction(title: "提交绑定", label: "为 \(asset.title) 提交绑定记录") {
-                    Task { await model.binding.submit(assetID: asset.id.raw) }
+                HubAction(
+                    title: "创建绑定并订阅此 Mac",
+                    label: "为 \(asset.title) 创建绑定并订阅此 Mac，不写入 Agent 目录",
+                    enabled: libraryBindingBlockedReason(asset) == nil
+                ) {
+                    Task {
+                        await model.projects.refreshProjects()
+                        await model.binding.submitAndSubscribe(asset: asset)
+                    }
                 }
+            }
+            .task {
+                await model.projects.refreshProjects()
             }
         }
     }
@@ -516,6 +545,36 @@ struct AssetLibraryView: View {
             guard !Task.isCancelled else { return }
             revisionFailures[asset.id.raw] = HubFailureMap.presentRead(error)
         }
+    }
+
+    private func libraryPlannedInstallText(_ asset: Asset) -> String {
+        guard case .known(.skill) = asset.kind else {
+            if case .known(.prompt) = asset.kind {
+                return "Prompt 只复制正文，没有安装路径。"
+            }
+            return "部署门仍然关闭，这里不会写入 Agent 目录。"
+        }
+        if model.binding.scope == "user" {
+            return "逻辑根 agentsUserSkills / \(asset.slug)。部署门仍然关闭，这里不会写入该目录。"
+        }
+        let projectID = model.binding.projectID.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !projectID.isEmpty, let directory = model.projects.rememberedDirectory(projectID: projectID) else {
+            return "这台 Mac 还没有记下该项目的目录。部署门仍然关闭，这里不会写入。"
+        }
+        return "计划路径 \(directory)/.agents/skills/\(asset.slug)。部署门仍然关闭，这里不会写入该目录。"
+    }
+
+    private func libraryBindingBlockedReason(_ asset: Asset) -> String? {
+        guard case let .known(kind) = asset.kind else {
+            return "这个类型还不能安装到所选 Agent。Prompt 只复制正文。"
+        }
+        guard BindingModel.installEntry(kind: kind, product: model.binding.product) != nil else {
+            return "这个类型还不能安装到所选 Agent。Prompt 只复制正文。"
+        }
+        if model.binding.scope == "project", model.binding.projectID.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            return "先选择一个项目。"
+        }
+        return nil
     }
 
     private func applyFocus(_ target: HubFocusTarget?) {

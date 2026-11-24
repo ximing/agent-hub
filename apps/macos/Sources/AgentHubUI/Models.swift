@@ -913,20 +913,62 @@ public final class BindingModel {
 
     private let session: SessionModel
     private let activity: ActivityModel?
+    private let checkouts: LocalCheckoutStore
+    /// Confirmed generation of this binding's subscription. Nil until the first PUT succeeds, so that PUT uses "0".
+    private var subscriptionGeneration: String?
     private var requestID = 0
     private let reads = ReadTaskSlot()
     public private(set) var pendingMutations = 0
     public private(set) var confirmedBindings: [String: Binding] = [:]
 
-    public init(session: SessionModel, activity: ActivityModel? = nil) {
+    public init(session: SessionModel, activity: ActivityModel? = nil, checkouts: LocalCheckoutStore? = nil) {
         self.session = session
         self.activity = activity
+        self.checkouts = checkouts ?? .applicationSupport()
     }
 
     public var statusTitle: String { "未安装" }
 
     public func submit(assetID: String?) async {
         await submit(assetID: assetID, headRevisionID: nil)
+    }
+
+    /// nativeEntry the current asset kind can use on the selected product. Prompt has none.
+    public static func installEntry(kind: AssetKind, product: String) -> String? {
+        switch kind {
+        case .skill:
+            return "skill"
+        case .command where product == "claude" || product == "grok":
+            return "command"
+        case .rule where product == "claude":
+            return "paths"
+        case .command, .rule, .prompt:
+            return nil
+        }
+    }
+
+    /// Creates the binding with a derived nativeEntry, then subscribes this Mac. Neither step installs files.
+    public func submitAndSubscribe(asset: Asset) async {
+        guard case let .known(kind) = asset.kind, let entry = Self.installEntry(kind: kind, product: product) else {
+            fail(
+                PresentedFailure(code: "INVALID_REQUEST", message: "这个类型还不能安装到所选 Agent。Prompt 只复制正文。", status: nil),
+                action: "binding.create"
+            )
+            attempted = true
+            accepted = false
+            return
+        }
+        if scope == "project", projectID.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            fail(PresentedFailure(code: "INVALID_REQUEST", message: "先选择一个项目。", status: nil), action: "binding.create")
+            attempted = true
+            accepted = false
+            return
+        }
+        nativeEntry = entry
+        await submit(assetID: asset.id.raw, headRevisionID: asset.headRevisionId?.raw)
+        if accepted {
+            await subscribeThisDevice()
+        }
     }
 
     /// Creates only a binding. Pinned defaults to `headRevisionID`, then to a real `GET asset` Head lookup.
@@ -938,6 +980,9 @@ public final class BindingModel {
         accepted = false
         bindingID = nil
         currentBinding = nil
+        subscriptionID = nil
+        subscriptionStatus = ""
+        subscriptionGeneration = nil
         failure = nil
         guard let api = session.api else {
             fail(PresentedFailure(code: "MISSING_CREDENTIAL", message: "未登录。", status: nil), action: "binding.create")
@@ -1002,6 +1047,31 @@ public final class BindingModel {
             fail(PresentedFailure(code: "PRECONDITION_FAILED", message: "本机还没有设备记录。", status: nil), action: "subscription.put")
             return
         }
+        let instanceID: String
+        if case .known(.project) = binding.scope {
+            guard let projectID = binding.projectId?.raw, !projectID.isEmpty else {
+                fail(PresentedFailure(code: "INVALID_REQUEST", message: "先选择一个项目。", status: nil), action: "subscription.put")
+                return
+            }
+            do {
+                guard let checkout = try checkouts.checkout(projectID: projectID) else {
+                    fail(
+                        PresentedFailure(code: "PRECONDITION_FAILED", message: "先为这个项目选择本机目录。", status: nil),
+                        action: "subscription.put"
+                    )
+                    return
+                }
+                instanceID = checkout.localInstanceID
+            } catch {
+                fail(
+                    PresentedFailure(code: "PRECONDITION_FAILED", message: "这台 Mac 没有记下本机目录。", status: nil),
+                    action: "subscription.put"
+                )
+                return
+            }
+        } else {
+            instanceID = deviceID
+        }
         pendingMutations += 1
         defer { pendingMutations -= 1 }
         failure = nil
@@ -1010,14 +1080,15 @@ public final class BindingModel {
                 deviceId: deviceID,
                 bindingId: bindingID,
                 request: SubscriptionBody(
-                    baseGeneration: binding.generation.raw,
-                    localInstanceIds: [deviceID],
+                    baseGeneration: subscriptionGeneration ?? "0",
+                    localInstanceIds: [instanceID],
                     enabled: true,
                     tombstone: false
                 ),
                 idempotencyKey: session.runtime.idempotencyKey()
             )
             subscriptionID = subscription.id.raw
+            subscriptionGeneration = subscription.generation.raw
             subscriptionStatus = "已订阅到此 Mac；这不是安装。"
             activity?.record(
                 action: "subscription.put",

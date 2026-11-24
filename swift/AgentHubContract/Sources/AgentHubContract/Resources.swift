@@ -277,6 +277,19 @@ public struct Project: Equatable, Sendable, Decodable {
     enum CodingKeys: String, CodingKey { case id, name, repositoryHint, createdAt, updatedAt }
 }
 
+public struct ProjectPage: Equatable, Sendable, Decodable {
+    public let items: [Project]
+    public let nextCursor: Cursor?
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        items = try container.decodeRequired([Project].self, forKey: .items)
+        nextCursor = try container.decodeRequiredNullable(Cursor.self, forKey: .nextCursor)
+    }
+
+    enum CodingKeys: String, CodingKey { case items, nextCursor }
+}
+
 public struct DeviceProject: Equatable, Sendable, Decodable {
     public let id: Id
     public let deviceId: Id

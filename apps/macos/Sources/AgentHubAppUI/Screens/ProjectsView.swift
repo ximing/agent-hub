@@ -4,15 +4,18 @@ import AgentHubCore
 import AgentHubUI
 import SwiftUI
 
-/// Real project, device, mapping, and profile writes exposed by `ProjectModel`.
-/// There is no list route: only `/me` devices and resources returned by this session's writes are shown.
+/// Projects come from GET /api/v1/projects. Checkout folders stay on this Mac.
 struct ProjectsView: View {
     @Environment(\.hubPalette) private var palette
 
     @State private var showsDeviceDraft = false
     @State private var showsProjectDraft = false
     @State private var showsMappingDraft = false
+    @State private var showsCheckoutSheet = false
     @State private var showsProfileDraft = false
+    @State private var checkoutProjectID = ""
+    @State private var checkoutNewName = ""
+    @State private var checkoutDirectory: URL?
 
     @State private var deviceName = ""
     @State private var projectName = ""
@@ -90,6 +93,12 @@ struct ProjectsView: View {
         .sheet(isPresented: $showsMappingDraft) {
             mappingDraftSheet
         }
+        .sheet(isPresented: $showsCheckoutSheet) {
+            checkoutSheet
+        }
+        .onAppear {
+            Task { await model.projects.refreshProjects() }
+        }
         .sheet(isPresented: $showsProfileDraft) {
             profileDraftSheet
         }
@@ -109,7 +118,7 @@ struct ProjectsView: View {
                 Text("项目与 Agents")
                     .font(.title2.weight(.semibold))
                     .foregroundStyle(palette.text)
-                Text("创建设备与项目，显式写入 DeviceProject 和 Agent Profile；本机路径不会自动上传。")
+                Text("选择已有项目或输入名称，再选一个文件夹。应用生成 ID，路径只留在这台 Mac。")
                     .font(.caption)
                     .foregroundStyle(palette.secondaryText)
             }
@@ -134,10 +143,19 @@ struct ProjectsView: View {
             }
             HubAction(
                 title: "添加本机目录…",
-                label: "通过 macOS 目录选择器添加 worktree 并填写映射",
+                label: "选择项目和文件夹，由应用生成映射 ID",
                 enabled: !model.projects.isMutating,
                 role: .secondary,
                 systemImage: "folder"
+            ) {
+                showsCheckoutSheet = true
+            }
+            HubAction(
+                title: "高级映射",
+                label: "打开需要手填 ID 的映射表单",
+                enabled: !model.projects.isMutating,
+                role: .quiet,
+                systemImage: "slider.horizontal.3"
             ) {
                 showsMappingDraft = true
             }
@@ -160,18 +178,18 @@ struct ProjectsView: View {
         ProjectsNotice(
             systemImage: "info.circle.fill",
             tone: .info,
-            title: "没有项目、DeviceProject 或 AgentProfile 列表 API",
-            message: "项目、映射和 Profile 区域只显示本次会话中由真实 PUT / POST 响应返回的资源，不代表服务端完整列表。设备来自 /me 与本次创建设备的响应。空状态不是一次成功的空列表查询，也不会从这台 Mac 猜测设备、项目或路径。"
+            title: "项目来自服务端列表，目录只记在这台 Mac",
+            message: "项目来自 GET /api/v1/projects。本机目录只记在这台 Mac 上，不会上传。DeviceProject 和 AgentProfile 仍没有列表接口，只显示本次会话写入后的回执。部署门仍然关闭，这里不会写入 Agent 目录。"
         )
     }
 
     private var projectsSection: some View {
-        HubSection(title: "项目", label: "本次会话创建接口返回的项目") {
+        HubSection(title: "项目", label: "GET /api/v1/projects 返回的项目") {
             if model.projects.projects.isEmpty {
                 HubEmptyState(
                     systemImage: "folder",
-                    title: "本次会话尚未返回项目",
-                    message: "没有项目列表 API，因此这里不能断言服务端没有项目。创建成功后只展示服务端实际返回的 Project。"
+                    title: "还没有项目",
+                    message: "项目来自 GET /api/v1/projects。本机目录只在你选择文件夹之后记在这台 Mac 上。"
                 ) {
                     HubAction(
                         title: "创建项目",
@@ -195,16 +213,18 @@ struct ProjectsView: View {
                         }
                         resourceLine("Project ID", project.id.raw)
                         resourceLine("Repository Hint", project.repositoryHint ?? "未提供")
+                        resourceLine("本机目录", model.projects.rememberedDirectory(projectID: project.id.raw) ?? "这台 Mac 尚未记下")
                         resourceLine("创建时间", project.createdAt.raw)
                         resourceLine("更新时间", project.updatedAt.raw)
                         HubAction(
-                            title: "用于 DeviceProject 草稿",
-                            label: "将真实 Project ID \(project.id.raw) 填入映射草稿",
+                            title: "选择本机目录…",
+                            label: "为 \(project.name) 选择文件夹并生成映射",
                             role: .quiet,
-                            systemImage: "link"
+                            systemImage: "folder"
                         ) {
-                            projectID = project.id.raw
-                            showsMappingDraft = true
+                            checkoutProjectID = project.id.raw
+                            checkoutNewName = ""
+                            showsCheckoutSheet = true
                         }
                     }
                     .padding(.vertical, 6)
@@ -218,13 +238,13 @@ struct ProjectsView: View {
 
     private var worktreesSection: some View {
         HubSection(title: "本机目录与 worktree", label: "经 NSOpenPanel 授权的本机路径草稿") {
-            Text("目录 URL 只用于此界面中的草稿标识。PutDeviceProjectRequest 不包含文件系统路径，因此路径不会上传，也不会被当成 localInstanceId。")
+            Text("日常添加目录用上方的「添加本机目录…」。这里是高级草稿：路径仍不会上传，也不会被当成 localInstanceId。")
                 .projectsSupportingText(palette)
             if worktrees.isEmpty {
                 HubEmptyState(
                     systemImage: "externaldrive",
-                    title: "尚未选择本机目录",
-                    message: "不会默认使用当前仓库、Home 或任何猜测路径。选择目录后仍需显式填写 DeviceProject ID 与 Local Instance ID。"
+                    title: "没有高级路径草稿",
+                    message: "选择项目和文件夹后，目录显示在项目卡片上，并且只保存在这台 Mac。高级表单仍可手填多个 worktree 的 ID。"
                 ) {
                     HubAction(
                         title: "选择 worktree 目录…",
@@ -531,6 +551,74 @@ struct ProjectsView: View {
         .padding(20)
         .frame(width: 560, height: 390)
         .background(palette.background)
+    }
+
+    private var checkoutSheet: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("添加本机目录")
+                .font(.title2.weight(.semibold))
+                .foregroundStyle(palette.text)
+            Text("选择已有项目，或输入一个新名称。再选一个文件夹。应用生成 DeviceProject ID 和 Local Instance ID，路径只留在这台 Mac。")
+                .font(.caption)
+                .foregroundStyle(palette.secondaryText)
+                .fixedSize(horizontal: false, vertical: true)
+            HubSelect(
+                title: "项目",
+                selection: $checkoutProjectID,
+                options: [("新建项目", "")] + model.projects.projects.map { ("\($0.name)", $0.id.raw) }
+            )
+            .disabled(model.projects.isMutating)
+            if checkoutProjectID.isEmpty {
+                HubInput("新项目名称", text: $checkoutNewName, prompt: Text("必填；不会用文件夹路径充当名称"))
+                    .accessibilityLabel("新项目名称")
+            }
+            HubAction(
+                title: checkoutDirectory == nil ? "选择文件夹…" : "更换文件夹…",
+                label: "选择一个本机目录",
+                enabled: !model.projects.isMutating,
+                role: .secondary,
+                systemImage: "folder"
+            ) {
+                chooseCheckoutDirectory()
+            }
+            if let checkoutDirectory {
+                Text(checkoutDirectory.path)
+                    .font(.caption.monospaced())
+                    .foregroundStyle(palette.text)
+                    .textSelection(.enabled)
+                Text("此路径不会出现在请求体里。")
+                    .projectsSupportingText(palette)
+            }
+            if let failure = model.projects.failure {
+                HubErrorBanner(failure: failure)
+            }
+            Spacer()
+            HStack {
+                Spacer()
+                HubAction(title: "关闭", label: "关闭本机目录表单", role: .secondary) {
+                    showsCheckoutSheet = false
+                }
+                HubAction(
+                    title: model.projects.isMutating ? "正在保存" : "记在这台 Mac",
+                    label: "创建项目映射并把目录记在本机",
+                    enabled: canSaveCheckout,
+                    systemImage: "folder.badge.plus"
+                ) {
+                    saveCheckout()
+                }
+            }
+        }
+        .padding(20)
+        .frame(width: 560, height: 420)
+        .background(palette.background)
+    }
+
+    private var canSaveCheckout: Bool {
+        guard !model.projects.isMutating, checkoutDirectory != nil else { return false }
+        if checkoutProjectID.isEmpty {
+            return !checkoutNewName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        }
+        return true
     }
 
     private var mappingDraftSheet: some View {
@@ -923,6 +1011,45 @@ struct ProjectsView: View {
             if profile != nil {
                 showsProfileDraft = false
             }
+        }
+    }
+
+    private func saveCheckout() {
+        guard canSaveCheckout, let directory = checkoutDirectory else { return }
+        let choice = checkoutProjectID
+        let name = checkoutNewName
+        Task {
+            let projectID: String
+            if choice.isEmpty {
+                guard let project = await model.projects.createProject(name: name) else { return }
+                projectID = project.id.raw
+                checkoutProjectID = projectID
+            } else {
+                projectID = choice
+            }
+            guard await model.projects.mapCheckout(projectID: projectID, directory: directory) != nil else { return }
+            checkoutNewName = ""
+            checkoutDirectory = nil
+            showsCheckoutSheet = false
+        }
+    }
+
+    private func chooseCheckoutDirectory() {
+        do {
+            guard let urls = try DirectorySelectionService().select(.init(
+                purpose: .projectPathDraft,
+                selection: .single,
+                initialDirectory: checkoutDirectory,
+                prompt: "选择本机目录"
+            )), let url = urls.first else { return }
+            checkoutDirectory = url.standardizedFileURL
+            panelFailure = nil
+        } catch {
+            panelFailure = PresentedFailure(
+                code: "DIRECTORY_SELECTION_FAILED",
+                message: error.localizedDescription,
+                status: nil
+            )
         }
     }
 

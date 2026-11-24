@@ -411,6 +411,9 @@ final class FakeHub: HubAPI {
     var revisionRequests: [CreateRevisionRequest] = []
     var bindingResult: Result<Binding, Error> = .failure(HubClientError.transport("binding not stubbed"))
     var bindingRequests: [BindingCreateRequest] = []
+    var subscriptionRequests: [SubscriptionBody] = []
+    var subscriptionResult: Result<DeviceSubscription, Error> = .failure(HubClientError.transport("subscription not stubbed"))
+    var subscriptionHandler: ((SubscriptionBody) async throws -> DeviceSubscription)?
     var patchBindingResult: Result<Binding, Error> = .failure(HubClientError.transport("patch binding not stubbed"))
     var patchBindingRequests: [PatchBindingRequest] = []
     var deleteBindingResult: Result<Binding, Error> = .failure(HubClientError.transport("delete binding not stubbed"))
@@ -558,6 +561,20 @@ final class FakeHub: HubAPI {
         _ = idempotencyKey
         bindingRequests.append(request)
         return try bindingResult.get()
+    }
+
+    func putSubscription(
+        deviceId: String,
+        bindingId: String,
+        request: SubscriptionBody,
+        idempotencyKey: String?
+    ) async throws -> DeviceSubscription {
+        _ = deviceId
+        _ = bindingId
+        idempotencyKeys.append(idempotencyKey)
+        subscriptionRequests.append(request)
+        if let subscriptionHandler { return try await subscriptionHandler(request) }
+        return try subscriptionResult.get()
     }
 
     func createDeploymentPlan(
