@@ -8,9 +8,9 @@ let cliDiscussion = """
 
 新建绑定的 generation 传 0。deploy plan 的请求体来自 AgentHubCore，不含本机绝对路径。
 deploy apply 读取计划 JSON，或 deploy plan --json 的整封信封。
-有 PAT 时 apply 会先调用 begin；编译门关闭时 begin 被拒绝。
-无论 begin 是否被调用，本机产品入口都不会在门关闭时落盘。
-门关闭时 apply 非 0 退出，error.code 为 PRECONDITION_FAILED，不得报告已部署。
+有 PAT 时 apply 会先调用 begin。技能 profile 可以通过 begin；命令、提示词和规则仍被拒绝。
+本机产品入口不写 Agent 目录。
+apply 若拒绝则非 0 退出，error.code 原样保留，不得报告已部署。
 
 退出码:
   0 成功

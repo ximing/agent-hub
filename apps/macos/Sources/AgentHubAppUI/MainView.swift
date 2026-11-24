@@ -516,7 +516,7 @@ struct MainView: View {
                 }
             }
             Section {
-                Text("正式部署未开放。调试目录写入不等于已认证客户端安装或运行验证。")
+                Text("技能落盘已在编译门开放。命令、提示词和规则仍关闭。调试目录写入不等于本机 Agent 目录里的安装。")
                     .font(.caption)
                     .foregroundStyle(palette.warning)
             }

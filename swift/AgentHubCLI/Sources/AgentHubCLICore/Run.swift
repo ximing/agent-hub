@@ -485,7 +485,7 @@ func applyDeployment(_ invocation: Invocation, client: HubAPIClient) async throw
             now: Date()
         )
     )
-    // No profile is open. A begin acceptance or a fixture-shaped outcome is still not a deployment.
+    // This entry has no payload, so an open skill profile still does not write agent directories.
     if !CompilerGate.deployableProfiles.isEmpty && outcome.profileDeployable && outcome.code == nil {
         let summary = ApplySummary(status: outcome.status, profileDeployable: true, filesWritten: outcome.filesWritten.count)
         let text = """

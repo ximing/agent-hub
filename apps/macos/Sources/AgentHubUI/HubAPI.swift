@@ -345,7 +345,7 @@ public enum HubClientGap {
     public static let deploymentPlanBody =
         "createDeploymentPlan 发送 logicalPath、expectedExistingState 和 discoveredReaders。"
     public static let deploymentExecution =
-        "DeploymentCore.apply、applyFixture 和 deployment receipt 都没有接到界面。编译门关闭，不会写本机 Agent 配置。"
+        "界面没有把 DeploymentCore.apply 接到本机 Agent 目录。技能编译门已开放；命令、提示词和规则仍关闭。"
     public static let projectsAndDevices =
         "项目、设备、DeviceProject 与 AgentProfile 只来自真实创建或更新响应；没有项目列表与本机路径发现 API。"
 }

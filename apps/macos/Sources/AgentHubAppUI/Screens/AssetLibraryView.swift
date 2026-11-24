@@ -349,7 +349,7 @@ struct AssetLibraryView: View {
             }
 
             HubSection(title: "创建绑定记录", label: "为选中资产创建绑定并订阅此 Mac") {
-                Text("选择全局或一个项目，以及 Claude 或 Grok。应用填写 nativeEntry 并订阅这台 Mac。这不是安装。Prompt 只复制正文。部署门仍然关闭，不会写入 Agent 目录。")
+                Text("选择全局或一个项目，以及 Claude 或 Grok。应用填写 nativeEntry 并订阅这台 Mac。这不是安装。Prompt 只复制正文。技能门已开放，但这里不会写入 Agent 目录。")
                     .font(.caption)
                     .foregroundStyle(palette.secondaryText)
                     .fixedSize(horizontal: false, vertical: true)
@@ -552,16 +552,16 @@ struct AssetLibraryView: View {
             if case .known(.prompt) = asset.kind {
                 return "Prompt 只复制正文，没有安装路径。"
             }
-            return "部署门仍然关闭，这里不会写入 Agent 目录。"
+            return "命令和规则仍关闭，这里不会写入 Agent 目录。"
         }
         if model.binding.scope == "user" {
-            return "逻辑根 agentsUserSkills / \(asset.slug)。部署门仍然关闭，这里不会写入该目录。"
+            return "逻辑根 agentsUserSkills / \(asset.slug)。技能门已开放。这个界面仍不会写入该目录。"
         }
         let projectID = model.binding.projectID.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !projectID.isEmpty, let directory = model.projects.rememberedDirectory(projectID: projectID) else {
-            return "这台 Mac 还没有记下该项目的目录。部署门仍然关闭，这里不会写入。"
+            return "这台 Mac 还没有记下该项目的目录。技能门已开放。这个界面仍不会写入。"
         }
-        return "计划路径 \(directory)/.agents/skills/\(asset.slug)。部署门仍然关闭，这里不会写入该目录。"
+        return "计划路径 \(directory)/.agents/skills/\(asset.slug)。技能门已开放。这个界面仍不会写入该目录。"
     }
 
     private func libraryBindingBlockedReason(_ asset: Asset) -> String? {

@@ -3,8 +3,9 @@ public import FileBackend
 import Darwin
 import Foundation
 
-/// Product entry refuses while the compiler gate is closed.
-/// `applyFixture` is an explicit local file-mechanism test, not a deployable profile.
+/// Product `apply` does not write. It has no payload.
+/// `applyIfOpen` writes only when every operation maps to an open profile and begin was accepted.
+/// Command, prompt, and rule profiles stay closed. Skill packages, Claude links, and the Antigravity manifest merge stay on this path.
 public struct DeploymentCore: Sendable {
     private let store: LocalStateStore
     private let ownership: OwnershipStore
@@ -30,6 +31,18 @@ public struct DeploymentCore: Sendable {
         recordDeployment(.refused, action: .apply, context: context,
                          code: .server(.PRECONDITION_FAILED), start: start)
         return result
+    }
+
+    /// Same refusal as `apply` when the gate is closed. An open profile uses the fixture write path.
+    public func applyIfOpen(
+        plan: DeploymentPlan,
+        context: DeploymentContext,
+        payloads: [FixturePayload]
+    ) async throws -> DeploymentOutcome {
+        guard CompilerGate.allows(plan: plan) else {
+            return apply(plan: plan, context: context)
+        }
+        return try await applyFixture(plan: plan, context: context, payloads: payloads)
     }
 
     public func ownershipBaselines() throws -> [OwnershipBaseline] {

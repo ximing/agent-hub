@@ -59,7 +59,7 @@ struct DeploymentView: View {
                     .accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 3) {
                     HStack(spacing: 8) {
-                        Text("正式部署门关闭")
+                        Text("技能落盘已开放")
                             .font(.headline)
                             .foregroundStyle(palette.text)
                         HubBadge(
@@ -291,16 +291,16 @@ struct DeploymentView: View {
             if case .known(.prompt) = asset.kind {
                 return "Prompt 只复制正文，没有安装路径。"
             }
-            return "部署门仍然关闭，这里不会写入 Agent 目录。"
+            return "命令和规则仍关闭，这里不会写入 Agent 目录。"
         }
         if model.binding.scope == "user" {
-            return "逻辑根 agentsUserSkills / \(asset.slug)。部署门仍然关闭，这里不会写入该目录。"
+            return "逻辑根 agentsUserSkills / \(asset.slug)。技能门已开放。这个界面仍不会写入该目录。"
         }
         let projectID = model.binding.projectID.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !projectID.isEmpty, let directory = model.projects.rememberedDirectory(projectID: projectID) else {
-            return "这台 Mac 还没有记下该项目的目录。部署门仍然关闭，这里不会写入。"
+            return "这台 Mac 还没有记下该项目的目录。技能门已开放。这个界面仍不会写入。"
         }
-        return "计划路径 \(directory)/.agents/skills/\(asset.slug)。部署门仍然关闭，这里不会写入该目录。"
+        return "计划路径 \(directory)/.agents/skills/\(asset.slug)。技能门已开放。这个界面仍不会写入该目录。"
     }
 
     private var bindingBlockedReason: String? {

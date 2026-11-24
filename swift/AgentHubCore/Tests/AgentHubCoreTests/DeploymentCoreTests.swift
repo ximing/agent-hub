@@ -1,5 +1,5 @@
 import AgentHubContract
-import AgentHubCore
+@testable import AgentHubCore
 import Darwin
 import FileBackend
 import Foundation
@@ -14,6 +14,7 @@ final class DeploymentCoreTests: XCTestCase {
     private var trash: [URL] = []
 
     override func tearDown() {
+        CompilerGate.testingProfiles = nil
         for url in trash {
             try? FileManager.default.removeItem(at: url)
         }
@@ -76,10 +77,208 @@ final class DeploymentCoreTests: XCTestCase {
         XCTAssertEqual(outcome.status, "refused")
         XCTAssertEqual(outcome.code, "PRECONDITION_FAILED")
         XCTAssertFalse(outcome.profileDeployable)
-        XCTAssertTrue(outcome.message.contains("No deployable profile is open"))
+        XCTAssertTrue(outcome.message.contains("No file is written"))
+        XCTAssertTrue(outcome.message.contains("stay closed"))
         XCTAssertTrue(outcome.message.contains("SKILL.md"))
         XCTAssertEqual(try fingerprint(world.project), before)
         XCTAssertFalse(FileManager.default.fileExists(atPath: world.layout.anchorDirectory(for: .claudeProjectCommands).appendingPathComponent("ah-review.md").path))
+    }
+
+    func testApplyIfOpenRefusesClosedGateWithoutWriting() async throws {
+        let world = try makeWorld()
+        try await prepareState(world)
+        let bytes = Data("command-body".utf8)
+        let plan = try commandPlan(world, bytes: bytes)
+        let core = DeploymentCore(stateDirectory: world.state)
+        let before = try fingerprints(world)
+        CompilerGate.testingProfiles = nil
+        XCTAssertEqual(CompilerGate.deployableProfiles, CompilerGate.skillProfiles)
+        XCTAssertFalse(CompilerGate.allows(plan: plan))
+        let opened = try await core.applyIfOpen(plan: plan, context: context(world), payloads: [payload(bytes)])
+        let applied = core.apply(plan: plan, context: context(world))
+        XCTAssertEqual(opened, applied)
+        XCTAssertEqual(opened.status, "refused")
+        XCTAssertEqual(opened.code, "PRECONDITION_FAILED")
+        XCTAssertFalse(opened.profileDeployable)
+        XCTAssertTrue(opened.filesWritten.isEmpty)
+        XCTAssertTrue(opened.message.contains("No file is written"))
+        XCTAssertTrue(opened.message.contains("stay closed"))
+        XCTAssertEqual(try fingerprints(world), before)
+        CompilerGate.testingProfiles = []
+        XCTAssertFalse(CompilerGate.allows(plan: plan))
+        let emptyList = try await core.applyIfOpen(plan: plan, context: context(world), payloads: [payload(bytes)])
+        XCTAssertEqual(emptyList, applied)
+        XCTAssertEqual(try fingerprints(world), before)
+        CompilerGate.testingProfiles = nil
+    }
+
+    func testApplyIfOpenWritesTempFileOnlyWhenTestingProfileMatches() async throws {
+        let world = try makeWorld()
+        try await prepareState(world)
+        let bytes = Data("command-body".utf8)
+        let plan = try commandPlan(world, bytes: bytes)
+        let homeBefore = try fingerprint(world.home)
+        let stateBefore = try fingerprint(world.state)
+        let url = world.layout.anchorDirectory(for: .claudeProjectCommands).appendingPathComponent("ah-review.md")
+        CompilerGate.testingProfiles = ["claude:command"]
+        defer { CompilerGate.testingProfiles = nil }
+        XCTAssertEqual(CompilerGate.deployableProfiles, CompilerGate.skillProfiles)
+        XCTAssertTrue(CompilerGate.deployableProfiles.contains("claude:skill"))
+        XCTAssertFalse(CompilerGate.deployableProfiles.contains("claude:command"))
+        XCTAssertTrue(CompilerGate.allows(plan: plan))
+        let product = DeploymentCore(stateDirectory: world.state).apply(plan: plan, context: context(world))
+        XCTAssertEqual(product.status, "refused")
+        XCTAssertEqual(product.code, "PRECONDITION_FAILED")
+        XCTAssertFalse(FileManager.default.fileExists(atPath: url.path))
+        XCTAssertEqual(try fingerprint(world.state), stateBefore)
+        let outcome = try await DeploymentCore(stateDirectory: world.state).applyIfOpen(
+            plan: plan,
+            context: context(world),
+            payloads: [payload(bytes)]
+        )
+        XCTAssertEqual(outcome.status, "filesApplied", outcome.message)
+        XCTAssertNil(outcome.code)
+        XCTAssertFalse(outcome.profileDeployable)
+        XCTAssertEqual(try Data(contentsOf: url), bytes)
+        XCTAssertEqual(try fingerprint(world.home), homeBefore)
+        XCTAssertEqual(CompilerGate.deployableProfiles, CompilerGate.skillProfiles)
+        XCTAssertTrue(url.path.hasPrefix(world.root.path))
+    }
+
+    func testOfficialSkillProfilesWriteSharedPackageOnlyInTemp() async throws {
+        let world = try makeWorld()
+        try await prepareState(world)
+        let bytes = Data("skill-body".utf8)
+        let shared = try makePlan(
+            world: world,
+            owners: [owner(ownerA, digest: ContentDigest.bytes(bytes))],
+            operations: [fileOperation(relative: "ah-demo", root: "agentsProjectSkills", bytes: bytes, owners: [ownerA])]
+        )
+        let mixed = try makePlan(
+            world: world,
+            owners: [owner(ownerA, digest: ContentDigest.bytes(bytes))],
+            operations: [
+                fileOperation(relative: "ah-demo", root: "agentsProjectSkills", bytes: bytes, owners: [ownerA]),
+                fileOperation(
+                    relative: "ah-review.md",
+                    root: "claudeProjectCommands",
+                    bytes: bytes,
+                    owners: [ownerA],
+                    operationId: "dddddddd-dddd-4ddd-8ddd-dddddddddddd"
+                ),
+            ]
+        )
+        CompilerGate.testingProfiles = nil
+        XCTAssertTrue(CompilerGate.allows(plan: shared))
+        XCTAssertFalse(CompilerGate.allows(plan: mixed))
+        let homeBefore = try fingerprint(world.home)
+        let url = world.layout.anchorDirectory(for: .agentsProjectSkills).appendingPathComponent("ah-demo")
+        let outcome = try await DeploymentCore(stateDirectory: world.state).applyIfOpen(
+            plan: shared,
+            context: context(world),
+            payloads: [payload(bytes)]
+        )
+        XCTAssertEqual(outcome.status, "filesApplied", outcome.message)
+        XCTAssertNil(outcome.code)
+        XCTAssertEqual(try Data(contentsOf: url), bytes)
+        XCTAssertEqual(try fingerprint(world.home), homeBefore)
+        XCTAssertTrue(url.path.hasPrefix(world.root.path))
+        let refused = try await DeploymentCore(stateDirectory: world.state).applyIfOpen(
+            plan: mixed,
+            context: context(world),
+            payloads: [payload(bytes)]
+        )
+        XCTAssertEqual(refused.status, "refused")
+        XCTAssertEqual(refused.code, "PRECONDITION_FAILED")
+        XCTAssertTrue(refused.filesWritten.isEmpty)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: world.layout.anchorDirectory(for: .claudeProjectCommands).appendingPathComponent("ah-review.md").path))
+    }
+
+    func testApplyIfOpenRefusesUnlistedProfilesWithoutWriting() async throws {
+        let world = try makeWorld()
+        try await prepareState(world)
+        let bytes = Data("command-body".utf8)
+        let command = try commandPlan(world, bytes: bytes)
+        let mixed = try makePlan(
+            world: world,
+            owners: [owner(ownerA, digest: ContentDigest.bytes(bytes))],
+            operations: [
+                fileOperation(relative: "ah-review.md", root: "claudeProjectCommands", bytes: bytes, owners: [ownerA]),
+                fileOperation(
+                    relative: "ah-review.md",
+                    root: "claudeProjectRules",
+                    bytes: bytes,
+                    owners: [ownerA],
+                    operationId: "dddddddd-dddd-4ddd-8ddd-dddddddddddd"
+                ),
+            ]
+        )
+        let shared = try makePlan(
+            world: world,
+            owners: [owner(ownerA, digest: ContentDigest.bytes(bytes))],
+            operations: [fileOperation(relative: "ah-demo", root: "agentsProjectSkills", bytes: bytes, owners: [ownerA])]
+        )
+        let unknown = try makePlan(
+            world: world,
+            owners: [owner(ownerA, digest: ContentDigest.bytes(bytes))],
+            operations: [fileOperation(relative: "ah-review.md", root: "notAProductRoot", bytes: bytes, owners: [ownerA])]
+        )
+        let preset = try makePlan(
+            world: world,
+            owners: [owner(ownerA, digest: ContentDigest.bytes(bytes))],
+            operations: [fileOperation(relative: "4", root: "codexUserPresetSlot", bytes: bytes, owners: [ownerA])]
+        )
+        let link = try makePlan(
+            world: world,
+            owners: [owner(ownerA, digest: ContentDigest.bytes(bytes))],
+            operations: [fileOperation(relative: "ah-demo", root: "claudeProjectSkillLink", bytes: bytes, owners: [ownerA])]
+        )
+        let before = try fingerprints(world)
+        let core = DeploymentCore(stateDirectory: world.state)
+        defer { CompilerGate.testingProfiles = nil }
+
+        CompilerGate.testingProfiles = ["grok:command"]
+        XCTAssertFalse(CompilerGate.allows(plan: command))
+        let wrong = try await core.applyIfOpen(plan: command, context: context(world), payloads: [payload(bytes)])
+        XCTAssertEqual(wrong, core.apply(plan: command, context: context(world)))
+
+        CompilerGate.testingProfiles = ["claude:command"]
+        XCTAssertFalse(CompilerGate.allows(plan: mixed))
+        let partial = try await core.applyIfOpen(plan: mixed, context: context(world), payloads: [])
+        XCTAssertEqual(partial.status, "refused")
+        XCTAssertEqual(partial.code, "PRECONDITION_FAILED")
+        XCTAssertTrue(partial.filesWritten.isEmpty)
+
+        CompilerGate.testingProfiles = ["claude:skill"]
+        XCTAssertFalse(CompilerGate.allows(plan: shared))
+        let onlyClaude = try await core.applyIfOpen(plan: shared, context: context(world), payloads: [payload(bytes)])
+        XCTAssertEqual(onlyClaude.code, "PRECONDITION_FAILED")
+        XCTAssertTrue(onlyClaude.filesWritten.isEmpty)
+        CompilerGate.testingProfiles = CompilerGate.skillProfiles
+        XCTAssertTrue(CompilerGate.allows(plan: shared))
+        XCTAssertFalse(CompilerGate.allows(plan: unknown))
+        let unknownOutcome = try await core.applyIfOpen(plan: unknown, context: context(world), payloads: [])
+        XCTAssertEqual(unknownOutcome.code, "PRECONDITION_FAILED")
+
+        CompilerGate.testingProfiles = ["codex:command"]
+        XCTAssertTrue(CompilerGate.allows(plan: preset))
+        CompilerGate.testingProfiles = ["codex:prompt"]
+        XCTAssertFalse(CompilerGate.allows(plan: preset))
+        CompilerGate.testingProfiles = ["claude:skill"]
+        XCTAssertTrue(CompilerGate.allows(plan: link))
+        CompilerGate.testingProfiles = ["claude:command", "claude:rule"]
+        XCTAssertTrue(CompilerGate.allows(plan: mixed))
+        CompilerGate.testingProfiles = nil
+        XCTAssertFalse(CompilerGate.allows(plan: command))
+        XCTAssertTrue(CompilerGate.allows(plan: link))
+        XCTAssertTrue(CompilerGate.allows(plan: shared))
+        XCTAssertFalse(CompilerGate.allows(plan: preset))
+        XCTAssertEqual(CompilerGate.deployableProfiles, CompilerGate.skillProfiles)
+        XCTAssertEqual(try fingerprints(world), before)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: world.layout.anchorDirectory(for: .agentsProjectSkills).appendingPathComponent("ah-demo").path))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: world.layout.anchorDirectory(for: .claudeProjectCommands).appendingPathComponent("ah-review.md").path))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: world.layout.anchorDirectory(for: .claudeProjectRules).appendingPathComponent("ah-review.md").path))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: world.layout.anchorDirectory(for: .claudeProjectSkillLink).appendingPathComponent("ah-demo").path))
     }
 
     func testBeginRejectionExpiryAndRootChangeDoNotWrite() async throws {
@@ -941,6 +1140,14 @@ final class DeploymentCoreTests: XCTestCase {
         )
     }
 
+    private func commandPlan(_ world: World, bytes: Data) throws -> DeploymentPlan {
+        try makePlan(
+            world: world,
+            owners: [owner(ownerA, digest: ContentDigest.bytes(bytes))],
+            operations: [fileOperation(relative: "ah-review.md", root: "claudeProjectCommands", bytes: bytes, owners: [ownerA])]
+        )
+    }
+
     private func owner(
         _ id: String,
         digest: String,
@@ -1179,6 +1386,10 @@ final class DeploymentCoreTests: XCTestCase {
             names.append(url.path.replacingOccurrences(of: root.path, with: ""))
         }
         return names.sorted()
+    }
+
+    private func fingerprints(_ world: World) throws -> [[String]] {
+        [try fingerprint(world.project), try fingerprint(world.home), try fingerprint(world.state)]
     }
 
     private func basenames(_ root: URL) throws -> Set<String> {

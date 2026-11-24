@@ -200,7 +200,7 @@ struct PlanCommand: CLICommand {
 }
 
 struct ApplyCommand: CLICommand {
-    static let configuration = CommandConfiguration(commandName: "apply", abstract: "读取计划 JSON 或计划信封；编译门关闭时拒绝落盘。")
+    static let configuration = CommandConfiguration(commandName: "apply", abstract: "读取计划 JSON 或计划信封。技能门已开放，此命令仍不写本机 Agent 目录。")
     @OptionGroup var globals: GlobalOptions
     @Option var planFile: String?
     var values: [String: String] { ["plan-file": planFile].compactMapValues { $0 } }

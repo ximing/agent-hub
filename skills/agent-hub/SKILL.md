@@ -1,6 +1,6 @@
 ---
 name: agent-hub
-description: 通过 agent-hub CLI 搜索、创建、绑定、计划和查看 Agent Hub 资产。保存资产不是部署。编译门关闭时 apply 失败，必须原样报告错误码。
+description: 通过 agent-hub CLI 搜索、创建、绑定、计划和查看 Agent Hub 资产。保存资产不是部署。技能编译门已开放，但 deploy apply 仍不写本机 Agent 目录。apply 失败时必须原样报告错误码。
 user-invocable: true
 disable-model-invocation: true
 ---
@@ -32,7 +32,9 @@ disable-model-invocation: true
 
 ## 编译门
 
-当前没有可部署的 profile。`deploy apply` 必须非 0 退出。
+技能 profile 已开放。命令、提示词和规则仍关闭。`deploy apply` 这个入口仍然不写本机 Agent 目录。它拒绝时非 0 退出。
+
+不要把技能门开放说成本机文件已经写入。
 
 `--json` 时读取 `error.code`。门拒绝的代码是 `PRECONDITION_FAILED`。把这个代码原样告诉用户，不要改成别的代码，不要说已部署、已生效、已写入或成功。
 

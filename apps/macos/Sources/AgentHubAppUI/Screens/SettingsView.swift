@@ -186,7 +186,7 @@ struct SettingsView: View {
         } header: {
             Text("账户")
         } footer: {
-            Text("Ready 表示账户验证完成，不代表正式部署已开放。本地退出不会远端吊销令牌；重新登录或退出前会先处理未保存的草稿。")
+            Text("Ready 表示账户验证完成。技能落盘已在编译门开放，命令、提示词和规则仍关闭。Ready 不等于本机 Agent 目录里的安装。本地退出不会远端吊销令牌；重新登录或退出前会先处理未保存的草稿。")
         }
     }
 
@@ -231,9 +231,9 @@ struct SettingsView: View {
         Section("部署") {
             LabeledContent("正式部署") {
                 HubBadge(
-                    title: "尚未开放",
-                    tone: .warning,
-                    systemImage: "lock.fill"
+                    title: "技能已开放",
+                    tone: .success,
+                    systemImage: "checkmark.circle"
                 )
             }
             LabeledContent("本地门禁") {

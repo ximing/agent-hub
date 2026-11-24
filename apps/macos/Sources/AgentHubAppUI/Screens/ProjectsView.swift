@@ -179,7 +179,7 @@ struct ProjectsView: View {
             systemImage: "info.circle.fill",
             tone: .info,
             title: "项目来自服务端列表，目录只记在这台 Mac",
-            message: "项目来自 GET /api/v1/projects。本机目录只记在这台 Mac 上，不会上传。DeviceProject 和 AgentProfile 仍没有列表接口，只显示本次会话写入后的回执。部署门仍然关闭，这里不会写入 Agent 目录。"
+            message: "项目来自 GET /api/v1/projects。本机目录只记在这台 Mac 上，不会上传。DeviceProject 和 AgentProfile 仍没有列表接口，只显示本次会话写入后的回执。技能门已开放，但这里不会写入 Agent 目录。"
         )
     }
 

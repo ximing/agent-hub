@@ -79,7 +79,7 @@ struct ActivityView: View {
                 Text("本机内存事件，不是服务端历史")
                     .font(.callout.weight(.semibold))
                     .foregroundStyle(palette.text)
-                Text("资产列表、Prompt / Revision 创建、编辑器读取与保存、Binding、项目 / 设备 / 映射 / Profile 和 Job 查询都会由各自模型记录真实事件。应用重启后不会保留这些事件；当前没有活动时间线、Job 列表、Plan 列表或 Receipt 列表 API。正式部署门仍为 \(model.deploy.localGateCode)。")
+                Text("资产列表、Prompt / Revision 创建、编辑器读取与保存、Binding、项目 / 设备 / 映射 / Profile 和 Job 查询都会由各自模型记录真实事件。应用重启后不会保留这些事件；当前没有活动时间线、Job 列表、Plan 列表或 Receipt 列表 API。技能编译门已开放，命令、提示词和规则仍关闭。本机 apply 入口仍返回 \(model.deploy.localGateCode)。")
                     .font(.caption)
                     .foregroundStyle(palette.secondaryText)
                     .fixedSize(horizontal: false, vertical: true)
