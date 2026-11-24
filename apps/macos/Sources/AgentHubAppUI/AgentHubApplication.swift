@@ -16,10 +16,6 @@ enum HubEndpoint {
     }()
 
     static func baseURL() -> URL { currentURL }
-
-    static var password: String {
-        ProcessInfo.processInfo.environment["AGENT_HUB_PASSWORD"] ?? ""
-    }
 }
 
 enum HubDestination: Hashable {
@@ -106,19 +102,6 @@ struct HubCommands: Commands {
     var shell: HubShellState
 
     var body: some Commands {
-        CommandGroup(after: .appInfo) {
-            Button("登录…") {
-                requestSessionChange(model: model, shell: shell) {
-                    await model.session.signIn(
-                        displayName: model.session.displayName,
-                        password: HubEndpoint.password
-                    )
-                }
-            }
-            .keyboardShortcut("l", modifiers: .command)
-            .disabled(model.session.authenticated || model.session.isBusy || shell.draftTransitions.isPending)
-        }
-
         CommandGroup(replacing: .newItem) {
             Button("新建\(kindTitle(model.browser.kind))草稿") {
                 openWindow(id: "main")
@@ -301,9 +284,9 @@ private struct SettingsRootView: View {
     var shell: HubShellState
 
     var body: some View {
-        SettingsView(model: model, signIn: {
+        SettingsView(model: model, signIn: { password in
             requestSessionChange(model: model, shell: shell) {
-                await model.session.signIn(displayName: model.session.displayName, password: HubEndpoint.password)
+                await model.session.signIn(displayName: model.session.displayName, password: password)
             }
         }, logout: {
             requestSessionChange(model: model, shell: shell) { await model.session.logout() }

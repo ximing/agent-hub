@@ -20,6 +20,16 @@ final class ViewModelTests: XCTestCase {
         XCTAssertTrue(session.presentsSuccess)
     }
 
+    func testLoginWithoutPasswordDoesNotCallTheServer() async {
+        let fake = FakeHub()
+        let session = SessionModel { _ in fake }
+        await session.signIn(displayName: "agent-hub", password: "")
+        XCTAssertFalse(session.authenticated)
+        XCTAssertEqual(session.failure?.code, "INVALID_REQUEST")
+        XCTAssertEqual(session.failure?.message, "请输入密码。")
+        XCTAssertTrue(fake.loginRequests.isEmpty)
+    }
+
     func testLogin401IsNotSuccessAndKeepsCode() async {
         let fake = FakeHub()
         fake.loginResult = .failure(

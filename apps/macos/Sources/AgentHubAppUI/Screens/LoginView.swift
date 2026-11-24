@@ -1,11 +1,11 @@
 import AgentHubUI
 import SwiftUI
 
-/// The first-run connection window. Password handling intentionally remains
-/// environment-only; this view never stores or renders the password.
+/// Account login. The password stays in this view and is passed once to sign-in.
 struct LoginView: View {
     @Environment(\.hubPalette) private var palette
     @FocusState private var focus: HubFieldFocus?
+    @State private var password = ""
     var model: AppModel
 
     var body: some View {
@@ -41,22 +41,16 @@ struct LoginView: View {
                     focus: $focus,
                     target: .displayName
                 )
-                .onSubmit(signIn)
-
-                HStack(alignment: .top, spacing: 8) {
-                    Image(systemName: HubEndpoint.password.isEmpty ? "exclamationmark.triangle.fill" : "checkmark.circle.fill")
-                        .foregroundStyle(HubEndpoint.password.isEmpty ? palette.warning : palette.success)
-                        .accessibilityHidden(true)
-                    Text(
-                        HubEndpoint.password.isEmpty
-                            ? "未设置 AGENT_HUB_PASSWORD。登录不会发送。"
-                            : "已从环境变量读取密码；密码不会显示、保存在此窗口或写入仓库。"
-                    )
+                HubSecureField(
+                    title: "密码",
+                    text: $password,
+                    focus: $focus,
+                    target: .password
+                )
+                Text("使用显示名和密码登录。密码只用于这一次请求，不写入设置。登录成功后，访问令牌保存在本应用钥匙串。")
                     .font(.caption)
                     .foregroundStyle(palette.secondaryText)
                     .fixedSize(horizontal: false, vertical: true)
-                }
-                .accessibilityElement(children: .combine)
 
                 if let failure = model.session.failure {
                     HubErrorBanner(failure: failure)
@@ -65,7 +59,7 @@ struct LoginView: View {
 
                 HubAction(
                     title: model.session.phase == .loading ? "正在连接并准备设备凭据…" : "连接并登录",
-                    label: "使用环境变量密码连接并登录",
+                    label: "使用显示名和密码连接并登录",
                     enabled: !model.session.isBusy,
                     systemImage: "arrow.right"
                 ) {
@@ -85,17 +79,22 @@ struct LoginView: View {
                 .padding(.top, 4)
             }
             .padding(32)
+            .onSubmit(signIn)
         }
         .background(palette.background)
-        .onAppear { focus = .displayName }
+        .onAppear { focus = model.session.displayName.isEmpty ? .displayName : .password }
+        .onChange(of: model.session.authenticated) { _, loggedIn in
+            if loggedIn { password = "" }
+        }
     }
 
     private func signIn() {
         guard !model.session.isBusy else { return }
+        let entered = password
         Task {
             await model.session.signIn(
                 displayName: model.session.displayName,
-                password: HubEndpoint.password
+                password: entered
             )
         }
     }

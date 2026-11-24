@@ -146,7 +146,7 @@ public final class SessionModel {
             phase = .failed
             failure = PresentedFailure(
                 code: "INVALID_REQUEST",
-                message: password.isEmpty ? "环境变量 AGENT_HUB_PASSWORD 未设置。" : "显示名不能为空。",
+                message: password.isEmpty ? "请输入密码。" : "显示名不能为空。",
                 status: nil
             )
             return

@@ -15,16 +15,17 @@ struct SettingsView: View {
     @AppStorage(HubLocalPreferences.defaultKind) private var defaultKind = "prompt"
     @AppStorage(HubLocalPreferences.serviceURL) private var savedServiceURL = ""
     @State private var serviceURLDraft = ""
+    @State private var password = ""
     @State private var connectionMessage: String?
     @State private var exportMessage: String?
     @State private var selection = SettingsPane.general
     @AppStorage(HubAppearance.storageKey) private var appearance = HubAppearance.system
 
     private let model: AppModel
-    private let signIn: @MainActor () -> Void
+    private let signIn: @MainActor (String) -> Void
     private let logout: @MainActor () -> Void
 
-    init(model: AppModel, signIn: @escaping @MainActor () -> Void, logout: @escaping @MainActor () -> Void) {
+    init(model: AppModel, signIn: @escaping @MainActor (String) -> Void, logout: @escaping @MainActor () -> Void) {
         self.model = model
         self.signIn = signIn
         self.logout = logout
@@ -60,6 +61,9 @@ struct SettingsView: View {
         .background(palette.background)
         .navigationTitle("设置")
         .onAppear { serviceURLDraft = savedServiceURL.isEmpty ? HubEndpoint.baseURL().absoluteString : savedServiceURL }
+        .onChange(of: model.session.authenticated) { _, loggedIn in
+            if loggedIn { password = "" }
+        }
     }
 
     @ViewBuilder
@@ -138,13 +142,13 @@ struct SettingsView: View {
             }
 
             LabeledContent("密码") {
-                HubBadge(
-                    title: HubEndpoint.password.isEmpty ? "环境变量未设置" : "已从环境变量读取",
-                    tone: HubEndpoint.password.isEmpty ? .warning : .success,
-                    systemImage: HubEndpoint.password.isEmpty ? "exclamationmark.triangle" : "checkmark.circle"
-                )
+                SecureField("密码", text: $password)
+                    .textFieldStyle(HubInputStyle())
+                    .textContentType(.password)
+                    .frame(maxWidth: 260)
+                    .accessibilityLabel("密码")
             }
-            Text("密码只从 AGENT_HUB_PASSWORD 读取，不明文展示，也不由此界面保存。未设置时重新登录会返回现有校验错误。")
+            Text("重新登录使用上面的显示名和这里输入的密码。密码不写入设置。")
                 .settingsSupportingText()
         }
 
@@ -171,11 +175,12 @@ struct SettingsView: View {
                 Spacer()
                 HubAction(
                     title: model.session.phase == .loading ? "正在重新登录" : "重新登录",
-                    label: "使用环境变量密码重新登录",
+                    label: "使用显示名和密码重新登录",
                     enabled: !model.session.isBusy,
                     systemImage: "arrow.clockwise"
                 ) {
-                    signIn()
+                    let entered = password
+                    signIn(entered)
                 }
             }
         } header: {

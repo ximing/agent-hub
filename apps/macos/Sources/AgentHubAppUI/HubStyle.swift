@@ -377,12 +377,33 @@ struct HubField: View {
                 .accessibilityLabel(title)
         }
     }
+}
 
+@MainActor
+struct HubSecureField: View {
+    @Environment(\.hubPalette) private var palette
+    var title: String
+    var text: Binding<String>
+    var focus: FocusState<HubFieldFocus?>.Binding
+    var target: HubFieldFocus
 
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(title)
+                .font(.caption)
+                .foregroundStyle(palette.secondaryText)
+            SecureField(title, text: text)
+                .textFieldStyle(HubInputStyle())
+                .textContentType(.password)
+                .focused(focus, equals: target)
+                .accessibilityLabel(title)
+        }
+    }
 }
 
 enum HubFieldFocus: Hashable {
     case displayName
+    case password
     case search
     case promptTitle
     case promptSlug
