@@ -1,0 +1,513 @@
+{
+  "version": 1,
+  "description": "JSON canonical function vectors, separate from .json wire-schema fixtures. Expected bytes use JSON.stringify/Array.sort and server treeDigest V1.",
+  "ownerSetCases": [
+    {
+      "name": "empty",
+      "members": [],
+      "document": "",
+      "digest": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "name": "base",
+      "members": [
+        {
+          "ownerId": "owner",
+          "generation": "9007199254740993",
+          "resolvedRevisionId": "revision",
+          "digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "semantics": "apply"
+        }
+      ],
+      "document": "[\"owner\",\"9007199254740993\",\"revision\",\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"apply\"]",
+      "digest": "0178129744a4e66d88ac4e0d67eb18c8e0c0c6c41d6c9af2f5989e4901f1221e"
+    },
+    {
+      "name": "changed-ownerId",
+      "members": [
+        {
+          "ownerId": "owner:changed",
+          "generation": "9007199254740993",
+          "resolvedRevisionId": "revision",
+          "digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "semantics": "apply"
+        }
+      ],
+      "document": "[\"owner:changed\",\"9007199254740993\",\"revision\",\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"apply\"]",
+      "digest": "d4495c5725bea80442c7d7239061db52053020d7f99b8715b3a2af3c7a043ef2"
+    },
+    {
+      "name": "changed-generation",
+      "members": [
+        {
+          "ownerId": "owner",
+          "generation": "9007199254740993:changed",
+          "resolvedRevisionId": "revision",
+          "digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "semantics": "apply"
+        }
+      ],
+      "document": "[\"owner\",\"9007199254740993:changed\",\"revision\",\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"apply\"]",
+      "digest": "adca7848304c1b5c463c9372c53384b7f2cbb42d76b1f3e9af84fc4fa8fcc993"
+    },
+    {
+      "name": "changed-resolvedRevisionId",
+      "members": [
+        {
+          "ownerId": "owner",
+          "generation": "9007199254740993",
+          "resolvedRevisionId": "revision:changed",
+          "digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "semantics": "apply"
+        }
+      ],
+      "document": "[\"owner\",\"9007199254740993\",\"revision:changed\",\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"apply\"]",
+      "digest": "527f98fd5a2810f45ce1ce867d1e7244fdc0f9abbc5be0a466769bfc0e1f628b"
+    },
+    {
+      "name": "changed-digest",
+      "members": [
+        {
+          "ownerId": "owner",
+          "generation": "9007199254740993",
+          "resolvedRevisionId": "revision",
+          "digest": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+          "semantics": "apply"
+        }
+      ],
+      "document": "[\"owner\",\"9007199254740993\",\"revision\",\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"apply\"]",
+      "digest": "dda6d34056e5e3fc910b95467ab38d8b144f7931208946232ffe209a799611d5"
+    },
+    {
+      "name": "changed-semantics",
+      "members": [
+        {
+          "ownerId": "owner",
+          "generation": "9007199254740993",
+          "resolvedRevisionId": "revision",
+          "digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "semantics": "apply:changed"
+        }
+      ],
+      "document": "[\"owner\",\"9007199254740993\",\"revision\",\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"apply:changed\"]",
+      "digest": "ef91041a96a033007714db37fb239b14f44ec64f261f3737a6f0ddc0f0dd56f4"
+    },
+    {
+      "name": "unicode-raw",
+      "members": [
+        {
+          "ownerId": "owner",
+          "generation": "9007199254740993",
+          "resolvedRevisionId": "revision",
+          "digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "semantics": "�"
+        },
+        {
+          "ownerId": "owner",
+          "generation": "9007199254740993",
+          "resolvedRevisionId": "revision",
+          "digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "semantics": "😀"
+        },
+        {
+          "ownerId": "owner",
+          "generation": "9007199254740993",
+          "resolvedRevisionId": "revision",
+          "digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "semantics": "é"
+        },
+        {
+          "ownerId": "owner",
+          "generation": "9007199254740993",
+          "resolvedRevisionId": "revision",
+          "digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "semantics": "é"
+        },
+        {
+          "ownerId": "owner",
+          "generation": "9007199254740993",
+          "resolvedRevisionId": "revision",
+          "digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "semantics": "  "
+        }
+      ],
+      "document": "[\"owner\",\"9007199254740993\",\"revision\",\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"é\"]\n[\"owner\",\"9007199254740993\",\"revision\",\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"é\"]\n[\"owner\",\"9007199254740993\",\"revision\",\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"  \"]\n[\"owner\",\"9007199254740993\",\"revision\",\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"😀\"]\n[\"owner\",\"9007199254740993\",\"revision\",\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"�\"]",
+      "digest": "168a1ae7137fd61087ef465eb320da411c66e807ce46343c37bcdb71395c4083"
+    },
+    {
+      "name": "unicode-reordered",
+      "members": [
+        {
+          "ownerId": "owner",
+          "generation": "9007199254740993",
+          "resolvedRevisionId": "revision",
+          "digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "semantics": "  "
+        },
+        {
+          "ownerId": "owner",
+          "generation": "9007199254740993",
+          "resolvedRevisionId": "revision",
+          "digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "semantics": "é"
+        },
+        {
+          "ownerId": "owner",
+          "generation": "9007199254740993",
+          "resolvedRevisionId": "revision",
+          "digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "semantics": "é"
+        },
+        {
+          "ownerId": "owner",
+          "generation": "9007199254740993",
+          "resolvedRevisionId": "revision",
+          "digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "semantics": "😀"
+        },
+        {
+          "ownerId": "owner",
+          "generation": "9007199254740993",
+          "resolvedRevisionId": "revision",
+          "digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "semantics": "�"
+        }
+      ],
+      "document": "[\"owner\",\"9007199254740993\",\"revision\",\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"é\"]\n[\"owner\",\"9007199254740993\",\"revision\",\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"é\"]\n[\"owner\",\"9007199254740993\",\"revision\",\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"  \"]\n[\"owner\",\"9007199254740993\",\"revision\",\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"😀\"]\n[\"owner\",\"9007199254740993\",\"revision\",\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"�\"]",
+      "digest": "168a1ae7137fd61087ef465eb320da411c66e807ce46343c37bcdb71395c4083"
+    },
+    {
+      "name": "all-control-escapes-slash-quote",
+      "members": [
+        {
+          "ownerId": "owner/\"\\",
+          "generation": "9007199254740993",
+          "resolvedRevisionId": "revision",
+          "digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "semantics": "\u0000\u0001\u0002\u0003\u0004\u0005\u0006\u0007\b\t\n\u000b\f\r\u000e\u000f\u0010\u0011\u0012\u0013\u0014\u0015\u0016\u0017\u0018\u0019\u001a\u001b\u001c\u001d\u001e\u001f/\"\\  😀"
+        }
+      ],
+      "document": "[\"owner/\\\"\\\\\",\"9007199254740993\",\"revision\",\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"\\u0000\\u0001\\u0002\\u0003\\u0004\\u0005\\u0006\\u0007\\b\\t\\n\\u000b\\f\\r\\u000e\\u000f\\u0010\\u0011\\u0012\\u0013\\u0014\\u0015\\u0016\\u0017\\u0018\\u0019\\u001a\\u001b\\u001c\\u001d\\u001e\\u001f/\\\"\\\\  😀\"]",
+      "digest": "f96d82d521709acc1a696b34d0428d795699e010a31a2be42ebf8c5fdf283f18"
+    },
+    {
+      "name": "encoded-line-order",
+      "members": [
+        {
+          "ownerId": "\n",
+          "generation": "9007199254740993",
+          "resolvedRevisionId": "revision",
+          "digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "semantics": "apply"
+        },
+        {
+          "ownerId": "\"",
+          "generation": "9007199254740993",
+          "resolvedRevisionId": "revision",
+          "digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "semantics": "apply"
+        },
+        {
+          "ownerId": "/",
+          "generation": "9007199254740993",
+          "resolvedRevisionId": "revision",
+          "digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "semantics": "apply"
+        },
+        {
+          "ownerId": "a",
+          "generation": "9007199254740993",
+          "resolvedRevisionId": "revision",
+          "digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "semantics": "apply"
+        }
+      ],
+      "document": "[\"/\",\"9007199254740993\",\"revision\",\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"apply\"]\n[\"\\\"\",\"9007199254740993\",\"revision\",\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"apply\"]\n[\"\\n\",\"9007199254740993\",\"revision\",\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"apply\"]\n[\"a\",\"9007199254740993\",\"revision\",\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"apply\"]",
+      "digest": "741e614717ba380fbb27143cbfb7027184ace08edfe17a3a1b2745055db6c776"
+    },
+    {
+      "name": "raw-generation-order",
+      "members": [
+        {
+          "ownerId": "owner",
+          "generation": "2",
+          "resolvedRevisionId": "revision",
+          "digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "semantics": "apply"
+        },
+        {
+          "ownerId": "owner",
+          "generation": "10",
+          "resolvedRevisionId": "revision",
+          "digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "semantics": "apply"
+        },
+        {
+          "ownerId": "owner",
+          "generation": "01",
+          "resolvedRevisionId": "revision",
+          "digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "semantics": "apply"
+        },
+        {
+          "ownerId": "owner",
+          "generation": "1",
+          "resolvedRevisionId": "revision",
+          "digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "semantics": "apply"
+        },
+        {
+          "ownerId": "owner",
+          "generation": "9007199254740993",
+          "resolvedRevisionId": "revision",
+          "digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "semantics": "apply"
+        },
+        {
+          "ownerId": "owner",
+          "generation": "9007199254740992",
+          "resolvedRevisionId": "revision",
+          "digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "semantics": "apply"
+        }
+      ],
+      "document": "[\"owner\",\"01\",\"revision\",\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"apply\"]\n[\"owner\",\"1\",\"revision\",\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"apply\"]\n[\"owner\",\"10\",\"revision\",\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"apply\"]\n[\"owner\",\"2\",\"revision\",\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"apply\"]\n[\"owner\",\"9007199254740992\",\"revision\",\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"apply\"]\n[\"owner\",\"9007199254740993\",\"revision\",\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"apply\"]",
+      "digest": "579bd6d13a2854a9c1f76cb8a422e93453e5e9c496b1ed48dc8c39e8a8c83fba"
+    },
+    {
+      "name": "duplicate-members",
+      "members": [
+        {
+          "ownerId": "owner",
+          "generation": "9007199254740993",
+          "resolvedRevisionId": "revision",
+          "digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "semantics": "apply"
+        },
+        {
+          "ownerId": "owner",
+          "generation": "9007199254740993",
+          "resolvedRevisionId": "revision",
+          "digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "semantics": "apply"
+        }
+      ],
+      "document": "[\"owner\",\"9007199254740993\",\"revision\",\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"apply\"]\n[\"owner\",\"9007199254740993\",\"revision\",\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"apply\"]",
+      "digest": "4d60d09eb036b991dbd2283745facb7eae2e553077b05a9638a157a9c9fec512"
+    },
+    {
+      "name": "composed",
+      "members": [
+        {
+          "ownerId": "owner",
+          "generation": "9007199254740993",
+          "resolvedRevisionId": "revision",
+          "digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "semantics": "é"
+        }
+      ],
+      "document": "[\"owner\",\"9007199254740993\",\"revision\",\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"é\"]",
+      "digest": "04f855bf74b1eac05faee25b64be8a548bc0e83094cadef718f815e60cae487d"
+    },
+    {
+      "name": "decomposed",
+      "members": [
+        {
+          "ownerId": "owner",
+          "generation": "9007199254740993",
+          "resolvedRevisionId": "revision",
+          "digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "semantics": "é"
+        }
+      ],
+      "document": "[\"owner\",\"9007199254740993\",\"revision\",\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"é\"]",
+      "digest": "a36c5109b6dada4510da2343623de205d7ced82c22ff7b56703ea5ba9f42ccca"
+    }
+  ],
+  "artifactTreeCases": [
+    {
+      "name": "empty",
+      "entries": [],
+      "paths": [],
+      "document": "",
+      "digest": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "name": "unicode-raw-paths",
+      "entries": [
+        {
+          "path": "�.txt",
+          "text": "replacement\n"
+        },
+        {
+          "path": "😀/说明.txt",
+          "text": "supplementary 😀\r\n"
+        },
+        {
+          "path": "é.txt",
+          "text": "composed é"
+        },
+        {
+          "path": "é.txt",
+          "text": "decomposed é"
+        }
+      ],
+      "paths": [
+        "é.txt",
+        "é.txt",
+        "😀/说明.txt",
+        "�.txt"
+      ],
+      "document": "é.txt 7cdb3bf4b1e6ecdfef5ae8ab5ccba5376d28ac2ec76c547c6eeb597b8305f14d\né.txt 2285ac91bbe1ccff8cf824fb9b12286e29e355584917fe61862e464bfbf9b6f8\n😀/说明.txt 478cc6bf3a606a024238c04d60fb9bfa903b8b21af7281852b13fe739f1074d6\n�.txt 1d054714357ce5ee01723ed91fcaa69206e221faaf9c1fad64f73be2e5d051da",
+      "digest": "e122616eda394cd913d8a6bfbaece32affe1d4287dc746a2daac8271412e77d7"
+    },
+    {
+      "name": "unicode-reordered",
+      "entries": [
+        {
+          "path": "é.txt",
+          "text": "decomposed é"
+        },
+        {
+          "path": "é.txt",
+          "text": "composed é"
+        },
+        {
+          "path": "😀/说明.txt",
+          "text": "supplementary 😀\r\n"
+        },
+        {
+          "path": "�.txt",
+          "text": "replacement\n"
+        }
+      ],
+      "paths": [
+        "é.txt",
+        "é.txt",
+        "😀/说明.txt",
+        "�.txt"
+      ],
+      "document": "é.txt 7cdb3bf4b1e6ecdfef5ae8ab5ccba5376d28ac2ec76c547c6eeb597b8305f14d\né.txt 2285ac91bbe1ccff8cf824fb9b12286e29e355584917fe61862e464bfbf9b6f8\n😀/说明.txt 478cc6bf3a606a024238c04d60fb9bfa903b8b21af7281852b13fe739f1074d6\n�.txt 1d054714357ce5ee01723ed91fcaa69206e221faaf9c1fad64f73be2e5d051da",
+      "digest": "e122616eda394cd913d8a6bfbaece32affe1d4287dc746a2daac8271412e77d7"
+    },
+    {
+      "name": "path-before-rendered-line",
+      "entries": [
+        {
+          "path": "a ",
+          "text": "trailing space"
+        },
+        {
+          "path": "a",
+          "text": "prefix"
+        }
+      ],
+      "paths": [
+        "a",
+        "a "
+      ],
+      "document": "a e7a2e8b216e5aec3facf743962d3997f2e7d70088ef257de472d6a258049832e\na  a19d09cdddd1dc11a4d9fb5127231387e19ae2292eca075044ab726be6abf96a",
+      "digest": "19d1d223d49ad5eac02d6c935a513320ed457ef417d06e88b7342e50301c075e"
+    },
+    {
+      "name": "raw-path-before-json-escape",
+      "entries": [
+        {
+          "path": "/",
+          "text": "slash"
+        },
+        {
+          "path": "\n",
+          "text": "LF"
+        },
+        {
+          "path": "\"\\\t.txt",
+          "text": "quote/backslash\t"
+        }
+      ],
+      "paths": [
+        "\n",
+        "\"\\\t.txt",
+        "/"
+      ],
+      "document": "\n 53a36375dcfbda8e572b120a670e0fc20d48121894dc37bd950851777c2f0b94\n\"\\\t.txt a4df10708880a562ecc834ab2dc1b67194943d54375b1de9a0b7af36a1b013ad\n/ 939d59d1285efa522f3964451c00cbfea1e22d19a6769b9aa00317fecd681e93",
+      "digest": "f153a47fce7fd9b21e17281e1895655fa8ef80d2718473fac4a1baf9091e60ac"
+    },
+    {
+      "name": "empty-and-control-text",
+      "entries": [
+        {
+          "path": "empty.txt",
+          "text": ""
+        },
+        {
+          "path": "dir/\"\\.txt",
+          "text": "\u0000\b\f\n\r\t/\"\\\u001f  😀"
+        }
+      ],
+      "paths": [
+        "dir/\"\\.txt",
+        "empty.txt"
+      ],
+      "document": "dir/\"\\.txt 713e169729999c1891e0a14c2346d06f6c570c3788a8558340d6da19a8aa2727\nempty.txt e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "digest": "c799c1c792ce1fa4b5ffc7de8f8d1f5db7398056e97a59ed7326e8f4fbd72848"
+    },
+    {
+      "name": "composed-path",
+      "entries": [
+        {
+          "path": "é.txt",
+          "text": "composed é"
+        }
+      ],
+      "paths": [
+        "é.txt"
+      ],
+      "document": "é.txt 2285ac91bbe1ccff8cf824fb9b12286e29e355584917fe61862e464bfbf9b6f8",
+      "digest": "492c44691e2efa284ec71eb844422f1d2e86ac1652960f83099f20956d69a34a"
+    },
+    {
+      "name": "decomposed-path",
+      "entries": [
+        {
+          "path": "é.txt",
+          "text": "decomposed é"
+        }
+      ],
+      "paths": [
+        "é.txt"
+      ],
+      "document": "é.txt 7cdb3bf4b1e6ecdfef5ae8ab5ccba5376d28ac2ec76c547c6eeb597b8305f14d",
+      "digest": "9648a0e6f8c7cccf13321a66524f6546ccf035dbde2c9daad494155e43cda6b1"
+    },
+    {
+      "name": "changed-text",
+      "entries": [
+        {
+          "path": "�.txt",
+          "text": "replacement\nchanged"
+        },
+        {
+          "path": "😀/说明.txt",
+          "text": "supplementary 😀\r\n"
+        },
+        {
+          "path": "é.txt",
+          "text": "composed é"
+        },
+        {
+          "path": "é.txt",
+          "text": "decomposed é"
+        }
+      ],
+      "paths": [
+        "é.txt",
+        "é.txt",
+        "😀/说明.txt",
+        "�.txt"
+      ],
+      "document": "é.txt 7cdb3bf4b1e6ecdfef5ae8ab5ccba5376d28ac2ec76c547c6eeb597b8305f14d\né.txt 2285ac91bbe1ccff8cf824fb9b12286e29e355584917fe61862e464bfbf9b6f8\n😀/说明.txt 478cc6bf3a606a024238c04d60fb9bfa903b8b21af7281852b13fe739f1074d6\n�.txt 2a79c2ab9549c3df00ef306263e8712665d5d5b22b554a18df354b39dc2274f3",
+      "digest": "6cbfca895edc2ec9081753c8ecf93403d87860e07d8c6d880ee7fdd47b974c21"
+    }
+  ]
+}

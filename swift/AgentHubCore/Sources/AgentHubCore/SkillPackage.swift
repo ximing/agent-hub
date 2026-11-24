@@ -295,7 +295,16 @@ public enum GitHubSkillImporter {
 }
 
 public struct GitHubHTTPSRepositorySource: GitHubRepositorySource {
-    public init() {}
+    private let apiTransport: any BoundedHTTPTransport
+    private let rawTransport: any BoundedHTTPTransport
+
+    public init(
+        apiTransport: any BoundedHTTPTransport = NetworkSessionFactory.makeBoundedTransport(purpose: .gitHubAPI),
+        rawTransport: any BoundedHTTPTransport = NetworkSessionFactory.makeBoundedTransport(purpose: .gitHubRaw)
+    ) {
+        self.apiTransport = apiTransport
+        self.rawTransport = rawTransport
+    }
 
     public func tree(owner: String, repo: String, ref: String) async throws -> [GitHubTreeEntry] {
         let url = try githubURL(
@@ -303,9 +312,12 @@ public struct GitHubHTTPSRepositorySource: GitHubRepositorySource {
             segments: ["repos", owner, repo, "git", "trees", ref],
             queryItems: [URLQueryItem(name: "recursive", value: "1")]
         )
-        let (data, http) = try await githubGET(url, accept: "application/vnd.github+json")
+        let result = try await apiTransport.read(
+            githubRequest(url, accept: "application/vnd.github+json"), budget: .gitHubTree
+        )
+        let (data, http) = (result.data, result.response)
         guard http.statusCode == 200 else {
-            throw githubStatusError(kind: "tree", status: http.statusCode, data: data)
+            throw githubStatusError(kind: "tree", response: http, data: data)
         }
         let decoded: GitHubTreeResponse
         do {
@@ -322,9 +334,10 @@ public struct GitHubHTTPSRepositorySource: GitHubRepositorySource {
     public func blobText(owner: String, repo: String, ref: String, path: String) async throws -> String {
         let segments = [owner, repo, ref] + path.split(separator: "/").map(String.init)
         let url = try githubURL(host: "raw.githubusercontent.com", segments: segments, queryItems: [])
-        let (data, http) = try await githubGET(url, accept: "*/*")
+        let result = try await rawTransport.read(githubRequest(url, accept: "*/*"), budget: .gitHubBlob)
+        let (data, http) = (result.data, result.response)
         guard http.statusCode == 200 else {
-            throw githubStatusError(kind: "blob", status: http.statusCode, data: data)
+            throw githubStatusError(kind: "blob", response: http, data: data)
         }
         if data.count > SkillPackageLimits.maxFileBytes {
             throw SkillIntakeError.fileTooLarge(path: path, byteLength: data.count)
@@ -392,6 +405,49 @@ public enum SkillFrontmatterParser {
     }
 }
 
+/// Structural checks shared by editing and draft preview. Frontmatter remains
+/// separately parseable so an unfinished SKILL.md can be kept and repaired.
+public enum SkillPackageValidation {
+    /// Diagnostics are ordered: root, count, files in draft order, total bytes.
+    public static func validateDraft(_ draft: SkillPackageDraft) -> [SkillIntakeError] {
+        guard !draft.files.isEmpty else { return [.emptyPackage] }
+        var issues: [SkillIntakeError] = []
+        if draft.file("SKILL.md") == nil {
+            issues.append(.missingSkillMarkdown)
+        }
+        if draft.files.count > SkillPackageLimits.maxFiles {
+            issues.append(.tooManyFiles(count: draft.files.count))
+        }
+        var seen = Set<String>()
+        var total: Int64 = 0
+        for file in draft.files {
+            do {
+                try validateSkillRelativePath(file.relativePath)
+            } catch {
+                issues.append(.invalidRelativePath(file.relativePath))
+            }
+            if !seen.insert(file.relativePath).inserted {
+                issues.append(.invalidRelativePath(file.relativePath))
+            }
+            if file.text.unicodeScalars.contains(where: { $0.value == 0 }) {
+                issues.append(.notUTF8(path: file.relativePath))
+            }
+            if file.text.unicodeScalars.contains(where: { $0.value == 0x0D }) {
+                issues.append(.carriageReturn(path: file.relativePath))
+            }
+            let byteLength = file.byteLength
+            if byteLength > SkillPackageLimits.maxFileBytes {
+                issues.append(.fileTooLarge(path: file.relativePath, byteLength: byteLength))
+            }
+            total += Int64(byteLength)
+        }
+        if total > Int64(SkillPackageLimits.maxPackageBytes) {
+            issues.append(.packageTooLarge(byteLength: skillIntLength(total)))
+        }
+        return issues
+    }
+}
+
 public enum SkillPackageEditor {
     public static func manualDraft(slug: String, description: String) -> SkillPackageDraft {
         let safeSlug = slug.isEmpty ? "new-skill" : slug
@@ -426,12 +482,13 @@ public enum SkillPackageEditor {
         relativePath: String,
         text: String
     ) throws -> SkillPackageDraft {
+        try validateSkillRelativePath(relativePath)
         guard let index = draft.files.firstIndex(where: { $0.relativePath == relativePath }) else {
             throw SkillIntakeError.invalidRelativePath(relativePath)
         }
         var updated = draft
         updated.files[index].text = text
-        return updated
+        return try validated(updated)
     }
 
     public static func addingFile(
@@ -444,18 +501,6 @@ public enum SkillPackageEditor {
         if draft.files.contains(where: { $0.relativePath == relativePath }) {
             throw SkillIntakeError.invalidRelativePath(relativePath)
         }
-        let byteLength = text.utf8.count
-        if byteLength > SkillPackageLimits.maxFileBytes {
-            throw SkillIntakeError.fileTooLarge(path: relativePath, byteLength: byteLength)
-        }
-        let count = draft.files.count + 1
-        if count > SkillPackageLimits.maxFiles {
-            throw SkillIntakeError.tooManyFiles(count: count)
-        }
-        let total = draft.files.reduce(Int64(0)) { $0 + Int64($1.byteLength) } + Int64(byteLength)
-        if total > Int64(SkillPackageLimits.maxPackageBytes) {
-            throw SkillIntakeError.packageTooLarge(byteLength: skillIntLength(total))
-        }
         var updated = draft
         updated.files.append(SkillPackageFile(
             relativePath: relativePath,
@@ -464,7 +509,7 @@ public enum SkillPackageEditor {
             executable: executable
         ))
         updated.files.sort { $0.relativePath < $1.relativePath }
-        return updated
+        return try validated(updated)
     }
 
     public static func removingFile(
@@ -479,6 +524,7 @@ public enum SkillPackageEditor {
         }
         var updated = draft
         updated.files.removeAll { $0.relativePath == relativePath }
+        // Allow an old invalid draft to be repaired one removal at a time.
         return updated
     }
 
@@ -493,6 +539,13 @@ public enum SkillPackageEditor {
         var updated = draft
         updated.files[index].executable = executable
         return updated
+    }
+
+    private static func validated(_ draft: SkillPackageDraft) throws -> SkillPackageDraft {
+        if let error = SkillPackageValidation.validateDraft(draft).first {
+            throw error
+        }
+        return draft
     }
 }
 
@@ -611,7 +664,11 @@ private func skillIntLength(_ value: Int64) -> Int {
 }
 
 private func validateSkillRelativePath(_ path: String) throws {
-    if unsafeRelative(path) {
+    let scalars = path.unicodeScalars
+    let first = scalars.first?.value ?? 0
+    let hasDrivePrefix = ((65...90).contains(first) || (97...122).contains(first))
+        && scalars.dropFirst().first?.value == 58
+    if unsafeRelative(path) || hasDrivePrefix || path.split(separator: "/").contains(".") {
         throw SkillIntakeError.invalidRelativePath(path)
     }
 }
@@ -758,33 +815,16 @@ private func githubURL(host: String, segments: [String], queryItems: [URLQueryIt
     return url
 }
 
-private let skillGitHubSession: URLSession = {
-    let configuration = URLSessionConfiguration.ephemeral
-    configuration.httpShouldSetCookies = false
-    configuration.httpCookieAcceptPolicy = .never
-    return URLSession(configuration: configuration)
-}()
-
-private func githubGET(_ url: URL, accept: String) async throws -> (Data, HTTPURLResponse) {
+private func githubRequest(_ url: URL, accept: String) -> URLRequest {
     var request = URLRequest(url: url)
     request.httpMethod = "GET"
     request.setValue("AgentHub", forHTTPHeaderField: "User-Agent")
     request.setValue(accept, forHTTPHeaderField: "Accept")
-    do {
-        let (data, response) = try await skillGitHubSession.data(for: request)
-        guard let http = response as? HTTPURLResponse else {
-            throw SkillIntakeError.transport("GitHub response was not HTTP")
-        }
-        return (data, http)
-    } catch let error as SkillIntakeError {
-        throw error
-    } catch {
-        throw SkillIntakeError.transport(error.localizedDescription)
-    }
+    return request
 }
 
-private func githubStatusError(kind: String, status: Int, data: Data) -> SkillIntakeError {
-    var message = "GitHub \(kind) request failed with status \(status)"
+private func githubStatusError(kind: String, response: HTTPURLResponse, data: Data) -> GitHubHTTPError {
+    var message = "GitHub \(kind) request failed with status \(response.statusCode)"
     if let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
        let apiMessage = object["message"] as? String {
         let trimmed = apiMessage.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -793,7 +833,12 @@ private func githubStatusError(kind: String, status: Int, data: Data) -> SkillIn
             message += ": \(limited)"
         }
     }
-    return .transport(message)
+    return GitHubHTTPError(
+        status: response.statusCode, message: message,
+        retryAfter: response.value(forHTTPHeaderField: "Retry-After"),
+        rateLimitRemaining: response.value(forHTTPHeaderField: "X-RateLimit-Remaining"),
+        rateLimitReset: response.value(forHTTPHeaderField: "X-RateLimit-Reset")
+    )
 }
 
 private func splitSkillFrontmatter(_ markdown: String) -> (head: String, body: String)? {

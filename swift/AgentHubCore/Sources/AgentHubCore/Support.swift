@@ -2,9 +2,34 @@ import CryptoKit
 import Darwin
 import Foundation
 
-enum HubDigest {
-    static func sha256Hex(_ data: Data) -> String {
+public enum HubDigest {
+    public static func sha256Hex(_ data: Data) -> String {
         SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
+    }
+
+    /// Hashes from the current offset to EOF; the caller owns and closes the fd.
+    /// Only for cancellable reads, never for a FileBackend transaction.
+    /// The read seam permits deterministic EINTR/error tests without shared fds.
+    static func sha256Hex(
+        fd: Int32,
+        readBytes: (Int32, UnsafeMutableRawPointer?, Int) -> Int = Darwin.read
+    ) throws -> String {
+        var digest = SHA256()
+        var buffer = [UInt8](repeating: 0, count: 64 * 1024)
+        while true {
+            try Task.checkCancellation()
+            let count = buffer.withUnsafeMutableBytes { readBytes(fd, $0.baseAddress, $0.count) }
+            if count < 0 {
+                if errno == EINTR { continue }
+                throw DeploymentPathError.io("read failed: \(String(cString: strerror(errno)))")
+            }
+            try Task.checkCancellation()
+            if count == 0 { break }
+            buffer.withUnsafeBytes {
+                digest.update(bufferPointer: UnsafeRawBufferPointer(rebasing: $0[..<count]))
+            }
+        }
+        return digest.finalize().map { String(format: "%02x", $0) }.joined()
     }
 }
 

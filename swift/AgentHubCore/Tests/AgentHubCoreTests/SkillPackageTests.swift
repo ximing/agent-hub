@@ -362,6 +362,150 @@ final class SkillPackageTests: XCTestCase {
         }
     }
 
+    // RR-02 behavior matrix: the actual Core previously accepted dot segments and
+    // Windows drives; the unreachable UI fallback rejected them. Core already
+    // rejected tilde roots (the fallback did not). Keep the stricter union here.
+    func testEditorRejectsUnsafePathFixtures() {
+        let draft = SkillPackageEditor.manualDraft(slug: "inwit", description: "Hello")
+        for path in ["", ".", "./file", "a/./b", "..", "a/../b", "/abs", "a\\b", "a//b", "a/", "a\0b", "C:/file", "z:file", "~/file", "~"] {
+            XCTAssertThrowsError(try SkillPackageEditor.addingFile(draft, relativePath: path, text: "x", executable: false)) {
+                XCTAssertEqual($0 as? SkillIntakeError, .invalidRelativePath(path), path)
+            }
+        }
+        XCTAssertEqual(draft.files.count, 1)
+    }
+
+    // Previously Core add accepted CR/NUL and replace accepted both text and
+    // size violations; UI fallback checked them, but its Character-based CR
+    // check also missed CRLF. These are contract corrections,
+    // independent of deleting the fallback or changing the frontmatter dialect.
+    func testEditorRejectsTextFixturesWithoutChangingDraft() throws {
+        let draft = try SkillPackageEditor.addingFile(
+            SkillPackageEditor.manualDraft(slug: "inwit", description: "Hello"),
+            relativePath: "notes.txt", text: "original\n", executable: true
+        )
+        let original = draft
+        let fixtures: [(String, SkillIntakeError)] = [
+            ("a\0b", .notUTF8(path: "notes.txt")),
+            ("a\rb", .carriageReturn(path: "notes.txt")),
+            ("a\r\nb", .carriageReturn(path: "notes.txt")),
+            (String(repeating: "a", count: SkillPackageLimits.maxFileBytes + 1),
+             .fileTooLarge(path: "notes.txt", byteLength: SkillPackageLimits.maxFileBytes + 1)),
+        ]
+        for (text, expected) in fixtures {
+            XCTAssertThrowsError(try SkillPackageEditor.replacingFile(draft, relativePath: "notes.txt", text: text)) {
+                XCTAssertEqual($0 as? SkillIntakeError, expected)
+            }
+            let base = SkillPackageEditor.manualDraft(slug: "inwit", description: "Hello")
+            XCTAssertThrowsError(try SkillPackageEditor.addingFile(base, relativePath: "notes.txt", text: text, executable: false)) {
+                XCTAssertEqual($0 as? SkillIntakeError, expected)
+            }
+            XCTAssertEqual(draft, original)
+        }
+    }
+
+    func testReplacementChecksResultingPackageBudgetUsingUTF8Bytes() throws {
+        let limit = SkillPackageLimits.maxFileBytes
+        let multibyte = String(repeating: "🙂", count: limit / 4)
+        XCTAssertEqual(multibyte.utf8.count, limit)
+        var draft = SkillPackageDraft(suggestedSlug: "inwit", description: "Hello", files: [
+            SkillPackageFile(relativePath: "SKILL.md", text: multibyte, mediaType: "text/markdown", executable: false),
+        ])
+        for index in 1...7 {
+            draft = try SkillPackageEditor.addingFile(draft, relativePath: "\(index).txt", text: multibyte, executable: false)
+        }
+        XCTAssertEqual(draft.files.reduce(0) { $0 + $1.byteLength }, SkillPackageLimits.maxPackageBytes)
+        let atLimit = draft
+        XCTAssertThrowsError(try SkillPackageEditor.addingFile(draft, relativePath: "extra.txt", text: "a", executable: false)) {
+            XCTAssertEqual($0 as? SkillIntakeError, .packageTooLarge(byteLength: SkillPackageLimits.maxPackageBytes + 1))
+        }
+        // An empty file is allowed at exactly 8 MiB, but replacing it with one
+        // byte must now fail; replacing a full file must subtract its old bytes.
+        draft = try SkillPackageEditor.addingFile(draft, relativePath: "extra.txt", text: "", executable: false)
+        let original = draft
+        XCTAssertThrowsError(try SkillPackageEditor.replacingFile(draft, relativePath: "extra.txt", text: "a")) {
+            XCTAssertEqual($0 as? SkillIntakeError, .packageTooLarge(byteLength: SkillPackageLimits.maxPackageBytes + 1))
+        }
+        XCTAssertEqual(draft, original)
+        let replaced = try SkillPackageEditor.replacingFile(draft, relativePath: "SKILL.md", text: multibyte)
+        XCTAssertEqual(replaced, draft)
+        XCTAssertEqual(atLimit.files.count, 8)
+    }
+
+    func testFileCountBoundaryAndRemovalAllowAnotherFile() throws {
+        var draft = SkillPackageEditor.manualDraft(slug: "inwit", description: "Hello")
+        for index in 1..<SkillPackageLimits.maxFiles {
+            draft = try SkillPackageEditor.addingFile(draft, relativePath: "\(index).txt", text: "", executable: false)
+        }
+        let original = draft
+        XCTAssertEqual(draft.files.count, 200)
+        XCTAssertThrowsError(try SkillPackageEditor.addingFile(draft, relativePath: "extra.txt", text: "", executable: false)) {
+            XCTAssertEqual($0 as? SkillIntakeError, .tooManyFiles(count: 201))
+        }
+        XCTAssertEqual(draft, original)
+        draft = try SkillPackageEditor.removingFile(draft, relativePath: "1.txt")
+        draft = try SkillPackageEditor.addingFile(draft, relativePath: "extra.txt", text: "", executable: true)
+        XCTAssertEqual(draft.files.count, 200)
+        XCTAssertEqual(draft.file("extra.txt")?.executable, true)
+    }
+
+    func testDraftValidationOrdersStructuralIssuesAndKeepsFrontmatterEditable() throws {
+        let root = SkillPackageFile(relativePath: "SKILL.md", text: "unfinished\n", mediaType: "text/markdown", executable: false)
+        var draft = SkillPackageDraft(suggestedSlug: "inwit", description: "Hello", files: [root])
+        XCTAssertEqual(SkillPackageValidation.validateDraft(draft), [])
+        XCTAssertEqual(SkillPackageValidation.validateDraft(SkillPackageDraft(suggestedSlug: "", description: "", files: [])), [.emptyPackage])
+        let missingRoot = SkillPackageDraft(suggestedSlug: "", description: "", files: [
+            SkillPackageFile(relativePath: "nested/SKILL.md", text: "", mediaType: "text/markdown", executable: false),
+        ])
+        XCTAssertEqual(SkillPackageValidation.validateDraft(missingRoot), [.missingSkillMarkdown])
+
+        let invalid = SkillPackageFile(relativePath: "./bad.txt", text: "a\0\r\nb", mediaType: "text/plain", executable: false)
+        draft.files.append(invalid)
+        draft.files.append(root)
+        XCTAssertEqual(SkillPackageValidation.validateDraft(draft), [
+            .invalidRelativePath("./bad.txt"), .notUTF8(path: "./bad.txt"),
+            .carriageReturn(path: "./bad.txt"), .invalidRelativePath("SKILL.md"),
+        ])
+        let original = draft
+        XCTAssertThrowsError(try SkillPackageEditor.replacingFile(draft, relativePath: "SKILL.md", text: "updated\n")) {
+            XCTAssertEqual($0 as? SkillIntakeError, .invalidRelativePath("./bad.txt"))
+        }
+        XCTAssertEqual(draft, original)
+
+        // Removal can repair several invalid paths one at a time, even while the
+        // intermediate draft still has other structural diagnostics.
+        draft.files.removeLast()
+        draft.files.append(SkillPackageFile(relativePath: "C:/bad.txt", text: "", mediaType: "text/plain", executable: false))
+        let partiallyRepaired = try SkillPackageEditor.removingFile(draft, relativePath: "./bad.txt")
+        XCTAssertEqual(SkillPackageValidation.validateDraft(partiallyRepaired), [.invalidRelativePath("C:/bad.txt")])
+        let repaired = try SkillPackageEditor.removingFile(partiallyRepaired, relativePath: "C:/bad.txt")
+        XCTAssertEqual(repaired.files, [root])
+        let replaced = try SkillPackageEditor.replacingFile(repaired, relativePath: "SKILL.md", text: "still unfinished\n")
+        XCTAssertEqual(replaced.file("SKILL.md")?.text, "still unfinished\n")
+    }
+
+    func testFrontmatterInvalidFixturesDoNotExpandAcceptedDialect() {
+        let fixtures = [
+            "name: inwit\ndescription: yes",
+            "name: inwit\nname: other\ndescription: Hello",
+            "name: [inwit]\ndescription: Hello",
+            "name: inwit\ndescription: &anchor Hello",
+            "name: inwit\ndescription: *anchor",
+            "name: inwit\ndescription: !tag Hello",
+            "name: inwit\ndescription: Hello\ndisable-model-invocation: \"true\"",
+            "name: inwit\ndescription: \"\"",
+        ]
+        for head in fixtures {
+            let parsed = SkillFrontmatterParser.parse("---\n\(head)\n---\nBody\n")
+            XCTAssertFalse(parsed.issues.isEmpty, head)
+            XCTAssertEqual(parsed.body, "Body\n")
+        }
+        for control in ["\r", "\0"] {
+            let parsed = SkillFrontmatterParser.parse("---\nname: inwit\ndescription: Hello\n---\nBody\(control)")
+            XCTAssertEqual(parsed.issues, ["YAML frontmatter contains CR or NUL"])
+        }
+    }
+
     private func foldedInwitSkill() -> String {
         """
         ---

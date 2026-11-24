@@ -198,6 +198,7 @@ public struct AgentDiscovery: Sendable {
     }
 
     public func discover() throws -> DiscoveryReport {
+        try Task.checkCancellation()
         try RealAgentGuard.check(layout.projectRoot)
         try RealAgentGuard.check(layout.homeRoot)
         let digest = try RootIdentity.hex(layout: layout)
@@ -215,6 +216,7 @@ public struct AgentDiscovery: Sendable {
     }
 
     private func walk(anchor: URL, logicalRoot: String, prefix: String, into nodes: inout [DiscoveredNode]) throws {
+        try Task.checkCancellation()
         if nodes.count > 10_000 {
             throw DeploymentPathError.io("discovery stopped after 10000 entries")
         }
@@ -260,12 +262,13 @@ public struct AgentDiscovery: Sendable {
         var digest: String?
         var linkTarget: String?
         if kind == "file" {
+            // A fresh open starts at offset 0; the helper consumes this fd to EOF.
             let fd = Darwin.open(url.path, O_RDONLY | O_NOFOLLOW | O_CLOEXEC)
             if fd < 0 {
                 return nil
             }
             defer { _ = Darwin.close(fd) }
-            digest = HubDigest.sha256Hex(try readFD(fd))
+            digest = try HubDigest.sha256Hex(fd: fd)
         } else if kind == "symlink" {
             linkTarget = try readSymbolicLink(url)
             digest = HubDigest.sha256Hex(Data((linkTarget ?? "").utf8))
@@ -281,23 +284,5 @@ public struct AgentDiscovery: Sendable {
             mode: permissionMode(info.st_mode),
             linkTarget: linkTarget
         )
-    }
-
-    private func readFD(_ fd: Int32) throws -> Data {
-        var data = Data()
-        var buffer = [UInt8](repeating: 0, count: 64 * 1024)
-        while true {
-            let count = buffer.withUnsafeMutableBytes { raw -> Int in
-                guard let base = raw.baseAddress else { return -1 }
-                return Darwin.read(fd, base, raw.count)
-            }
-            if count < 0 {
-                if errno == EINTR { continue }
-                throw DeploymentPathError.io("read failed: \(String(cString: strerror(errno)))")
-            }
-            if count == 0 { break }
-            data.append(buffer, count: count)
-        }
-        return data
     }
 }

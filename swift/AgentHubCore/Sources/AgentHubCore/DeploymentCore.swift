@@ -9,20 +9,27 @@ public struct DeploymentCore: Sendable {
     private let store: LocalStateStore
     private let ownership: OwnershipStore
     public let stateDirectory: URL
+    private let diagnostics: any DiagnosticSink
 
-    public init(stateDirectory: URL) {
+    public init(stateDirectory: URL, diagnostics: any DiagnosticSink = OSLogDiagnosticSink()) {
         self.stateDirectory = stateDirectory
         self.store = LocalStateStore(directory: stateDirectory)
         self.ownership = OwnershipStore(directory: stateDirectory)
+        self.diagnostics = diagnostics
     }
 
     public func apply(plan: DeploymentPlan, context: DeploymentContext) -> DeploymentOutcome {
+        let start = ContinuousClock.now
+        recordDeployment(.started, action: .apply, context: context)
         let notes = [CompilerGate.productRefusal] + CompilerGate.notes(for: plan)
-        return outcome(
+        let result = outcome(
             status: "refused",
             code: "PRECONDITION_FAILED",
             message: notes.joined(separator: " ")
         )
+        recordDeployment(.refused, action: .apply, context: context,
+                         code: .server(.PRECONDITION_FAILED), start: start)
+        return result
     }
 
     public func ownershipBaselines() throws -> [OwnershipBaseline] {
@@ -34,6 +41,27 @@ public struct DeploymentCore: Sendable {
     }
 
     public func applyFixture(
+        plan: DeploymentPlan,
+        context: DeploymentContext,
+        payloads: [FixturePayload]
+    ) async throws -> DeploymentOutcome {
+        let start = ContinuousClock.now
+        recordDeployment(.started, action: .fixtureApply, context: context)
+        do {
+            let result = try await applyFixtureWithoutDiagnostics(plan: plan, context: context, payloads: payloads)
+            recordDeployment(DiagnosticPhase(rawValue: result.status) ?? .unknown,
+                             action: .fixtureApply, context: context,
+                             code: result.code.map(DiagnosticErrorCode.localOrServerCode), start: start)
+            return result
+        } catch {
+            let code = DiagnosticErrorCode.classify(error)
+            recordDeployment(code == .canceled ? .canceled : .failed,
+                             action: .fixtureApply, context: context, code: code, start: start)
+            throw error
+        }
+    }
+
+    private func applyFixtureWithoutDiagnostics(
         plan: DeploymentPlan,
         context: DeploymentContext,
         payloads: [FixturePayload]
@@ -103,11 +131,50 @@ public struct DeploymentCore: Sendable {
             JournalRecord(id: attemptId, phase: "applying", planId: plan.id.raw, generation: plan.localMappingGeneration.raw)
         )
         try await store.writeJournal(journal)
+        recordDeployment(.applying, action: .fixtureApply, context: context)
 
         return try await execute(plan: plan, context: context, payloads: payloads, manifest: manifest, attemptId: attemptId)
     }
 
     public func recover(layout: DiscoveryLayout, logicalRoot: LogicalRoot) async throws -> [RecoveryAction] {
+        let start = ContinuousClock.now
+        diagnostics.record(DiagnosticEvent(category: .recovery, action: .recover, phase: .started))
+        do {
+            let actions = try await recoverWithoutDiagnostics(layout: layout, logicalRoot: logicalRoot)
+            for action in actions {
+                let phase: DiagnosticPhase
+                let code: DiagnosticErrorCode?
+                switch action.result {
+                case .committed: phase = .succeeded; code = nil
+                case .stopped: phase = .interrupted; code = .interrupted
+                case .conflict(let backendCode, _, _, _):
+                    phase = .conflict; code = .localOrServerCode(backendCode.rawValue)
+                case .recoveryRequired: phase = .recoveryRequired; code = .server(.RECOVERY_REQUIRED)
+                case .disabled: phase = .refused; code = .disabled
+                }
+                diagnostics.record(DiagnosticEvent(
+                    category: .recovery, action: .recover, phase: phase, errorCode: code,
+                    elapsedMilliseconds: DiagnosticEvent.elapsedMilliseconds(since: start), attemptId: action.attemptID
+                ))
+            }
+            if actions.isEmpty {
+                diagnostics.record(DiagnosticEvent(
+                    category: .recovery, action: .recover, phase: .succeeded,
+                    elapsedMilliseconds: DiagnosticEvent.elapsedMilliseconds(since: start)
+                ))
+            }
+            return actions
+        } catch {
+            let code = DiagnosticErrorCode.classify(error)
+            diagnostics.record(DiagnosticEvent(
+                category: .recovery, action: .recover, phase: code == .canceled ? .canceled : .failed,
+                errorCode: code, elapsedMilliseconds: DiagnosticEvent.elapsedMilliseconds(since: start)
+            ))
+            throw error
+        }
+    }
+
+    private func recoverWithoutDiagnostics(layout: DiscoveryLayout, logicalRoot: LogicalRoot) async throws -> [RecoveryAction] {
         let lock = try DeploymentLock.acquire(directory: stateDirectory)
         defer { lock.release() }
         let url = layout.anchorDirectory(for: logicalRoot)
@@ -127,6 +194,18 @@ public struct DeploymentCore: Sendable {
             try ownership.markPreimageCommitted(attemptId: action.attemptID)
         }
         return actions
+    }
+
+    private func recordDeployment(
+        _ phase: DiagnosticPhase, action: DiagnosticAction, context: DeploymentContext,
+        code: DiagnosticErrorCode? = nil, start: ContinuousClock.Instant? = nil
+    ) {
+        let attemptId: String?
+        if case .accepted(let id, _) = context.begin { attemptId = id } else { attemptId = nil }
+        diagnostics.record(DiagnosticEvent(
+            category: .deploy, action: action, phase: phase, errorCode: code,
+            elapsedMilliseconds: start.map { DiagnosticEvent.elapsedMilliseconds(since: $0) }, attemptId: attemptId
+        ))
     }
 
     public func reapCommittedPreimages(
@@ -582,7 +661,10 @@ public struct DeploymentCore: Sendable {
         }
         let relative = "config.toml"
         let existed = try root.exists(relativePath: relative)
-        let currentText = existed ? String(decoding: try root.read(relativePath: relative), as: UTF8.self) : ""
+        let currentBytes = existed ? try root.read(relativePath: relative) : Data()
+        guard let currentText = String(data: currentBytes, encoding: .utf8) else {
+            return step(stop: true, code: "PRECONDITION_FAILED", message: "config.toml is not valid UTF-8; no preset keys were written")
+        }
         let snapshot: PresetSnapshot
         do {
             snapshot = try PresetEditor.snapshot(text: currentText, slot: slot)
@@ -1008,7 +1090,9 @@ public struct DeploymentCore: Sendable {
         guard try root.exists(relativePath: "config.toml") else {
             return step(stop: true, recovery: true, code: "RECOVERY_REQUIRED", message: "config.toml is absent; baseline was kept")
         }
-        let current = String(decoding: try root.read(relativePath: "config.toml"), as: UTF8.self)
+        guard let current = String(data: try root.read(relativePath: "config.toml"), encoding: .utf8) else {
+            return step(stop: true, code: "PRECONDITION_FAILED", message: "config.toml is not valid UTF-8; baseline was kept")
+        }
         let restored: String
         do {
             restored = try PresetEditor.restore(text: current, slot: slotNumber, baseline: baseline)

@@ -291,6 +291,58 @@ public struct CreateRevisionRequest: Encodable, Equatable, Sendable {
     }
 }
 
+/// `POST /api/v1/uploads`. Every documented key is written, including null `baseRevisionId`.
+public struct CreateUploadRequest: Encodable, Equatable, Sendable {
+    public var assetId: String
+    public var baseRevisionId: String?
+    public var contentDigest: String
+    public var byteLength: Int
+    public var fileCount: Int
+    public var content: JSONValue
+
+    public init(
+        assetId: String,
+        baseRevisionId: String?,
+        contentDigest: String,
+        byteLength: Int,
+        fileCount: Int,
+        content: JSONValue
+    ) {
+        self.assetId = assetId
+        self.baseRevisionId = baseRevisionId
+        self.contentDigest = contentDigest
+        self.byteLength = byteLength
+        self.fileCount = fileCount
+        self.content = content
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(assetId, forKey: .assetId)
+        try container.encodeNull(baseRevisionId, forKey: .baseRevisionId)
+        try container.encode(contentDigest, forKey: .contentDigest)
+        try container.encode(byteLength, forKey: .byteLength)
+        try container.encode(fileCount, forKey: .fileCount)
+        try container.encode(content, forKey: .content)
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case assetId, baseRevisionId, contentDigest, byteLength, fileCount, content
+    }
+}
+
+public struct UploadPutTarget: Decodable, Equatable, Sendable {
+    public var method: String
+    public var url: String
+    public var expiresAt: String
+    public var contentType: String
+}
+
+public struct CreateUploadResponse: Decodable, Equatable, Sendable {
+    public var upload: UploadSession
+    public var put: UploadPutTarget
+}
+
 public struct BindingTargetBody: Encodable, Equatable, Sendable {
     public var product: String
     public var surface: String

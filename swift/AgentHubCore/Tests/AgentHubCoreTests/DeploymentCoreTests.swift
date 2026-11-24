@@ -321,6 +321,7 @@ final class DeploymentCoreTests: XCTestCase {
         XCTAssertTrue(text.contains("[mcp]"))
         XCTAssertTrue(text.contains("input = \"new-input\""))
         XCTAssertFalse(text.contains("old-input"))
+        XCTAssertFalse(text.hasSuffix("\n"))
         let second = try await updatePreset(world, core: core, input: "newer-input", label: "newer-label", previous: ("new-input", "new-label"), adopt: false)
         XCTAssertEqual(second.status, "filesApplied", second.message)
         _ = try await core.reapCommittedPreimages(layout: world.layout, logicalRoots: [.codexUserPresetSlot], ttl: 0, now: Date().addingTimeInterval(48 * 3600))
@@ -330,6 +331,9 @@ final class DeploymentCoreTests: XCTestCase {
         XCTAssertEqual(baselines[0].originalLabel, "old-label")
         XCTAssertTrue(baselines[0].originalInputPresent)
         var withLater = try String(contentsOf: config, encoding: .utf8)
+        // The editor preserves the initial missing final newline. Simulate a
+        // valid user-added key instead of concatenating it onto `false`.
+        withLater += "\n"
         withLater += "later = \"added\"\n"
         try Data(withLater.utf8).write(to: config)
         let restore = try makePlan(
@@ -356,6 +360,93 @@ final class DeploymentCoreTests: XCTestCase {
         XCTAssertTrue(finalText.contains("later = \"added\""))
         XCTAssertTrue(finalText.contains("[mcp]"))
         XCTAssertFalse(finalText.contains("newer-input"))
+        XCTAssertEqual(try core.ownershipBaselines().count, 0)
+    }
+
+    func testInvalidUnmanagedPresetTOMLDoesNotWriteOrConsumeRecoveryMaterial() async throws {
+        let world = try makeWorld()
+        try await prepareState(world)
+        let config = world.layout.codexDirectory().appendingPathComponent("config.toml")
+        try Data("[tui.presets.4]\ninput='original'\nlabel='original label'\n".utf8).write(to: config)
+        let core = DeploymentCore(stateDirectory: world.state)
+        let installed = try await updatePreset(world, core: core, input: "managed", label: "managed label", previous: ("original", "original label"), adopt: true)
+        XCTAssertEqual(installed.status, "filesApplied", installed.message)
+        let managed = try Data(contentsOf: config)
+        let baseline = try core.ownershipBaselines()
+        let restorePlan = try makePlan(
+            world: world,
+            owners: [owner(ownerA, digest: ContentDigest.preset(input: "original", label: "original label"))],
+            operations: [[
+                "id": "cececece-cece-4cec-8cec-cececececece",
+                "kind": "restoreBaseline",
+                "logicalPath": ["root": "codexUserPresetSlot", "relativePath": "4"],
+                "expectedExistingState": absentState(),
+                "outputDigest": NSNull(),
+                "ownerIds": [ownerA],
+                "artifactId": NSNull(),
+                "adapterDigest": NSNull(),
+            ]]
+        )
+        // Capture actual existing baseline/preimage bytes, including the backend
+        // recovery files. A refusal may add a diagnostic journal record in state.
+        var recovery: [URL: Data] = [:]
+        for name in ["baselines.json", "preimages.json", "pending-apply.json"] {
+            let url = world.state.appendingPathComponent(name)
+            if FileManager.default.fileExists(atPath: url.path) { recovery[url] = try Data(contentsOf: url) }
+        }
+        let backend = world.layout.codexDirectory().appendingPathComponent(".filebackend")
+        XCTAssertFalse(recovery.isEmpty)
+        let invalidPrefixes = ["unmanaged = [{broken = 01}]\n", "unmanaged = \"\\q\"\n", "# invalid control\u{1}\n", "unmanaged = 1\nunmanaged = 2\n"].map { Data($0.utf8) }
+            + [Data([0x23, 0x20, 0xFF, 0x0A]), Data([0x23, 0x20, 0xC0, 0xAF, 0x0A])]
+        for prefix in invalidPrefixes {
+            let original = prefix + managed
+            try overwrite(config, original)
+            // A committed staging/publish can still hard-link the live inode.
+            // Snapshot after the simulated user edit, immediately before refusal.
+            let backendBefore = try recoveryFileBytes(backend)
+            let identity = try fileStat(config)
+            let update = try await updatePreset(world, core: core, input: "next", label: "next", previous: ("managed", "managed label"), adopt: false)
+            let restore = try await core.applyFixture(plan: restorePlan, context: context(world), payloads: [])
+            for outcome in [update, restore] {
+                XCTAssertEqual(outcome.status, "refused")
+                XCTAssertEqual(outcome.code, "PRECONDITION_FAILED")
+            }
+            XCTAssertEqual(try Data(contentsOf: config), original)
+            XCTAssertEqual(try fileStat(config).st_ino, identity.st_ino)
+            XCTAssertEqual(try core.ownershipBaselines(), baseline)
+            for (url, bytes) in recovery { XCTAssertEqual(try Data(contentsOf: url), bytes, url.path) }
+            for (url, bytes) in backendBefore { XCTAssertEqual(try Data(contentsOf: url), bytes, url.path) }
+        }
+        // The retained baseline still restores after the user fixes their TOML.
+        try overwrite(config, managed)
+        let restored = try await core.applyFixture(plan: restorePlan, context: context(world), payloads: [])
+        XCTAssertEqual(restored.status, "filesApplied", restored.message)
+        XCTAssertEqual(try core.ownershipBaselines().count, 0)
+    }
+
+    private func recoveryFileBytes(_ root: URL) throws -> [URL: Data] {
+        var bytes: [URL: Data] = [:]
+        if let enumerator = FileManager.default.enumerator(at: root, includingPropertiesForKeys: [.isRegularFileKey]) {
+            for case let url as URL in enumerator where try url.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile == true {
+                bytes[url] = try Data(contentsOf: url)
+            }
+        }
+        return bytes
+    }
+
+    func testInvalidUTF8PresetDoesNotWriteBeforeSyntaxValidation() async throws {
+        let world = try makeWorld()
+        try await prepareState(world)
+        let config = world.layout.codexDirectory().appendingPathComponent("config.toml")
+        let original = Data([0x23, 0x20, 0xFF, 0x0A]) + Data("[tui.presets.4]\ninput='original'\nlabel='label'\n".utf8)
+        try original.write(to: config)
+        let identity = try fileStat(config)
+        let core = DeploymentCore(stateDirectory: world.state)
+        let outcome = try await updatePreset(world, core: core, input: "next", label: "next", previous: ("original", "label"), adopt: true)
+        XCTAssertEqual(outcome.status, "refused")
+        XCTAssertEqual(outcome.code, "PRECONDITION_FAILED")
+        XCTAssertEqual(try Data(contentsOf: config), original)
+        XCTAssertEqual(try fileStat(config).st_ino, identity.st_ino)
         XCTAssertEqual(try core.ownershipBaselines().count, 0)
     }
 

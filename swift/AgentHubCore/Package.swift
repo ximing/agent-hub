@@ -12,11 +12,12 @@ let package = Package(
     dependencies: [
         .package(path: "../AgentHubContract"),
         .package(path: "../FileBackend"),
+        .package(url: "https://github.com/dduan/TOMLDecoder.git", exact: "0.4.5"),
     ],
     targets: [
         .target(
             name: "AgentHubCore",
-            dependencies: ["AgentHubContract", "FileBackend"]
+            dependencies: ["AgentHubContract", "FileBackend", .product(name: "TOMLDecoder", package: "TOMLDecoder")]
         ),
         .testTarget(
             name: "AgentHubCoreTests",

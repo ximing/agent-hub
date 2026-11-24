@@ -8,6 +8,15 @@ public struct HubAPIClient: Sendable {
         public static let me = "/api/v1/me"
         public static let assets = "/api/v1/assets"
         public static let devices = "/api/v1/devices"
+        public static let uploads = "/api/v1/uploads"
+
+        public static func deviceCredential(_ deviceId: String) -> String {
+            "/api/v1/devices/\(deviceId)/credential"
+        }
+
+        public static func uploadFinalize(_ uploadId: String) -> String {
+            "/api/v1/uploads/\(uploadId)/finalize"
+        }
         public static let projects = "/api/v1/projects"
         public static let bindings = "/api/v1/bindings"
         public static let deploymentPlans = "/api/v1/deployment-plans"
@@ -53,6 +62,10 @@ public struct HubAPIClient: Sendable {
             "/api/v1/assets/\(assetId)/compile"
         }
 
+        public static func artifactDownload(_ artifactId: String) -> String {
+            "/api/v1/artifacts/\(artifactId)/download"
+        }
+
         public static func artifact(_ revisionId: String) -> String {
             "/api/v1/revisions/\(revisionId)/artifact"
         }
@@ -71,11 +84,20 @@ public struct HubAPIClient: Sendable {
     /// This client does not write Keychain.
     public let bearerToken: String?
     public let transport: any HTTPTransport
+    /// Presigned object PUT. This transport must not send the Hub bearer token.
+    public let uploadTransport: any HTTPTransport
 
-    public init(baseURL: URL, bearerToken: String?, transport: any HTTPTransport) {
+    public init(baseURL: URL, bearerToken: String?, transport: any HTTPTransport, uploadTransport: (any HTTPTransport)? = nil) {
         self.baseURL = baseURL
         self.bearerToken = bearerToken
         self.transport = transport
+        self.uploadTransport = uploadTransport ?? URLSessionHTTPTransport(
+            session: HubAPIClient.ephemeralSession(),
+            policy: NetworkSessionPolicy(
+                purpose: .artifact,
+                allowsInsecureHTTPForTesting: baseURL.scheme?.lowercased() != "https"
+            )
+        )
     }
 
     public init(baseURL: URL, bearerToken: String?, session: URLSession) {
@@ -84,16 +106,7 @@ public struct HubAPIClient: Sendable {
 
     /// Ephemeral session with no disk URL cache. Pass `protocolClasses` to inject `URLProtocol` without listening.
     public static func ephemeralSession(protocolClasses: [AnyClass]? = nil) -> URLSession {
-        let configuration = URLSessionConfiguration.ephemeral
-        configuration.urlCache = nil
-        configuration.requestCachePolicy = .reloadIgnoringLocalCacheData
-        configuration.httpCookieStorage = nil
-        configuration.httpShouldSetCookies = false
-        configuration.timeoutIntervalForRequest = 30
-        if let protocolClasses {
-            configuration.protocolClasses = protocolClasses
-        }
-        return URLSession(configuration: configuration)
+        URLSession(configuration: NetworkSessionFactory.configuration(protocolClasses: protocolClasses))
     }
 
     public func login(_ request: LoginRequest) async throws -> LoginResponse {
@@ -126,6 +139,71 @@ public struct HubAPIClient: Sendable {
 
     public func me() async throws -> Me {
         try await perform(method: "GET", path: Path.me, authorize: true, as: Me.self)
+    }
+
+    public func revokeDeviceCredential(deviceId: String) async throws -> RevokeAccessTokenResponse {
+        try await perform(
+            method: "DELETE",
+            path: Path.deviceCredential(try validateSegment(deviceId)),
+            authorize: true,
+            as: RevokeAccessTokenResponse.self
+        )
+    }
+
+    public func createUpload(
+        _ request: CreateUploadRequest,
+        idempotencyKey: String? = nil
+    ) async throws -> CreateUploadResponse {
+        _ = try validateSegment(request.assetId)
+        if let base = request.baseRevisionId {
+            _ = try validateSegment(base)
+        }
+        guard Sha256Hex.isValid(request.contentDigest) else {
+            throw HubClientError.invalidRequest("contentDigest must be a sha256 hex string")
+        }
+        guard request.byteLength > 0, (1...200).contains(request.fileCount) else {
+            throw HubClientError.invalidRequest("upload size is outside the allowed range")
+        }
+        return try await perform(
+            method: "POST",
+            path: Path.uploads,
+            body: try encodeBody(request),
+            authorize: true,
+            idempotencyKey: idempotencyKey,
+            as: CreateUploadResponse.self
+        )
+    }
+
+    public func finalizeUpload(id: String, idempotencyKey: String? = nil) async throws -> Job {
+        try await perform(
+            method: "POST",
+            path: Path.uploadFinalize(try validateSegment(id)),
+            authorize: true,
+            idempotencyKey: idempotencyKey,
+            as: Job.self
+        )
+    }
+
+    /// PUT bytes to a presigned URL. The Hub Authorization header is stripped by the artifact network policy.
+    public func putUploadBytes(_ body: Data, to urlString: String) async throws {
+        guard let url = URL(string: urlString), url.scheme != nil else {
+            throw HubClientError.invalidRequest("upload URL is invalid")
+        }
+        var request = URLRequest(url: url)
+        request.httpMethod = "PUT"
+        request.httpBody = body
+        request.cachePolicy = .reloadIgnoringLocalCacheData
+        request.setValue("application/octet-stream", forHTTPHeaderField: "Content-Type")
+        request.setValue("Bearer hub-token-must-not-leave", forHTTPHeaderField: "Authorization")
+        let policy = NetworkSessionPolicy(
+            purpose: .artifact,
+            allowsInsecureHTTPForTesting: baseURL.scheme?.lowercased() != "https"
+        )
+        request = try policy.prepare(request)
+        let (_, response) = try await uploadTransport.send(request)
+        guard (200..<300).contains(response.statusCode) else {
+            throw HubClientError.transport("upload PUT failed with status \(response.statusCode)")
+        }
     }
 
     public func createDevice(
@@ -417,6 +495,12 @@ public struct HubAPIClient: Sendable {
         )
     }
 
+    /// Exact identity ticket; never falls back to the revision-latest endpoint.
+    public func artifactDownloadTicket(artifactId: String) async throws -> ArtifactDownloadTicket {
+        try await perform(method: "GET", path: Path.artifactDownload(try validateSegment(artifactId)),
+                          authorize: true, as: ArtifactDownloadTicket.self)
+    }
+
     public func artifactDownload(revisionId: String) async throws -> ArtifactDownload {
         try await perform(
             method: "POST",
@@ -564,6 +648,12 @@ public struct HubAPIClient: Sendable {
         let response: HTTPURLResponse
         do {
             (data, response) = try await transport.send(urlRequest)
+        } catch is CancellationError {
+            throw CancellationError()
+        } catch let error as URLError where error.code == .cancelled {
+            throw error
+        } catch let error as HTTPTransportError {
+            throw error
         } catch let error as HubClientError {
             throw error
         } catch {
