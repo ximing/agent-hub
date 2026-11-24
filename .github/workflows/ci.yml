@@ -53,6 +53,13 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
+      - name: Select pinned Xcode and record Swift toolchain
+        run: |
+          XCODE_VERSION="$(cat .xcode-version)"
+          sudo xcode-select --switch "/Applications/Xcode_${XCODE_VERSION}.app/Contents/Developer"
+          xcodebuild -version
+          swift --version
+
       - name: Test AgentHubContract
         run: swift test --package-path swift/AgentHubContract
 
@@ -64,6 +71,9 @@ jobs:
 
       - name: Test AgentHubCLI
         run: swift test --package-path swift/AgentHubCLI
+
+      - name: Test macOS UI models without live services
+        run: swift test --package-path apps/macos
 
   server:
     name: server tests
