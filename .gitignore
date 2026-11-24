@@ -14,3 +14,6 @@ DerivedData/
 xcuserdata/
 docs/validation/**/tmp/
 *.log
+.codegraph/
+__pycache__/
+*.py[cod]
