@@ -1,0 +1,3653 @@
+[
+  {
+    "bodyUTF8" : [
+      10,
+      230,
+      173,
+      163,
+      230,
+      150,
+      135,
+      240,
+      159,
+      153,
+      130,
+      32,
+      101,
+      204,
+      129,
+      32,
+      47,
+      32,
+      195,
+      169,
+      10,
+      10,
+      229,
+      176,
+      190,
+      232,
+      161,
+      140,
+      10
+    ],
+    "id" : "plain",
+    "legacyAccepted" : true,
+    "legacyDescription" : "Hello",
+    "legacyDisable" : null,
+    "legacyIssues" : [
+
+    ],
+    "legacyName" : "inwit",
+    "yams" : {
+      "fields" : {
+        "description" : "Hello",
+        "name" : "inwit"
+      },
+      "kind" : "mapping",
+      "pairs" : 2,
+      "syntaxAccepted" : true
+    }
+  },
+  {
+    "bodyUTF8" : [
+      10,
+      230,
+      173,
+      163,
+      230,
+      150,
+      135,
+      240,
+      159,
+      153,
+      130,
+      32,
+      101,
+      204,
+      129,
+      32,
+      47,
+      32,
+      195,
+      169,
+      10,
+      10,
+      229,
+      176,
+      190,
+      232,
+      161,
+      140,
+      10
+    ],
+    "id" : "double-quoted",
+    "legacyAccepted" : true,
+    "legacyDescription" : "你好🙂 é é",
+    "legacyDisable" : null,
+    "legacyIssues" : [
+
+    ],
+    "legacyName" : "inwit",
+    "yams" : {
+      "fields" : {
+        "description" : "你好🙂 é é",
+        "name" : "inwit"
+      },
+      "kind" : "mapping",
+      "pairs" : 2,
+      "syntaxAccepted" : true
+    }
+  },
+  {
+    "bodyUTF8" : [
+      10,
+      230,
+      173,
+      163,
+      230,
+      150,
+      135,
+      240,
+      159,
+      153,
+      130,
+      32,
+      101,
+      204,
+      129,
+      32,
+      47,
+      32,
+      195,
+      169,
+      10,
+      10,
+      229,
+      176,
+      190,
+      232,
+      161,
+      140,
+      10
+    ],
+    "id" : "single-quoted",
+    "legacyAccepted" : true,
+    "legacyDescription" : "it's fine",
+    "legacyDisable" : null,
+    "legacyIssues" : [
+
+    ],
+    "legacyName" : "inwit",
+    "yams" : {
+      "fields" : {
+        "description" : "it's fine",
+        "name" : "inwit"
+      },
+      "kind" : "mapping",
+      "pairs" : 2,
+      "syntaxAccepted" : true
+    }
+  },
+  {
+    "bodyUTF8" : [
+      10,
+      230,
+      173,
+      163,
+      230,
+      150,
+      135,
+      240,
+      159,
+      153,
+      130,
+      32,
+      101,
+      204,
+      129,
+      32,
+      47,
+      32,
+      195,
+      169,
+      10,
+      10,
+      229,
+      176,
+      190,
+      232,
+      161,
+      140,
+      10
+    ],
+    "id" : "escaped",
+    "legacyAccepted" : true,
+    "legacyDescription" : "a\\b\"c\nd\te\rf",
+    "legacyDisable" : null,
+    "legacyIssues" : [
+
+    ],
+    "legacyName" : "inwit",
+    "yams" : {
+      "fields" : {
+        "description" : "a\\b\"c\nd\te\rf",
+        "name" : "inwit"
+      },
+      "kind" : "mapping",
+      "pairs" : 2,
+      "syntaxAccepted" : true
+    }
+  },
+  {
+    "bodyUTF8" : [
+      10,
+      230,
+      173,
+      163,
+      230,
+      150,
+      135,
+      240,
+      159,
+      153,
+      130,
+      32,
+      101,
+      204,
+      129,
+      32,
+      47,
+      32,
+      195,
+      169,
+      10,
+      10,
+      229,
+      176,
+      190,
+      232,
+      161,
+      140,
+      10
+    ],
+    "id" : "boolean-true",
+    "legacyAccepted" : true,
+    "legacyDescription" : "Hello",
+    "legacyDisable" : true,
+    "legacyIssues" : [
+
+    ],
+    "legacyName" : "inwit",
+    "yams" : {
+      "fields" : {
+        "description" : "Hello",
+        "disable-model-invocation" : "true",
+        "name" : "inwit"
+      },
+      "kind" : "mapping",
+      "pairs" : 3,
+      "syntaxAccepted" : true
+    }
+  },
+  {
+    "bodyUTF8" : [
+      10,
+      230,
+      173,
+      163,
+      230,
+      150,
+      135,
+      240,
+      159,
+      153,
+      130,
+      32,
+      101,
+      204,
+      129,
+      32,
+      47,
+      32,
+      195,
+      169,
+      10,
+      10,
+      229,
+      176,
+      190,
+      232,
+      161,
+      140,
+      10
+    ],
+    "id" : "boolean-false",
+    "legacyAccepted" : true,
+    "legacyDescription" : "Hello",
+    "legacyDisable" : false,
+    "legacyIssues" : [
+
+    ],
+    "legacyName" : "inwit",
+    "yams" : {
+      "fields" : {
+        "description" : "Hello",
+        "disable-model-invocation" : "false",
+        "name" : "inwit"
+      },
+      "kind" : "mapping",
+      "pairs" : 3,
+      "syntaxAccepted" : true
+    }
+  },
+  {
+    "bodyUTF8" : [
+      10,
+      230,
+      173,
+      163,
+      230,
+      150,
+      135,
+      240,
+      159,
+      153,
+      130,
+      32,
+      101,
+      204,
+      129,
+      32,
+      47,
+      32,
+      195,
+      169,
+      10,
+      10,
+      229,
+      176,
+      190,
+      232,
+      161,
+      140,
+      10
+    ],
+    "id" : "block->",
+    "legacyAccepted" : true,
+    "legacyDescription" : "alpha beta\n",
+    "legacyDisable" : null,
+    "legacyIssues" : [
+
+    ],
+    "legacyName" : "inwit",
+    "yams" : {
+      "fields" : {
+        "description" : "alpha beta\n",
+        "name" : "inwit"
+      },
+      "kind" : "mapping",
+      "pairs" : 2,
+      "syntaxAccepted" : true
+    }
+  },
+  {
+    "bodyUTF8" : [
+      10,
+      230,
+      173,
+      163,
+      230,
+      150,
+      135,
+      240,
+      159,
+      153,
+      130,
+      32,
+      101,
+      204,
+      129,
+      32,
+      47,
+      32,
+      195,
+      169,
+      10,
+      10,
+      229,
+      176,
+      190,
+      232,
+      161,
+      140,
+      10
+    ],
+    "id" : "block->-",
+    "legacyAccepted" : true,
+    "legacyDescription" : "alpha beta",
+    "legacyDisable" : null,
+    "legacyIssues" : [
+
+    ],
+    "legacyName" : "inwit",
+    "yams" : {
+      "fields" : {
+        "description" : "alpha beta",
+        "name" : "inwit"
+      },
+      "kind" : "mapping",
+      "pairs" : 2,
+      "syntaxAccepted" : true
+    }
+  },
+  {
+    "bodyUTF8" : [
+      10,
+      230,
+      173,
+      163,
+      230,
+      150,
+      135,
+      240,
+      159,
+      153,
+      130,
+      32,
+      101,
+      204,
+      129,
+      32,
+      47,
+      32,
+      195,
+      169,
+      10,
+      10,
+      229,
+      176,
+      190,
+      232,
+      161,
+      140,
+      10
+    ],
+    "id" : "block-|",
+    "legacyAccepted" : true,
+    "legacyDescription" : "alpha\nbeta\n",
+    "legacyDisable" : null,
+    "legacyIssues" : [
+
+    ],
+    "legacyName" : "inwit",
+    "yams" : {
+      "fields" : {
+        "description" : "alpha\nbeta\n",
+        "name" : "inwit"
+      },
+      "kind" : "mapping",
+      "pairs" : 2,
+      "syntaxAccepted" : true
+    }
+  },
+  {
+    "bodyUTF8" : [
+      10,
+      230,
+      173,
+      163,
+      230,
+      150,
+      135,
+      240,
+      159,
+      153,
+      130,
+      32,
+      101,
+      204,
+      129,
+      32,
+      47,
+      32,
+      195,
+      169,
+      10,
+      10,
+      229,
+      176,
+      190,
+      232,
+      161,
+      140,
+      10
+    ],
+    "id" : "block-|-",
+    "legacyAccepted" : true,
+    "legacyDescription" : "alpha\nbeta",
+    "legacyDisable" : null,
+    "legacyIssues" : [
+
+    ],
+    "legacyName" : "inwit",
+    "yams" : {
+      "fields" : {
+        "description" : "alpha\nbeta",
+        "name" : "inwit"
+      },
+      "kind" : "mapping",
+      "pairs" : 2,
+      "syntaxAccepted" : true
+    }
+  },
+  {
+    "bodyUTF8" : [
+      10,
+      230,
+      173,
+      163,
+      230,
+      150,
+      135,
+      240,
+      159,
+      153,
+      130,
+      32,
+      101,
+      204,
+      129,
+      32,
+      47,
+      32,
+      195,
+      169,
+      10,
+      10,
+      229,
+      176,
+      190,
+      232,
+      161,
+      140,
+      10
+    ],
+    "id" : "folded-paragraph",
+    "legacyAccepted" : true,
+    "legacyDescription" : "alpha\nbeta\n",
+    "legacyDisable" : null,
+    "legacyIssues" : [
+
+    ],
+    "legacyName" : "inwit",
+    "yams" : {
+      "fields" : {
+        "description" : "alpha\nbeta\n",
+        "name" : "inwit"
+      },
+      "kind" : "mapping",
+      "pairs" : 2,
+      "syntaxAccepted" : true
+    }
+  },
+  {
+    "bodyUTF8" : [
+      10,
+      230,
+      173,
+      163,
+      230,
+      150,
+      135,
+      240,
+      159,
+      153,
+      130,
+      32,
+      101,
+      204,
+      129,
+      32,
+      47,
+      32,
+      195,
+      169,
+      10,
+      10,
+      229,
+      176,
+      190,
+      232,
+      161,
+      140,
+      10
+    ],
+    "id" : "folded-colon",
+    "legacyAccepted" : true,
+    "legacyDescription" : "Operate: tasks and jobs.\n",
+    "legacyDisable" : null,
+    "legacyIssues" : [
+
+    ],
+    "legacyName" : "inwit",
+    "yams" : {
+      "fields" : {
+        "description" : "Operate: tasks and jobs.\n",
+        "name" : "inwit"
+      },
+      "kind" : "mapping",
+      "pairs" : 2,
+      "syntaxAccepted" : true
+    }
+  },
+  {
+    "bodyUTF8" : [
+      10,
+      230,
+      173,
+      163,
+      230,
+      150,
+      135,
+      240,
+      159,
+      153,
+      130,
+      32,
+      101,
+      204,
+      129,
+      32,
+      47,
+      32,
+      195,
+      169,
+      10,
+      10,
+      229,
+      176,
+      190,
+      232,
+      161,
+      140,
+      10
+    ],
+    "id" : "unknown-list",
+    "legacyAccepted" : true,
+    "legacyDescription" : "Hello",
+    "legacyDisable" : null,
+    "legacyIssues" : [
+
+    ],
+    "legacyName" : "inwit",
+    "yams" : {
+      "fields" : {
+        "description" : "Hello",
+        "name" : "inwit"
+      },
+      "kind" : "mapping",
+      "pairs" : 3,
+      "syntaxAccepted" : true
+    }
+  },
+  {
+    "bodyUTF8" : [
+      10,
+      230,
+      173,
+      163,
+      230,
+      150,
+      135,
+      240,
+      159,
+      153,
+      130,
+      32,
+      101,
+      204,
+      129,
+      32,
+      47,
+      32,
+      195,
+      169,
+      10,
+      10,
+      229,
+      176,
+      190,
+      232,
+      161,
+      140,
+      10
+    ],
+    "id" : "unknown-key-without-list",
+    "legacyAccepted" : true,
+    "legacyDescription" : "Hello",
+    "legacyDisable" : null,
+    "legacyIssues" : [
+
+    ],
+    "legacyName" : "inwit",
+    "yams" : {
+      "fields" : {
+        "description" : "Hello",
+        "name" : "inwit"
+      },
+      "kind" : "mapping",
+      "pairs" : 3,
+      "syntaxAccepted" : true
+    }
+  },
+  {
+    "bodyUTF8" : [
+      10,
+      230,
+      173,
+      163,
+      230,
+      150,
+      135,
+      240,
+      159,
+      153,
+      130,
+      32,
+      101,
+      204,
+      129,
+      32,
+      47,
+      32,
+      195,
+      169,
+      10,
+      10,
+      229,
+      176,
+      190,
+      232,
+      161,
+      140,
+      10
+    ],
+    "id" : "unknown-boolean",
+    "legacyAccepted" : true,
+    "legacyDescription" : "Hello",
+    "legacyDisable" : null,
+    "legacyIssues" : [
+
+    ],
+    "legacyName" : "inwit",
+    "yams" : {
+      "fields" : {
+        "description" : "Hello",
+        "name" : "inwit"
+      },
+      "kind" : "mapping",
+      "pairs" : 3,
+      "syntaxAccepted" : true
+    }
+  },
+  {
+    "bodyUTF8" : [
+      10,
+      230,
+      173,
+      163,
+      230,
+      150,
+      135,
+      240,
+      159,
+      153,
+      130,
+      32,
+      101,
+      204,
+      129,
+      32,
+      47,
+      32,
+      195,
+      169,
+      10,
+      10,
+      229,
+      176,
+      190,
+      232,
+      161,
+      140,
+      10
+    ],
+    "id" : "numeric-is-legacy-string",
+    "legacyAccepted" : true,
+    "legacyDescription" : "2026-11-24",
+    "legacyDisable" : null,
+    "legacyIssues" : [
+
+    ],
+    "legacyName" : "123",
+    "yams" : {
+      "fields" : {
+        "description" : "2026-11-24",
+        "name" : "123"
+      },
+      "kind" : "mapping",
+      "pairs" : 2,
+      "syntaxAccepted" : true
+    }
+  },
+  {
+    "bodyUTF8" : [
+      10,
+      230,
+      173,
+      163,
+      230,
+      150,
+      135,
+      240,
+      159,
+      153,
+      130,
+      32,
+      101,
+      204,
+      129,
+      32,
+      47,
+      32,
+      195,
+      169,
+      10,
+      10,
+      229,
+      176,
+      190,
+      232,
+      161,
+      140,
+      10
+    ],
+    "id" : "uppercase-bool-is-string",
+    "legacyAccepted" : true,
+    "legacyDescription" : "TRUE",
+    "legacyDisable" : null,
+    "legacyIssues" : [
+
+    ],
+    "legacyName" : "inwit",
+    "yams" : {
+      "fields" : {
+        "description" : "TRUE",
+        "name" : "inwit"
+      },
+      "kind" : "mapping",
+      "pairs" : 2,
+      "syntaxAccepted" : true
+    }
+  },
+  {
+    "bodyUTF8" : [
+      10,
+      230,
+      173,
+      163,
+      230,
+      150,
+      135,
+      240,
+      159,
+      153,
+      130,
+      32,
+      101,
+      204,
+      129,
+      32,
+      47,
+      32,
+      195,
+      169,
+      10,
+      10,
+      229,
+      176,
+      190,
+      232,
+      161,
+      140,
+      10
+    ],
+    "id" : "plain-trailing-space",
+    "legacyAccepted" : true,
+    "legacyDescription" : "Hello  ",
+    "legacyDisable" : null,
+    "legacyIssues" : [
+
+    ],
+    "legacyName" : "inwit",
+    "yams" : {
+      "fields" : {
+        "description" : "Hello",
+        "name" : "inwit"
+      },
+      "kind" : "mapping",
+      "pairs" : 2,
+      "syntaxAccepted" : true
+    }
+  },
+  {
+    "bodyUTF8" : [
+      10,
+      230,
+      173,
+      163,
+      230,
+      150,
+      135,
+      240,
+      159,
+      153,
+      130,
+      32,
+      101,
+      204,
+      129,
+      32,
+      47,
+      32,
+      195,
+      169,
+      10,
+      10,
+      229,
+      176,
+      190,
+      232,
+      161,
+      140,
+      10
+    ],
+    "id" : "folded-more-indented",
+    "legacyAccepted" : true,
+    "legacyDescription" : "alpha   code beta\n",
+    "legacyDisable" : null,
+    "legacyIssues" : [
+
+    ],
+    "legacyName" : "inwit",
+    "yams" : {
+      "fields" : {
+        "description" : "alpha\n  code\nbeta\n",
+        "name" : "inwit"
+      },
+      "kind" : "mapping",
+      "pairs" : 2,
+      "syntaxAccepted" : true
+    }
+  },
+  {
+    "bodyUTF8" : [
+      10,
+      230,
+      173,
+      163,
+      230,
+      150,
+      135,
+      240,
+      159,
+      153,
+      130,
+      32,
+      101,
+      204,
+      129,
+      32,
+      47,
+      32,
+      195,
+      169,
+      10,
+      10,
+      229,
+      176,
+      190,
+      232,
+      161,
+      140,
+      10
+    ],
+    "id" : "single-unknown-inline-comment",
+    "legacyAccepted" : true,
+    "legacyDescription" : "a # b: &* []",
+    "legacyDisable" : null,
+    "legacyIssues" : [
+
+    ],
+    "legacyName" : "inwit",
+    "yams" : {
+      "fields" : {
+        "description" : "a # b: &* []",
+        "name" : "inwit"
+      },
+      "kind" : "mapping",
+      "pairs" : 2,
+      "syntaxAccepted" : true
+    }
+  },
+  {
+    "bodyUTF8" : [
+      10,
+      230,
+      173,
+      163,
+      230,
+      150,
+      135,
+      240,
+      159,
+      153,
+      130,
+      32,
+      101,
+      204,
+      129,
+      32,
+      47,
+      32,
+      195,
+      169,
+      10,
+      10,
+      229,
+      176,
+      190,
+      232,
+      161,
+      140,
+      10
+    ],
+    "id" : "unknown-list-empty",
+    "legacyAccepted" : true,
+    "legacyDescription" : "Hello",
+    "legacyDisable" : null,
+    "legacyIssues" : [
+
+    ],
+    "legacyName" : "inwit",
+    "yams" : {
+      "fields" : {
+        "description" : "Hello",
+        "name" : "inwit"
+      },
+      "kind" : "mapping",
+      "pairs" : 3,
+      "syntaxAccepted" : true
+    }
+  },
+  {
+    "bodyUTF8" : [
+      230,
+      156,
+      171,
+      229,
+      176,
+      190,
+      240,
+      159,
+      153,
+      130,
+      101,
+      204,
+      129
+    ],
+    "id" : "no-final-newline-body",
+    "legacyAccepted" : true,
+    "legacyDescription" : "Hello",
+    "legacyDisable" : null,
+    "legacyIssues" : [
+
+    ],
+    "legacyName" : "inwit",
+    "yams" : {
+      "fields" : {
+        "description" : "Hello",
+        "name" : "inwit"
+      },
+      "kind" : "mapping",
+      "pairs" : 2,
+      "syntaxAccepted" : true
+    }
+  },
+  {
+    "bodyUTF8" : [
+      10,
+      45,
+      45,
+      45,
+      10,
+      230,
+      173,
+      163,
+      230,
+      150,
+      135,
+      10,
+      45,
+      45,
+      45,
+      10,
+      10
+    ],
+    "id" : "body-delimiter-untouched",
+    "legacyAccepted" : true,
+    "legacyDescription" : "Hello",
+    "legacyDisable" : null,
+    "legacyIssues" : [
+
+    ],
+    "legacyName" : "inwit",
+    "yams" : {
+      "fields" : {
+        "description" : "Hello",
+        "name" : "inwit"
+      },
+      "kind" : "mapping",
+      "pairs" : 2,
+      "syntaxAccepted" : true
+    }
+  },
+  {
+    "bodyUTF8" : [
+
+    ],
+    "id" : "closing-delimiter-eof",
+    "legacyAccepted" : true,
+    "legacyDescription" : "Hello",
+    "legacyDisable" : null,
+    "legacyIssues" : [
+
+    ],
+    "legacyName" : "inwit",
+    "yams" : {
+      "fields" : {
+        "description" : "Hello",
+        "name" : "inwit"
+      },
+      "kind" : "mapping",
+      "pairs" : 2,
+      "syntaxAccepted" : true
+    }
+  },
+  {
+    "bodyUTF8" : [
+      10,
+      230,
+      173,
+      163,
+      230,
+      150,
+      135,
+      240,
+      159,
+      153,
+      130,
+      32,
+      101,
+      204,
+      129,
+      32,
+      47,
+      32,
+      195,
+      169,
+      10,
+      10,
+      229,
+      176,
+      190,
+      232,
+      161,
+      140,
+      10
+    ],
+    "id" : "duplicate-key",
+    "legacyAccepted" : false,
+    "legacyDescription" : "Hello",
+    "legacyDisable" : null,
+    "legacyIssues" : [
+      "YAML frontmatter repeats a key"
+    ],
+    "legacyName" : "inwit",
+    "yams" : {
+      "error" : "Parser: expected all keys to be unique but found the following duplicated key(s): 'name'.\nContext:\nname: inwit\nname: other\ndescription: Hello\n in line 1, column 1\n",
+      "syntaxAccepted" : false
+    }
+  },
+  {
+    "bodyUTF8" : [
+      10,
+      230,
+      173,
+      163,
+      230,
+      150,
+      135,
+      240,
+      159,
+      153,
+      130,
+      32,
+      101,
+      204,
+      129,
+      32,
+      47,
+      32,
+      195,
+      169,
+      10,
+      10,
+      229,
+      176,
+      190,
+      232,
+      161,
+      140,
+      10
+    ],
+    "id" : "duplicate-quoted-spelling",
+    "legacyAccepted" : false,
+    "legacyDescription" : "Hello",
+    "legacyDisable" : null,
+    "legacyIssues" : [
+      "YAML key is not accepted"
+    ],
+    "legacyName" : "inwit",
+    "yams" : {
+      "error" : "Parser: expected all keys to be unique but found the following duplicated key(s): 'name'.\nContext:\nname: inwit\n\"name\": other\ndescription: Hello\n in line 1, column 1\n",
+      "syntaxAccepted" : false
+    }
+  },
+  {
+    "bodyUTF8" : [
+      10,
+      230,
+      173,
+      163,
+      230,
+      150,
+      135,
+      240,
+      159,
+      153,
+      130,
+      32,
+      101,
+      204,
+      129,
+      32,
+      47,
+      32,
+      195,
+      169,
+      10,
+      10,
+      229,
+      176,
+      190,
+      232,
+      161,
+      140,
+      10
+    ],
+    "id" : "duplicate-escaped-spelling",
+    "legacyAccepted" : false,
+    "legacyDescription" : "Hello",
+    "legacyDisable" : null,
+    "legacyIssues" : [
+      "YAML key is not accepted"
+    ],
+    "legacyName" : "inwit",
+    "yams" : {
+      "error" : "Parser: expected all keys to be unique but found the following duplicated key(s): 'name'.\nContext:\nname: inwit\n\"\\u006eame\": other\ndescription: Hello\n in line 1, column 1\n",
+      "syntaxAccepted" : false
+    }
+  },
+  {
+    "bodyUTF8" : [
+      10,
+      230,
+      173,
+      163,
+      230,
+      150,
+      135,
+      240,
+      159,
+      153,
+      130,
+      32,
+      101,
+      204,
+      129,
+      32,
+      47,
+      32,
+      195,
+      169,
+      10,
+      10,
+      229,
+      176,
+      190,
+      232,
+      161,
+      140,
+      10
+    ],
+    "id" : "duplicate-unicode-equivalence",
+    "legacyAccepted" : false,
+    "legacyDescription" : "Hello",
+    "legacyDisable" : null,
+    "legacyIssues" : [
+      "YAML key is not accepted",
+      "YAML key is not accepted"
+    ],
+    "legacyName" : "inwit",
+    "yams" : {
+      "error" : "Parser: expected all keys to be unique but found the following duplicated key(s): 'é'.\nContext:\nname: inwit\ndescription: Hello\n\"é\": one\n\"é\": two\n in line 3, column 1\n",
+      "syntaxAccepted" : false
+    }
+  },
+  {
+    "bodyUTF8" : [
+      10,
+      230,
+      173,
+      163,
+      230,
+      150,
+      135,
+      240,
+      159,
+      153,
+      130,
+      32,
+      101,
+      204,
+      129,
+      32,
+      47,
+      32,
+      195,
+      169,
+      10,
+      10,
+      229,
+      176,
+      190,
+      232,
+      161,
+      140,
+      10
+    ],
+    "id" : "duplicate-case-distinct",
+    "legacyAccepted" : false,
+    "legacyDescription" : "Hello",
+    "legacyDisable" : null,
+    "legacyIssues" : [
+      "YAML frontmatter repeats a key"
+    ],
+    "legacyName" : "inwit",
+    "yams" : {
+      "error" : "Parser: expected all keys to be unique but found the following duplicated key(s): 'Name'.\nContext:\nname: inwit\ndescription: Hello\nName: other\nName: again\n in line 3, column 1\n",
+      "syntaxAccepted" : false
+    }
+  },
+  {
+    "bodyUTF8" : [
+      100,
+      101,
+      115,
+      99,
+      114,
+      105,
+      112,
+      116,
+      105,
+      111,
+      110,
+      58,
+      32,
+      72,
+      101,
+      108,
+      108,
+      111,
+      10,
+      45,
+      45,
+      45,
+      10,
+      10,
+      230,
+      173,
+      163,
+      230,
+      150,
+      135,
+      240,
+      159,
+      153,
+      130,
+      32,
+      101,
+      204,
+      129,
+      32,
+      47,
+      32,
+      195,
+      169,
+      10,
+      10,
+      229,
+      176,
+      190,
+      232,
+      161,
+      140,
+      10
+    ],
+    "id" : "multidocument",
+    "legacyAccepted" : false,
+    "legacyDescription" : null,
+    "legacyDisable" : null,
+    "legacyIssues" : [
+      "YAML key is not accepted"
+    ],
+    "legacyName" : "inwit",
+    "yams" : {
+      "error" : "3:1: error: composer: expected a single document in the stream in line 1, column 1\nbut found another document:\n---\n^",
+      "syntaxAccepted" : false
+    }
+  },
+  {
+    "bodyUTF8" : [
+      10,
+      230,
+      173,
+      163,
+      230,
+      150,
+      135,
+      240,
+      159,
+      153,
+      130,
+      32,
+      101,
+      204,
+      129,
+      32,
+      47,
+      32,
+      195,
+      169,
+      10,
+      10,
+      229,
+      176,
+      190,
+      232,
+      161,
+      140,
+      10
+    ],
+    "id" : "root-scalar",
+    "legacyAccepted" : false,
+    "legacyDescription" : null,
+    "legacyDisable" : null,
+    "legacyIssues" : [
+      "YAML key is not accepted"
+    ],
+    "legacyName" : null,
+    "yams" : {
+      "kind" : "scalar",
+      "syntaxAccepted" : true
+    }
+  },
+  {
+    "bodyUTF8" : [
+      10,
+      230,
+      173,
+      163,
+      230,
+      150,
+      135,
+      240,
+      159,
+      153,
+      130,
+      32,
+      101,
+      204,
+      129,
+      32,
+      47,
+      32,
+      195,
+      169,
+      10,
+      10,
+      229,
+      176,
+      190,
+      232,
+      161,
+      140,
+      10
+    ],
+    "id" : "root-sequence",
+    "legacyAccepted" : false,
+    "legacyDescription" : null,
+    "legacyDisable" : null,
+    "legacyIssues" : [
+      "YAML frontmatter line is not a key",
+      "YAML frontmatter line is not a key"
+    ],
+    "legacyName" : null,
+    "yams" : {
+      "kind" : "sequence",
+      "syntaxAccepted" : true
+    }
+  },
+  {
+    "bodyUTF8" : [
+      10,
+      230,
+      173,
+      163,
+      230,
+      150,
+      135,
+      240,
+      159,
+      153,
+      130,
+      32,
+      101,
+      204,
+      129,
+      32,
+      47,
+      32,
+      195,
+      169,
+      10,
+      10,
+      229,
+      176,
+      190,
+      232,
+      161,
+      140,
+      10
+    ],
+    "id" : "complex-key",
+    "legacyAccepted" : false,
+    "legacyDescription" : null,
+    "legacyDisable" : null,
+    "legacyIssues" : [
+      "YAML key is not accepted",
+      "YAML key is not accepted"
+    ],
+    "legacyName" : null,
+    "yams" : {
+      "fields" : {
+
+      },
+      "kind" : "mapping",
+      "pairs" : 1,
+      "syntaxAccepted" : true
+    }
+  },
+  {
+    "bodyUTF8" : [
+      10,
+      230,
+      173,
+      163,
+      230,
+      150,
+      135,
+      240,
+      159,
+      153,
+      130,
+      32,
+      101,
+      204,
+      129,
+      32,
+      47,
+      32,
+      195,
+      169,
+      10,
+      10,
+      229,
+      176,
+      190,
+      232,
+      161,
+      140,
+      10
+    ],
+    "id" : "mapping-value",
+    "legacyAccepted" : false,
+    "legacyDescription" : "Hello",
+    "legacyDisable" : null,
+    "legacyIssues" : [
+      "YAML frontmatter line is not a key"
+    ],
+    "legacyName" : "inwit",
+    "yams" : {
+      "fields" : {
+        "description" : "Hello",
+        "name" : "inwit"
+      },
+      "kind" : "mapping",
+      "pairs" : 3,
+      "syntaxAccepted" : true
+    }
+  },
+  {
+    "bodyUTF8" : [
+      10,
+      230,
+      173,
+      163,
+      230,
+      150,
+      135,
+      240,
+      159,
+      153,
+      130,
+      32,
+      101,
+      204,
+      129,
+      32,
+      47,
+      32,
+      195,
+      169,
+      10,
+      10,
+      229,
+      176,
+      190,
+      232,
+      161,
+      140,
+      10
+    ],
+    "id" : "flow-mapping",
+    "legacyAccepted" : false,
+    "legacyDescription" : null,
+    "legacyDisable" : null,
+    "legacyIssues" : [
+      "YAML flow or tagged scalar is rejected"
+    ],
+    "legacyName" : "inwit",
+    "yams" : {
+      "fields" : {
+        "name" : "inwit"
+      },
+      "kind" : "mapping",
+      "pairs" : 2,
+      "syntaxAccepted" : true
+    }
+  },
+  {
+    "bodyUTF8" : [
+      10,
+      230,
+      173,
+      163,
+      230,
+      150,
+      135,
+      240,
+      159,
+      153,
+      130,
+      32,
+      101,
+      204,
+      129,
+      32,
+      47,
+      32,
+      195,
+      169,
+      10,
+      10,
+      229,
+      176,
+      190,
+      232,
+      161,
+      140,
+      10
+    ],
+    "id" : "flow-list",
+    "legacyAccepted" : false,
+    "legacyDescription" : "Hello",
+    "legacyDisable" : null,
+    "legacyIssues" : [
+      "YAML flow or tagged scalar is rejected"
+    ],
+    "legacyName" : null,
+    "yams" : {
+      "fields" : {
+        "description" : "Hello"
+      },
+      "kind" : "mapping",
+      "pairs" : 2,
+      "syntaxAccepted" : true
+    }
+  },
+  {
+    "bodyUTF8" : [
+      10,
+      230,
+      173,
+      163,
+      230,
+      150,
+      135,
+      240,
+      159,
+      153,
+      130,
+      32,
+      101,
+      204,
+      129,
+      32,
+      47,
+      32,
+      195,
+      169,
+      10,
+      10,
+      229,
+      176,
+      190,
+      232,
+      161,
+      140,
+      10
+    ],
+    "id" : "name-block-list",
+    "legacyAccepted" : false,
+    "legacyDescription" : "Hello",
+    "legacyDisable" : null,
+    "legacyIssues" : [
+      "YAML scalar is not a string"
+    ],
+    "legacyName" : null,
+    "yams" : {
+      "fields" : {
+        "description" : "Hello"
+      },
+      "kind" : "mapping",
+      "pairs" : 2,
+      "syntaxAccepted" : true
+    }
+  },
+  {
+    "bodyUTF8" : [
+      10,
+      230,
+      173,
+      163,
+      230,
+      150,
+      135,
+      240,
+      159,
+      153,
+      130,
+      32,
+      101,
+      204,
+      129,
+      32,
+      47,
+      32,
+      195,
+      169,
+      10,
+      10,
+      229,
+      176,
+      190,
+      232,
+      161,
+      140,
+      10
+    ],
+    "id" : "description-boolean",
+    "legacyAccepted" : false,
+    "legacyDescription" : null,
+    "legacyDisable" : null,
+    "legacyIssues" : [
+      "YAML scalar is not a string"
+    ],
+    "legacyName" : "inwit",
+    "yams" : {
+      "fields" : {
+        "description" : "true",
+        "name" : "inwit"
+      },
+      "kind" : "mapping",
+      "pairs" : 2,
+      "syntaxAccepted" : true
+    }
+  },
+  {
+    "bodyUTF8" : [
+      10,
+      230,
+      173,
+      163,
+      230,
+      150,
+      135,
+      240,
+      159,
+      153,
+      130,
+      32,
+      101,
+      204,
+      129,
+      32,
+      47,
+      32,
+      195,
+      169,
+      10,
+      10,
+      229,
+      176,
+      190,
+      232,
+      161,
+      140,
+      10
+    ],
+    "id" : "disable-string",
+    "legacyAccepted" : false,
+    "legacyDescription" : "Hello",
+    "legacyDisable" : null,
+    "legacyIssues" : [
+      "SKILL.md disable-model-invocation must be a YAML boolean when present"
+    ],
+    "legacyName" : "inwit",
+    "yams" : {
+      "fields" : {
+        "description" : "Hello",
+        "disable-model-invocation" : "true",
+        "name" : "inwit"
+      },
+      "kind" : "mapping",
+      "pairs" : 3,
+      "syntaxAccepted" : true
+    }
+  },
+  {
+    "bodyUTF8" : [
+      10,
+      230,
+      173,
+      163,
+      230,
+      150,
+      135,
+      240,
+      159,
+      153,
+      130,
+      32,
+      101,
+      204,
+      129,
+      32,
+      47,
+      32,
+      195,
+      169,
+      10,
+      10,
+      229,
+      176,
+      190,
+      232,
+      161,
+      140,
+      10
+    ],
+    "id" : "disable-uppercase",
+    "legacyAccepted" : false,
+    "legacyDescription" : "Hello",
+    "legacyDisable" : null,
+    "legacyIssues" : [
+      "SKILL.md disable-model-invocation must be a YAML boolean when present"
+    ],
+    "legacyName" : "inwit",
+    "yams" : {
+      "fields" : {
+        "description" : "Hello",
+        "disable-model-invocation" : "TRUE",
+        "name" : "inwit"
+      },
+      "kind" : "mapping",
+      "pairs" : 3,
+      "syntaxAccepted" : true
+    }
+  },
+  {
+    "bodyUTF8" : [
+      10,
+      230,
+      173,
+      163,
+      230,
+      150,
+      135,
+      240,
+      159,
+      153,
+      130,
+      32,
+      101,
+      204,
+      129,
+      32,
+      47,
+      32,
+      195,
+      169,
+      10,
+      10,
+      229,
+      176,
+      190,
+      232,
+      161,
+      140,
+      10
+    ],
+    "id" : "description-empty",
+    "legacyAccepted" : false,
+    "legacyDescription" : "",
+    "legacyDisable" : null,
+    "legacyIssues" : [
+      "description is empty"
+    ],
+    "legacyName" : "inwit",
+    "yams" : {
+      "fields" : {
+        "description" : "",
+        "name" : "inwit"
+      },
+      "kind" : "mapping",
+      "pairs" : 2,
+      "syntaxAccepted" : true
+    }
+  },
+  {
+    "bodyUTF8" : [
+      10,
+      230,
+      173,
+      163,
+      230,
+      150,
+      135,
+      240,
+      159,
+      153,
+      130,
+      32,
+      101,
+      204,
+      129,
+      32,
+      47,
+      32,
+      195,
+      169,
+      10,
+      10,
+      229,
+      176,
+      190,
+      232,
+      161,
+      140,
+      10
+    ],
+    "id" : "description-whitespace",
+    "legacyAccepted" : false,
+    "legacyDescription" : "   ",
+    "legacyDisable" : null,
+    "legacyIssues" : [
+      "description is empty"
+    ],
+    "legacyName" : "inwit",
+    "yams" : {
+      "fields" : {
+        "description" : "   ",
+        "name" : "inwit"
+      },
+      "kind" : "mapping",
+      "pairs" : 2,
+      "syntaxAccepted" : true
+    }
+  },
+  {
+    "bodyUTF8" : [
+      10,
+      230,
+      173,
+      163,
+      230,
+      150,
+      135,
+      240,
+      159,
+      153,
+      130,
+      32,
+      101,
+      204,
+      129,
+      32,
+      47,
+      32,
+      195,
+      169,
+      10,
+      10,
+      229,
+      176,
+      190,
+      232,
+      161,
+      140,
+      10
+    ],
+    "id" : "anchor",
+    "legacyAccepted" : false,
+    "legacyDescription" : null,
+    "legacyDisable" : null,
+    "legacyIssues" : [
+      "YAML flow or tagged scalar is rejected"
+    ],
+    "legacyName" : "inwit",
+    "yams" : {
+      "fields" : {
+        "description" : "Hello",
+        "name" : "inwit"
+      },
+      "kind" : "mapping",
+      "pairs" : 2,
+      "syntaxAccepted" : true
+    }
+  },
+  {
+    "bodyUTF8" : [
+      10,
+      230,
+      173,
+      163,
+      230,
+      150,
+      135,
+      240,
+      159,
+      153,
+      130,
+      32,
+      101,
+      204,
+      129,
+      32,
+      47,
+      32,
+      195,
+      169,
+      10,
+      10,
+      229,
+      176,
+      190,
+      232,
+      161,
+      140,
+      10
+    ],
+    "id" : "unused-anchor",
+    "legacyAccepted" : false,
+    "legacyDescription" : "Hello",
+    "legacyDisable" : null,
+    "legacyIssues" : [
+      "YAML flow or tagged scalar is rejected"
+    ],
+    "legacyName" : "inwit",
+    "yams" : {
+      "fields" : {
+        "description" : "Hello",
+        "name" : "inwit"
+      },
+      "kind" : "mapping",
+      "pairs" : 3,
+      "syntaxAccepted" : true
+    }
+  },
+  {
+    "bodyUTF8" : [
+      10,
+      230,
+      173,
+      163,
+      230,
+      150,
+      135,
+      240,
+      159,
+      153,
+      130,
+      32,
+      101,
+      204,
+      129,
+      32,
+      47,
+      32,
+      195,
+      169,
+      10,
+      10,
+      229,
+      176,
+      190,
+      232,
+      161,
+      140,
+      10
+    ],
+    "id" : "alias",
+    "legacyAccepted" : false,
+    "legacyDescription" : null,
+    "legacyDisable" : null,
+    "legacyIssues" : [
+      "YAML flow or tagged scalar is rejected",
+      "YAML flow or tagged scalar is rejected"
+    ],
+    "legacyName" : null,
+    "yams" : {
+      "fields" : {
+        "description" : "inwit",
+        "name" : "inwit"
+      },
+      "kind" : "mapping",
+      "pairs" : 2,
+      "syntaxAccepted" : true
+    }
+  },
+  {
+    "bodyUTF8" : [
+      10,
+      230,
+      173,
+      163,
+      230,
+      150,
+      135,
+      240,
+      159,
+      153,
+      130,
+      32,
+      101,
+      204,
+      129,
+      32,
+      47,
+      32,
+      195,
+      169,
+      10,
+      10,
+      229,
+      176,
+      190,
+      232,
+      161,
+      140,
+      10
+    ],
+    "id" : "undefined-alias",
+    "legacyAccepted" : false,
+    "legacyDescription" : null,
+    "legacyDisable" : null,
+    "legacyIssues" : [
+      "YAML flow or tagged scalar is rejected"
+    ],
+    "legacyName" : "inwit",
+    "yams" : {
+      "error" : "2:14: error: composer: found undefined alias:\ndescription: *missing\n             ^",
+      "syntaxAccepted" : false
+    }
+  },
+  {
+    "bodyUTF8" : [
+      10,
+      230,
+      173,
+      163,
+      230,
+      150,
+      135,
+      240,
+      159,
+      153,
+      130,
+      32,
+      101,
+      204,
+      129,
+      32,
+      47,
+      32,
+      195,
+      169,
+      10,
+      10,
+      229,
+      176,
+      190,
+      232,
+      161,
+      140,
+      10
+    ],
+    "id" : "merge",
+    "legacyAccepted" : false,
+    "legacyDescription" : "Hello",
+    "legacyDisable" : null,
+    "legacyIssues" : [
+      "YAML flow or tagged scalar is rejected",
+      "YAML key is not accepted"
+    ],
+    "legacyName" : "inwit",
+    "yams" : {
+      "fields" : {
+        "description" : "Hello",
+        "name" : "inwit"
+      },
+      "kind" : "mapping",
+      "pairs" : 4,
+      "syntaxAccepted" : true
+    }
+  },
+  {
+    "bodyUTF8" : [
+      10,
+      230,
+      173,
+      163,
+      230,
+      150,
+      135,
+      240,
+      159,
+      153,
+      130,
+      32,
+      101,
+      204,
+      129,
+      32,
+      47,
+      32,
+      195,
+      169,
+      10,
+      10,
+      229,
+      176,
+      190,
+      232,
+      161,
+      140,
+      10
+    ],
+    "id" : "custom-tag",
+    "legacyAccepted" : false,
+    "legacyDescription" : null,
+    "legacyDisable" : null,
+    "legacyIssues" : [
+      "YAML flow or tagged scalar is rejected"
+    ],
+    "legacyName" : "inwit",
+    "yams" : {
+      "fields" : {
+        "description" : "Hello",
+        "name" : "inwit"
+      },
+      "kind" : "mapping",
+      "pairs" : 2,
+      "syntaxAccepted" : true
+    }
+  },
+  {
+    "bodyUTF8" : [
+      10,
+      230,
+      173,
+      163,
+      230,
+      150,
+      135,
+      240,
+      159,
+      153,
+      130,
+      32,
+      101,
+      204,
+      129,
+      32,
+      47,
+      32,
+      195,
+      169,
+      10,
+      10,
+      229,
+      176,
+      190,
+      232,
+      161,
+      140,
+      10
+    ],
+    "id" : "explicit-string-tag",
+    "legacyAccepted" : false,
+    "legacyDescription" : null,
+    "legacyDisable" : null,
+    "legacyIssues" : [
+      "YAML flow or tagged scalar is rejected"
+    ],
+    "legacyName" : "inwit",
+    "yams" : {
+      "fields" : {
+        "description" : "Hello",
+        "name" : "inwit"
+      },
+      "kind" : "mapping",
+      "pairs" : 2,
+      "syntaxAccepted" : true
+    }
+  },
+  {
+    "bodyUTF8" : [
+      10,
+      230,
+      173,
+      163,
+      230,
+      150,
+      135,
+      240,
+      159,
+      153,
+      130,
+      32,
+      101,
+      204,
+      129,
+      32,
+      47,
+      32,
+      195,
+      169,
+      10,
+      10,
+      229,
+      176,
+      190,
+      232,
+      161,
+      140,
+      10
+    ],
+    "id" : "nonspecific-tag",
+    "legacyAccepted" : false,
+    "legacyDescription" : null,
+    "legacyDisable" : null,
+    "legacyIssues" : [
+      "YAML flow or tagged scalar is rejected"
+    ],
+    "legacyName" : "inwit",
+    "yams" : {
+      "fields" : {
+        "description" : "Hello",
+        "name" : "inwit"
+      },
+      "kind" : "mapping",
+      "pairs" : 2,
+      "syntaxAccepted" : true
+    }
+  },
+  {
+    "bodyUTF8" : [
+      10,
+      230,
+      173,
+      163,
+      230,
+      150,
+      135,
+      240,
+      159,
+      153,
+      130,
+      32,
+      101,
+      204,
+      129,
+      32,
+      47,
+      32,
+      195,
+      169,
+      10,
+      10,
+      229,
+      176,
+      190,
+      232,
+      161,
+      140,
+      10
+    ],
+    "id" : "tagged-root",
+    "legacyAccepted" : false,
+    "legacyDescription" : "Hello",
+    "legacyDisable" : null,
+    "legacyIssues" : [
+      "YAML key is not accepted"
+    ],
+    "legacyName" : "inwit",
+    "yams" : {
+      "fields" : {
+        "description" : "Hello",
+        "name" : "inwit"
+      },
+      "kind" : "mapping",
+      "pairs" : 2,
+      "syntaxAccepted" : true
+    }
+  },
+  {
+    "bodyUTF8" : [
+      10,
+      230,
+      173,
+      163,
+      230,
+      150,
+      135,
+      240,
+      159,
+      153,
+      130,
+      32,
+      101,
+      204,
+      129,
+      32,
+      47,
+      32,
+      195,
+      169,
+      10,
+      10,
+      229,
+      176,
+      190,
+      232,
+      161,
+      140,
+      10
+    ],
+    "id" : "quoted-key",
+    "legacyAccepted" : false,
+    "legacyDescription" : "Hello",
+    "legacyDisable" : null,
+    "legacyIssues" : [
+      "YAML key is not accepted"
+    ],
+    "legacyName" : null,
+    "yams" : {
+      "fields" : {
+        "description" : "Hello",
+        "name" : "inwit"
+      },
+      "kind" : "mapping",
+      "pairs" : 2,
+      "syntaxAccepted" : true
+    }
+  },
+  {
+    "bodyUTF8" : [
+      10,
+      230,
+      173,
+      163,
+      230,
+      150,
+      135,
+      240,
+      159,
+      153,
+      130,
+      32,
+      101,
+      204,
+      129,
+      32,
+      47,
+      32,
+      195,
+      169,
+      10,
+      10,
+      229,
+      176,
+      190,
+      232,
+      161,
+      140,
+      10
+    ],
+    "id" : "unicode-key",
+    "legacyAccepted" : false,
+    "legacyDescription" : "Hello",
+    "legacyDisable" : null,
+    "legacyIssues" : [
+      "YAML key is not accepted"
+    ],
+    "legacyName" : "inwit",
+    "yams" : {
+      "fields" : {
+        "description" : "Hello",
+        "name" : "inwit"
+      },
+      "kind" : "mapping",
+      "pairs" : 3,
+      "syntaxAccepted" : true
+    }
+  },
+  {
+    "bodyUTF8" : [
+      10,
+      230,
+      173,
+      163,
+      230,
+      150,
+      135,
+      240,
+      159,
+      153,
+      130,
+      32,
+      101,
+      204,
+      129,
+      32,
+      47,
+      32,
+      195,
+      169,
+      10,
+      10,
+      229,
+      176,
+      190,
+      232,
+      161,
+      140,
+      10
+    ],
+    "id" : "comment-line",
+    "legacyAccepted" : false,
+    "legacyDescription" : "Hello",
+    "legacyDisable" : null,
+    "legacyIssues" : [
+      "YAML key is not accepted"
+    ],
+    "legacyName" : "inwit",
+    "yams" : {
+      "fields" : {
+        "description" : "Hello",
+        "name" : "inwit"
+      },
+      "kind" : "mapping",
+      "pairs" : 2,
+      "syntaxAccepted" : true
+    }
+  },
+  {
+    "bodyUTF8" : [
+      10,
+      230,
+      173,
+      163,
+      230,
+      150,
+      135,
+      240,
+      159,
+      153,
+      130,
+      32,
+      101,
+      204,
+      129,
+      32,
+      47,
+      32,
+      195,
+      169,
+      10,
+      10,
+      229,
+      176,
+      190,
+      232,
+      161,
+      140,
+      10
+    ],
+    "id" : "inline-comment",
+    "legacyAccepted" : false,
+    "legacyDescription" : null,
+    "legacyDisable" : null,
+    "legacyIssues" : [
+      "YAML flow or tagged scalar is rejected"
+    ],
+    "legacyName" : "inwit",
+    "yams" : {
+      "fields" : {
+        "description" : "Hello",
+        "name" : "inwit"
+      },
+      "kind" : "mapping",
+      "pairs" : 2,
+      "syntaxAccepted" : true
+    }
+  },
+  {
+    "bodyUTF8" : [
+      10,
+      230,
+      173,
+      163,
+      230,
+      150,
+      135,
+      240,
+      159,
+      153,
+      130,
+      32,
+      101,
+      204,
+      129,
+      32,
+      47,
+      32,
+      195,
+      169,
+      10,
+      10,
+      229,
+      176,
+      190,
+      232,
+      161,
+      140,
+      10
+    ],
+    "id" : "blank-line",
+    "legacyAccepted" : false,
+    "legacyDescription" : "Hello",
+    "legacyDisable" : null,
+    "legacyIssues" : [
+      "YAML frontmatter line is not a key"
+    ],
+    "legacyName" : "inwit",
+    "yams" : {
+      "fields" : {
+        "description" : "Hello",
+        "name" : "inwit"
+      },
+      "kind" : "mapping",
+      "pairs" : 2,
+      "syntaxAccepted" : true
+    }
+  },
+  {
+    "bodyUTF8" : [
+      10,
+      230,
+      173,
+      163,
+      230,
+      150,
+      135,
+      240,
+      159,
+      153,
+      130,
+      32,
+      101,
+      204,
+      129,
+      32,
+      47,
+      32,
+      195,
+      169,
+      10,
+      10,
+      229,
+      176,
+      190,
+      232,
+      161,
+      140,
+      10
+    ],
+    "id" : "tab",
+    "legacyAccepted" : false,
+    "legacyDescription" : null,
+    "legacyDisable" : null,
+    "legacyIssues" : [
+      "YAML frontmatter contains a tab"
+    ],
+    "legacyName" : "inwit",
+    "yams" : {
+      "fields" : {
+        "description" : "Hello",
+        "name" : "inwit"
+      },
+      "kind" : "mapping",
+      "pairs" : 2,
+      "syntaxAccepted" : true
+    }
+  },
+  {
+    "bodyUTF8" : [
+      10,
+      230,
+      173,
+      163,
+      230,
+      150,
+      135,
+      240,
+      159,
+      153,
+      130,
+      32,
+      101,
+      204,
+      129,
+      32,
+      47,
+      32,
+      195,
+      169,
+      10,
+      10,
+      229,
+      176,
+      190,
+      232,
+      161,
+      140,
+      10
+    ],
+    "id" : "no-space-after-colon",
+    "legacyAccepted" : false,
+    "legacyDescription" : "Hello",
+    "legacyDisable" : null,
+    "legacyIssues" : [
+      "YAML key is not accepted"
+    ],
+    "legacyName" : null,
+    "yams" : {
+      "error" : "2:12: error: scanner: mapping values are not allowed in this context:\ndescription: Hello\n           ^",
+      "syntaxAccepted" : false
+    }
+  },
+  {
+    "bodyUTF8" : [
+      10,
+      230,
+      173,
+      163,
+      230,
+      150,
+      135,
+      240,
+      159,
+      153,
+      130,
+      32,
+      101,
+      204,
+      129,
+      32,
+      47,
+      32,
+      195,
+      169,
+      10,
+      10,
+      229,
+      176,
+      190,
+      232,
+      161,
+      140,
+      10
+    ],
+    "id" : "escape-unicode",
+    "legacyAccepted" : false,
+    "legacyDescription" : null,
+    "legacyDisable" : null,
+    "legacyIssues" : [
+      "YAML double-quoted escape is rejected"
+    ],
+    "legacyName" : "inwit",
+    "yams" : {
+      "fields" : {
+        "description" : "Hello",
+        "name" : "inwit"
+      },
+      "kind" : "mapping",
+      "pairs" : 2,
+      "syntaxAccepted" : true
+    }
+  },
+  {
+    "bodyUTF8" : [
+      10,
+      230,
+      173,
+      163,
+      230,
+      150,
+      135,
+      240,
+      159,
+      153,
+      130,
+      32,
+      101,
+      204,
+      129,
+      32,
+      47,
+      32,
+      195,
+      169,
+      10,
+      10,
+      229,
+      176,
+      190,
+      232,
+      161,
+      140,
+      10
+    ],
+    "id" : "unclosed-double",
+    "legacyAccepted" : false,
+    "legacyDescription" : null,
+    "legacyDisable" : null,
+    "legacyIssues" : [
+      "YAML double-quoted string is not closed"
+    ],
+    "legacyName" : "inwit",
+    "yams" : {
+      "error" : "3:1: error: scanner: while scanning a quoted scalar in line 2, column 14\nfound unexpected end of stream:\ndescription: \"Hello\n^",
+      "syntaxAccepted" : false
+    }
+  },
+  {
+    "bodyUTF8" : [
+      10,
+      230,
+      173,
+      163,
+      230,
+      150,
+      135,
+      240,
+      159,
+      153,
+      130,
+      32,
+      101,
+      204,
+      129,
+      32,
+      47,
+      32,
+      195,
+      169,
+      10,
+      10,
+      229,
+      176,
+      190,
+      232,
+      161,
+      140,
+      10
+    ],
+    "id" : "unclosed-single",
+    "legacyAccepted" : false,
+    "legacyDescription" : null,
+    "legacyDisable" : null,
+    "legacyIssues" : [
+      "YAML single-quoted string is not closed"
+    ],
+    "legacyName" : "inwit",
+    "yams" : {
+      "error" : "3:1: error: scanner: while scanning a quoted scalar in line 2, column 14\nfound unexpected end of stream:\ndescription: 'Hello\n^",
+      "syntaxAccepted" : false
+    }
+  },
+  {
+    "bodyUTF8" : [
+      10,
+      230,
+      173,
+      163,
+      230,
+      150,
+      135,
+      240,
+      159,
+      153,
+      130,
+      32,
+      101,
+      204,
+      129,
+      32,
+      47,
+      32,
+      195,
+      169,
+      10,
+      10,
+      229,
+      176,
+      190,
+      232,
+      161,
+      140,
+      10
+    ],
+    "id" : "block-keep",
+    "legacyAccepted" : false,
+    "legacyDescription" : null,
+    "legacyDisable" : null,
+    "legacyIssues" : [
+      "YAML flow or tagged scalar is rejected",
+      "YAML frontmatter line is not a key"
+    ],
+    "legacyName" : "inwit",
+    "yams" : {
+      "fields" : {
+        "description" : "Hello\n",
+        "name" : "inwit"
+      },
+      "kind" : "mapping",
+      "pairs" : 2,
+      "syntaxAccepted" : true
+    }
+  },
+  {
+    "bodyUTF8" : [
+      10,
+      230,
+      173,
+      163,
+      230,
+      150,
+      135,
+      240,
+      159,
+      153,
+      130,
+      32,
+      101,
+      204,
+      129,
+      32,
+      47,
+      32,
+      195,
+      169,
+      10,
+      10,
+      229,
+      176,
+      190,
+      232,
+      161,
+      140,
+      10
+    ],
+    "id" : "block-indent-indicator",
+    "legacyAccepted" : false,
+    "legacyDescription" : null,
+    "legacyDisable" : null,
+    "legacyIssues" : [
+      "YAML flow or tagged scalar is rejected",
+      "YAML frontmatter line is not a key"
+    ],
+    "legacyName" : "inwit",
+    "yams" : {
+      "fields" : {
+        "description" : "Hello\n",
+        "name" : "inwit"
+      },
+      "kind" : "mapping",
+      "pairs" : 2,
+      "syntaxAccepted" : true
+    }
+  },
+  {
+    "bodyUTF8" : [
+      10,
+      230,
+      173,
+      163,
+      230,
+      150,
+      135,
+      240,
+      159,
+      153,
+      130,
+      32,
+      101,
+      204,
+      129,
+      32,
+      47,
+      32,
+      195,
+      169,
+      10,
+      10,
+      229,
+      176,
+      190,
+      232,
+      161,
+      140,
+      10
+    ],
+    "id" : "bare-unicode-value",
+    "legacyAccepted" : false,
+    "legacyDescription" : null,
+    "legacyDisable" : null,
+    "legacyIssues" : [
+      "YAML plain scalar is rejected"
+    ],
+    "legacyName" : "inwit",
+    "yams" : {
+      "fields" : {
+        "description" : "你好",
+        "name" : "inwit"
+      },
+      "kind" : "mapping",
+      "pairs" : 2,
+      "syntaxAccepted" : true
+    }
+  },
+  {
+    "bodyUTF8" : [
+      10,
+      230,
+      173,
+      163,
+      230,
+      150,
+      135,
+      240,
+      159,
+      153,
+      130,
+      32,
+      101,
+      204,
+      129,
+      32,
+      47,
+      32,
+      195,
+      169,
+      10,
+      10,
+      229,
+      176,
+      190,
+      232,
+      161,
+      140,
+      10
+    ],
+    "id" : "list-bool",
+    "legacyAccepted" : false,
+    "legacyDescription" : "Hello",
+    "legacyDisable" : null,
+    "legacyIssues" : [
+      "YAML list items must be strings"
+    ],
+    "legacyName" : "inwit",
+    "yams" : {
+      "fields" : {
+        "description" : "Hello",
+        "name" : "inwit"
+      },
+      "kind" : "mapping",
+      "pairs" : 3,
+      "syntaxAccepted" : true
+    }
+  },
+  {
+    "bodyUTF8" : [
+      10,
+      230,
+      173,
+      163,
+      230,
+      150,
+      135,
+      240,
+      159,
+      153,
+      130,
+      32,
+      101,
+      204,
+      129,
+      32,
+      47,
+      32,
+      195,
+      169,
+      10,
+      10,
+      229,
+      176,
+      190,
+      232,
+      161,
+      140,
+      10
+    ],
+    "id" : "bad-indentation",
+    "legacyAccepted" : false,
+    "legacyDescription" : null,
+    "legacyDisable" : null,
+    "legacyIssues" : [
+      "YAML block scalar is not indented deeply enough"
+    ],
+    "legacyName" : "inwit",
+    "yams" : {
+      "error" : "4:3: error: parser: while parsing a block mapping in line 1, column 1\ndid not find expected key:\n  two\n  ^",
+      "syntaxAccepted" : false
+    }
+  },
+  {
+    "bodyUTF8" : [
+      10,
+      230,
+      173,
+      163,
+      230,
+      150,
+      135,
+      240,
+      159,
+      153,
+      130,
+      32,
+      101,
+      204,
+      129,
+      32,
+      47,
+      32,
+      195,
+      169,
+      10,
+      10,
+      229,
+      176,
+      190,
+      232,
+      161,
+      140,
+      10
+    ],
+    "id" : "forbidden-scalar-null",
+    "legacyAccepted" : false,
+    "legacyDescription" : null,
+    "legacyDisable" : null,
+    "legacyIssues" : [
+      "YAML scalar is not a legal boolean or string"
+    ],
+    "legacyName" : "inwit",
+    "yams" : {
+      "fields" : {
+        "description" : "null",
+        "name" : "inwit"
+      },
+      "kind" : "mapping",
+      "pairs" : 2,
+      "syntaxAccepted" : true
+    }
+  },
+  {
+    "bodyUTF8" : [
+      10,
+      230,
+      173,
+      163,
+      230,
+      150,
+      135,
+      240,
+      159,
+      153,
+      130,
+      32,
+      101,
+      204,
+      129,
+      32,
+      47,
+      32,
+      195,
+      169,
+      10,
+      10,
+      229,
+      176,
+      190,
+      232,
+      161,
+      140,
+      10
+    ],
+    "id" : "forbidden-scalar-~",
+    "legacyAccepted" : false,
+    "legacyDescription" : null,
+    "legacyDisable" : null,
+    "legacyIssues" : [
+      "YAML scalar is not a legal boolean or string"
+    ],
+    "legacyName" : "inwit",
+    "yams" : {
+      "fields" : {
+        "description" : "~",
+        "name" : "inwit"
+      },
+      "kind" : "mapping",
+      "pairs" : 2,
+      "syntaxAccepted" : true
+    }
+  },
+  {
+    "bodyUTF8" : [
+      10,
+      230,
+      173,
+      163,
+      230,
+      150,
+      135,
+      240,
+      159,
+      153,
+      130,
+      32,
+      101,
+      204,
+      129,
+      32,
+      47,
+      32,
+      195,
+      169,
+      10,
+      10,
+      229,
+      176,
+      190,
+      232,
+      161,
+      140,
+      10
+    ],
+    "id" : "forbidden-scalar-yes",
+    "legacyAccepted" : false,
+    "legacyDescription" : null,
+    "legacyDisable" : null,
+    "legacyIssues" : [
+      "YAML scalar is not a legal boolean or string"
+    ],
+    "legacyName" : "inwit",
+    "yams" : {
+      "fields" : {
+        "description" : "yes",
+        "name" : "inwit"
+      },
+      "kind" : "mapping",
+      "pairs" : 2,
+      "syntaxAccepted" : true
+    }
+  },
+  {
+    "bodyUTF8" : [
+      10,
+      230,
+      173,
+      163,
+      230,
+      150,
+      135,
+      240,
+      159,
+      153,
+      130,
+      32,
+      101,
+      204,
+      129,
+      32,
+      47,
+      32,
+      195,
+      169,
+      10,
+      10,
+      229,
+      176,
+      190,
+      232,
+      161,
+      140,
+      10
+    ],
+    "id" : "forbidden-scalar-no",
+    "legacyAccepted" : false,
+    "legacyDescription" : null,
+    "legacyDisable" : null,
+    "legacyIssues" : [
+      "YAML scalar is not a legal boolean or string"
+    ],
+    "legacyName" : "inwit",
+    "yams" : {
+      "fields" : {
+        "description" : "no",
+        "name" : "inwit"
+      },
+      "kind" : "mapping",
+      "pairs" : 2,
+      "syntaxAccepted" : true
+    }
+  },
+  {
+    "bodyUTF8" : [
+      10,
+      230,
+      173,
+      163,
+      230,
+      150,
+      135,
+      240,
+      159,
+      153,
+      130,
+      32,
+      101,
+      204,
+      129,
+      32,
+      47,
+      32,
+      195,
+      169,
+      10,
+      10,
+      229,
+      176,
+      190,
+      232,
+      161,
+      140,
+      10
+    ],
+    "id" : "forbidden-scalar-on",
+    "legacyAccepted" : false,
+    "legacyDescription" : null,
+    "legacyDisable" : null,
+    "legacyIssues" : [
+      "YAML scalar is not a legal boolean or string"
+    ],
+    "legacyName" : "inwit",
+    "yams" : {
+      "fields" : {
+        "description" : "on",
+        "name" : "inwit"
+      },
+      "kind" : "mapping",
+      "pairs" : 2,
+      "syntaxAccepted" : true
+    }
+  },
+  {
+    "bodyUTF8" : [
+      10,
+      230,
+      173,
+      163,
+      230,
+      150,
+      135,
+      240,
+      159,
+      153,
+      130,
+      32,
+      101,
+      204,
+      129,
+      32,
+      47,
+      32,
+      195,
+      169,
+      10,
+      10,
+      229,
+      176,
+      190,
+      232,
+      161,
+      140,
+      10
+    ],
+    "id" : "forbidden-scalar-off",
+    "legacyAccepted" : false,
+    "legacyDescription" : null,
+    "legacyDisable" : null,
+    "legacyIssues" : [
+      "YAML scalar is not a legal boolean or string"
+    ],
+    "legacyName" : "inwit",
+    "yams" : {
+      "fields" : {
+        "description" : "off",
+        "name" : "inwit"
+      },
+      "kind" : "mapping",
+      "pairs" : 2,
+      "syntaxAccepted" : true
+    }
+  },
+  {
+    "bodyUTF8" : [
+      110,
+      97,
+      109,
+      101,
+      58,
+      32,
+      105,
+      110,
+      119,
+      105,
+      116,
+      10,
+      45,
+      45,
+      45,
+      10,
+      230,
+      173,
+      163,
+      230,
+      150,
+      135,
+      240,
+      159,
+      153,
+      130,
+      10
+    ],
+    "id" : "missing-opening",
+    "legacyAccepted" : false,
+    "legacyDescription" : null,
+    "legacyDisable" : null,
+    "legacyIssues" : [
+      "YAML frontmatter must open with ---"
+    ],
+    "legacyName" : null,
+    "yams" : {
+      "skipped" : "outer delimiter\/control fixture"
+    }
+  },
+  {
+    "bodyUTF8" : [
+      45,
+      45,
+      45,
+      10,
+      110,
+      97,
+      109,
+      101,
+      58,
+      32,
+      105,
+      110,
+      119,
+      105,
+      116,
+      10,
+      110,
+      111,
+      32,
+      99,
+      108,
+      111,
+      115,
+      101
+    ],
+    "id" : "unclosed-frontmatter",
+    "legacyAccepted" : false,
+    "legacyDescription" : null,
+    "legacyDisable" : null,
+    "legacyIssues" : [
+      "YAML frontmatter is not closed"
+    ],
+    "legacyName" : null,
+    "yams" : {
+      "skipped" : "outer delimiter\/control fixture"
+    }
+  },
+  {
+    "bodyUTF8" : [
+      98,
+      111,
+      100,
+      121,
+      13,
+      10
+    ],
+    "id" : "cr-body",
+    "legacyAccepted" : false,
+    "legacyDescription" : null,
+    "legacyDisable" : null,
+    "legacyIssues" : [
+      "YAML frontmatter contains CR or NUL"
+    ],
+    "legacyName" : null,
+    "yams" : {
+      "skipped" : "outer delimiter\/control fixture"
+    }
+  },
+  {
+    "bodyUTF8" : [
+      98,
+      111,
+      100,
+      121,
+      0
+    ],
+    "id" : "nul-body",
+    "legacyAccepted" : false,
+    "legacyDescription" : null,
+    "legacyDisable" : null,
+    "legacyIssues" : [
+      "YAML frontmatter contains CR or NUL"
+    ],
+    "legacyName" : null,
+    "yams" : {
+      "skipped" : "outer delimiter\/control fixture"
+    }
+  },
+  {
+    "bodyUTF8" : [
+      98,
+      111,
+      100,
+      121,
+      10
+    ],
+    "id" : "cr-head",
+    "legacyAccepted" : false,
+    "legacyDescription" : null,
+    "legacyDisable" : null,
+    "legacyIssues" : [
+      "YAML frontmatter contains CR or NUL"
+    ],
+    "legacyName" : null,
+    "yams" : {
+      "skipped" : "outer delimiter\/control fixture"
+    }
+  }
+]

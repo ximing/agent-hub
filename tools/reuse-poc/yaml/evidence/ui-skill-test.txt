@@ -1,0 +1,81 @@
+[0/1] Planning build
+Building for debugging...
+[0/9] Write sources
+[4/9] Write swift-version--58304C5D6DBC2206.txt
+[6/11] Emitting module AgentHubCore
+[7/11] Compiling AgentHubCore DeploymentCore.swift
+[8/13] Emitting module AgentHubUI
+[9/13] Compiling AgentHubUI AssetEditorModel.swift
+[10/16] Compiling AgentHubAppUI SettingsView.swift
+[11/16] Compiling AgentHubAppUI RevisionHistoryView.swift
+[12/16] Emitting module AgentHubAppUI
+[12/17] Write Objects.LinkFileList
+[14/21] Compiling AgentHubUITests DraftTransitionIntegrationTests.swift
+[15/21] Compiling AgentHubUITests DraftTransitionCoordinatorTests.swift
+[16/21] Compiling AgentHubUITests SessionCredentialTests.swift
+[17/21] Emitting module AgentHubUITests
+[17/21] Linking AgentHub
+[18/21] Write Objects.LinkFileList
+[19/21] Applying AgentHub
+[20/21] Linking AgentHubMacPackageTests
+Build complete! (8.12s)
+Test Suite 'Selected tests' started at 2026-11-24 00:18:22.013.
+Test Suite 'AgentHubMacPackageTests.xctest' started at 2026-11-24 00:18:22.014.
+Test Suite 'AssetEditorModelTests' started at 2026-11-24 00:18:22.014.
+Test Case '-[AgentHubUITests.AssetEditorModelTests testOpeningSkillRevisionLoadsEveryFile]' started.
+Test Case '-[AgentHubUITests.AssetEditorModelTests testOpeningSkillRevisionLoadsEveryFile]' passed (0.006 seconds).
+Test Case '-[AgentHubUITests.AssetEditorModelTests testRevisionConflictPreservesBodyContentAndBase]' started.
+Test Case '-[AgentHubUITests.AssetEditorModelTests testRevisionConflictPreservesBodyContentAndBase]' passed (0.001 seconds).
+Test Case '-[AgentHubUITests.AssetEditorModelTests testSkillSaveUsesRawUTF8SHA256AndByteLength]' started.
+Test Case '-[AgentHubUITests.AssetEditorModelTests testSkillSaveUsesRawUTF8SHA256AndByteLength]' passed (0.001 seconds).
+Test Suite 'AssetEditorModelTests' passed at 2026-11-24 00:18:22.023.
+	 Executed 3 tests, with 0 failures (0 unexpected) in 0.008 (0.008) seconds
+Test Suite 'SkillPackageEditingTests' started at 2026-11-24 00:18:22.023.
+Test Case '-[AgentHubUITests.SkillPackageEditingTests testEditingPreservesMetadataUTF8AndExecutableFlag]' started.
+Test Case '-[AgentHubUITests.SkillPackageEditingTests testEditingPreservesMetadataUTF8AndExecutableFlag]' passed (0.001 seconds).
+Test Case '-[AgentHubUITests.SkillPackageEditingTests testFrontmatterDelegatesCoreDialectAndPreservesBody]' started.
+Test Case '-[AgentHubUITests.SkillPackageEditingTests testFrontmatterDelegatesCoreDialectAndPreservesBody]' passed (0.000 seconds).
+Test Case '-[AgentHubUITests.SkillPackageEditingTests testIntakeMessagesKeepChineseMappingAndTransportText]' started.
+Test Case '-[AgentHubUITests.SkillPackageEditingTests testIntakeMessagesKeepChineseMappingAndTransportText]' passed (0.000 seconds).
+Test Case '-[AgentHubUITests.SkillPackageEditingTests testPreviewAppendsOrderedCoreStructuralDiagnostics]' started.
+Test Case '-[AgentHubUITests.SkillPackageEditingTests testPreviewAppendsOrderedCoreStructuralDiagnostics]' passed (0.000 seconds).
+Test Case '-[AgentHubUITests.SkillPackageEditingTests testPreviewKeepsParserThenSlugThenDescriptionIssueOrder]' started.
+Test Case '-[AgentHubUITests.SkillPackageEditingTests testPreviewKeepsParserThenSlugThenDescriptionIssueOrder]' passed (0.000 seconds).
+Test Suite 'SkillPackageEditingTests' passed at 2026-11-24 00:18:22.024.
+	 Executed 5 tests, with 0 failures (0 unexpected) in 0.001 (0.001) seconds
+Test Suite 'SkillPackageEditorDraftTests' started at 2026-11-24 00:18:22.024.
+Test Case '-[AgentHubUITests.SkillPackageEditorDraftTests testDirectBodyEditsExposeLimitsAndPreventSavingWithoutDiscardingText]' started.
+Test Case '-[AgentHubUITests.SkillPackageEditorDraftTests testDirectBodyEditsExposeLimitsAndPreventSavingWithoutDiscardingText]' passed (0.080 seconds).
+Test Case '-[AgentHubUITests.SkillPackageEditorDraftTests testFailedEditsPreserveDraftSelectionBodyAndContent]' started.
+Test Case '-[AgentHubUITests.SkillPackageEditorDraftTests testFailedEditsPreserveDraftSelectionBodyAndContent]' passed (0.025 seconds).
+Test Suite 'SkillPackageEditorDraftTests' passed at 2026-11-24 00:18:22.129.
+	 Executed 2 tests, with 0 failures (0 unexpected) in 0.104 (0.105) seconds
+Test Suite 'TypedAssetCreationTests' started at 2026-11-24 00:18:22.129.
+Test Case '-[AgentHubUITests.TypedAssetCreationTests testEmptySkillDescriptionDoesNotSave]' started.
+Test Case '-[AgentHubUITests.TypedAssetCreationTests testEmptySkillDescriptionDoesNotSave]' passed (0.001 seconds).
+Test Case '-[AgentHubUITests.TypedAssetCreationTests testInjectedImporterAdoptsLocalPackageAndReportsGitHubFailure]' started.
+Test Case '-[AgentHubUITests.TypedAssetCreationTests testInjectedImporterAdoptsLocalPackageAndReportsGitHubFailure]' passed (0.004 seconds).
+Test Case '-[AgentHubUITests.TypedAssetCreationTests testNewCommandPreservesCommandSemanticsAndNativeEntry]' started.
+Test Case '-[AgentHubUITests.TypedAssetCreationTests testNewCommandPreservesCommandSemanticsAndNativeEntry]' passed (0.001 seconds).
+Test Case '-[AgentHubUITests.TypedAssetCreationTests testNewRulePreservesConditionalFieldsAndTargets]' started.
+Test Case '-[AgentHubUITests.TypedAssetCreationTests testNewRulePreservesConditionalFieldsAndTargets]' passed (0.002 seconds).
+Test Case '-[AgentHubUITests.TypedAssetCreationTests testNewSkillCreatesSkillWithValidDefaultMarkdownAndRawUTF8Digest]' started.
+Test Case '-[AgentHubUITests.TypedAssetCreationTests testNewSkillCreatesSkillWithValidDefaultMarkdownAndRawUTF8Digest]' passed (0.002 seconds).
+Test Case '-[AgentHubUITests.TypedAssetCreationTests testRemovingSkillMarkdownKeepsTheFile]' started.
+Test Case '-[AgentHubUITests.TypedAssetCreationTests testRemovingSkillMarkdownKeepsTheFile]' passed (0.001 seconds).
+Test Case '-[AgentHubUITests.TypedAssetCreationTests testSkillDraftSavesMarkdownAndExecutableScriptWithIndependentDigests]' started.
+Test Case '-[AgentHubUITests.TypedAssetCreationTests testSkillDraftSavesMarkdownAndExecutableScriptWithIndependentDigests]' passed (0.003 seconds).
+Test Case '-[AgentHubUITests.TypedAssetCreationTests testSkillPreviewRejectsNameMismatchAndDoesNotSave]' started.
+Test Case '-[AgentHubUITests.TypedAssetCreationTests testSkillPreviewRejectsNameMismatchAndDoesNotSave]' passed (0.001 seconds).
+Test Case '-[AgentHubUITests.TypedAssetCreationTests testSkillRevisionConflictRetainsDraftAndExplicitRetryOnlyCreatesRevision]' started.
+Test Case '-[AgentHubUITests.TypedAssetCreationTests testSkillRevisionConflictRetainsDraftAndExplicitRetryOnlyCreatesRevision]' passed (0.005 seconds).
+Test Suite 'TypedAssetCreationTests' passed at 2026-11-24 00:18:22.148.
+	 Executed 9 tests, with 0 failures (0 unexpected) in 0.018 (0.019) seconds
+Test Suite 'AgentHubMacPackageTests.xctest' passed at 2026-11-24 00:18:22.148.
+	 Executed 19 tests, with 0 failures (0 unexpected) in 0.132 (0.133) seconds
+Test Suite 'Selected tests' passed at 2026-11-24 00:18:22.148.
+	 Executed 19 tests, with 0 failures (0 unexpected) in 0.132 (0.135) seconds
+◇ Test run started.
+↳ Testing Library Version: 1400
+↳ Target Platform: arm64e-apple-macos14.0
+✔ Test run with 0 tests in 0 suites passed after 0.001 seconds.

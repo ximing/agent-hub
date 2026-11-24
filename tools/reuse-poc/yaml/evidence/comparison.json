@@ -1,0 +1,495 @@
+{
+  "counts": {
+    "both-reject": 11,
+    "old-invalid-yams-syntax-accepted": 37,
+    "outer-only": 5,
+    "valid-field-difference": 2,
+    "valid-field-match": 22
+  },
+  "unexpectedLegacyOrBody": [],
+  "matrix": [
+    {
+      "id": "plain",
+      "status": "valid-field-match",
+      "fieldsMatch": true
+    },
+    {
+      "id": "double-quoted",
+      "status": "valid-field-match",
+      "fieldsMatch": true
+    },
+    {
+      "id": "single-quoted",
+      "status": "valid-field-match",
+      "fieldsMatch": true
+    },
+    {
+      "id": "escaped",
+      "status": "valid-field-match",
+      "fieldsMatch": true
+    },
+    {
+      "id": "boolean-true",
+      "status": "valid-field-match",
+      "fieldsMatch": true
+    },
+    {
+      "id": "boolean-false",
+      "status": "valid-field-match",
+      "fieldsMatch": true
+    },
+    {
+      "id": "block->",
+      "status": "valid-field-match",
+      "fieldsMatch": true
+    },
+    {
+      "id": "block->-",
+      "status": "valid-field-match",
+      "fieldsMatch": true
+    },
+    {
+      "id": "block-|",
+      "status": "valid-field-match",
+      "fieldsMatch": true
+    },
+    {
+      "id": "block-|-",
+      "status": "valid-field-match",
+      "fieldsMatch": true
+    },
+    {
+      "id": "folded-paragraph",
+      "status": "valid-field-match",
+      "fieldsMatch": true
+    },
+    {
+      "id": "folded-colon",
+      "status": "valid-field-match",
+      "fieldsMatch": true
+    },
+    {
+      "id": "unknown-list",
+      "status": "valid-field-match",
+      "fieldsMatch": true
+    },
+    {
+      "id": "unknown-key-without-list",
+      "status": "valid-field-match",
+      "fieldsMatch": true
+    },
+    {
+      "id": "unknown-boolean",
+      "status": "valid-field-match",
+      "fieldsMatch": true
+    },
+    {
+      "id": "numeric-is-legacy-string",
+      "status": "valid-field-match",
+      "fieldsMatch": true
+    },
+    {
+      "id": "uppercase-bool-is-string",
+      "status": "valid-field-match",
+      "fieldsMatch": true
+    },
+    {
+      "id": "plain-trailing-space",
+      "status": "valid-field-difference",
+      "fieldsMatch": false
+    },
+    {
+      "id": "folded-more-indented",
+      "status": "valid-field-difference",
+      "fieldsMatch": false
+    },
+    {
+      "id": "single-unknown-inline-comment",
+      "status": "valid-field-match",
+      "fieldsMatch": true
+    },
+    {
+      "id": "unknown-list-empty",
+      "status": "valid-field-match",
+      "fieldsMatch": true
+    },
+    {
+      "id": "no-final-newline-body",
+      "status": "valid-field-match",
+      "fieldsMatch": true
+    },
+    {
+      "id": "body-delimiter-untouched",
+      "status": "valid-field-match",
+      "fieldsMatch": true
+    },
+    {
+      "id": "closing-delimiter-eof",
+      "status": "valid-field-match",
+      "fieldsMatch": true
+    },
+    {
+      "id": "duplicate-key",
+      "status": "both-reject",
+      "fieldsMatch": null
+    },
+    {
+      "id": "duplicate-quoted-spelling",
+      "status": "both-reject",
+      "fieldsMatch": null
+    },
+    {
+      "id": "duplicate-escaped-spelling",
+      "status": "both-reject",
+      "fieldsMatch": null
+    },
+    {
+      "id": "duplicate-unicode-equivalence",
+      "status": "both-reject",
+      "fieldsMatch": null
+    },
+    {
+      "id": "duplicate-case-distinct",
+      "status": "both-reject",
+      "fieldsMatch": null
+    },
+    {
+      "id": "multidocument",
+      "status": "both-reject",
+      "fieldsMatch": null
+    },
+    {
+      "id": "root-scalar",
+      "status": "old-invalid-yams-syntax-accepted",
+      "fieldsMatch": null
+    },
+    {
+      "id": "root-sequence",
+      "status": "old-invalid-yams-syntax-accepted",
+      "fieldsMatch": null
+    },
+    {
+      "id": "complex-key",
+      "status": "old-invalid-yams-syntax-accepted",
+      "fieldsMatch": null
+    },
+    {
+      "id": "mapping-value",
+      "status": "old-invalid-yams-syntax-accepted",
+      "fieldsMatch": null
+    },
+    {
+      "id": "flow-mapping",
+      "status": "old-invalid-yams-syntax-accepted",
+      "fieldsMatch": null
+    },
+    {
+      "id": "flow-list",
+      "status": "old-invalid-yams-syntax-accepted",
+      "fieldsMatch": null
+    },
+    {
+      "id": "name-block-list",
+      "status": "old-invalid-yams-syntax-accepted",
+      "fieldsMatch": null
+    },
+    {
+      "id": "description-boolean",
+      "status": "old-invalid-yams-syntax-accepted",
+      "fieldsMatch": null
+    },
+    {
+      "id": "disable-string",
+      "status": "old-invalid-yams-syntax-accepted",
+      "fieldsMatch": null
+    },
+    {
+      "id": "disable-uppercase",
+      "status": "old-invalid-yams-syntax-accepted",
+      "fieldsMatch": null
+    },
+    {
+      "id": "description-empty",
+      "status": "old-invalid-yams-syntax-accepted",
+      "fieldsMatch": null
+    },
+    {
+      "id": "description-whitespace",
+      "status": "old-invalid-yams-syntax-accepted",
+      "fieldsMatch": null
+    },
+    {
+      "id": "anchor",
+      "status": "old-invalid-yams-syntax-accepted",
+      "fieldsMatch": null
+    },
+    {
+      "id": "unused-anchor",
+      "status": "old-invalid-yams-syntax-accepted",
+      "fieldsMatch": null
+    },
+    {
+      "id": "alias",
+      "status": "old-invalid-yams-syntax-accepted",
+      "fieldsMatch": null
+    },
+    {
+      "id": "undefined-alias",
+      "status": "both-reject",
+      "fieldsMatch": null
+    },
+    {
+      "id": "merge",
+      "status": "old-invalid-yams-syntax-accepted",
+      "fieldsMatch": null
+    },
+    {
+      "id": "custom-tag",
+      "status": "old-invalid-yams-syntax-accepted",
+      "fieldsMatch": null
+    },
+    {
+      "id": "explicit-string-tag",
+      "status": "old-invalid-yams-syntax-accepted",
+      "fieldsMatch": null
+    },
+    {
+      "id": "nonspecific-tag",
+      "status": "old-invalid-yams-syntax-accepted",
+      "fieldsMatch": null
+    },
+    {
+      "id": "tagged-root",
+      "status": "old-invalid-yams-syntax-accepted",
+      "fieldsMatch": null
+    },
+    {
+      "id": "quoted-key",
+      "status": "old-invalid-yams-syntax-accepted",
+      "fieldsMatch": null
+    },
+    {
+      "id": "unicode-key",
+      "status": "old-invalid-yams-syntax-accepted",
+      "fieldsMatch": null
+    },
+    {
+      "id": "comment-line",
+      "status": "old-invalid-yams-syntax-accepted",
+      "fieldsMatch": null
+    },
+    {
+      "id": "inline-comment",
+      "status": "old-invalid-yams-syntax-accepted",
+      "fieldsMatch": null
+    },
+    {
+      "id": "blank-line",
+      "status": "old-invalid-yams-syntax-accepted",
+      "fieldsMatch": null
+    },
+    {
+      "id": "tab",
+      "status": "old-invalid-yams-syntax-accepted",
+      "fieldsMatch": null
+    },
+    {
+      "id": "no-space-after-colon",
+      "status": "both-reject",
+      "fieldsMatch": null
+    },
+    {
+      "id": "escape-unicode",
+      "status": "old-invalid-yams-syntax-accepted",
+      "fieldsMatch": null
+    },
+    {
+      "id": "unclosed-double",
+      "status": "both-reject",
+      "fieldsMatch": null
+    },
+    {
+      "id": "unclosed-single",
+      "status": "both-reject",
+      "fieldsMatch": null
+    },
+    {
+      "id": "block-keep",
+      "status": "old-invalid-yams-syntax-accepted",
+      "fieldsMatch": null
+    },
+    {
+      "id": "block-indent-indicator",
+      "status": "old-invalid-yams-syntax-accepted",
+      "fieldsMatch": null
+    },
+    {
+      "id": "bare-unicode-value",
+      "status": "old-invalid-yams-syntax-accepted",
+      "fieldsMatch": null
+    },
+    {
+      "id": "list-bool",
+      "status": "old-invalid-yams-syntax-accepted",
+      "fieldsMatch": null
+    },
+    {
+      "id": "bad-indentation",
+      "status": "both-reject",
+      "fieldsMatch": null
+    },
+    {
+      "id": "forbidden-scalar-null",
+      "status": "old-invalid-yams-syntax-accepted",
+      "fieldsMatch": null
+    },
+    {
+      "id": "forbidden-scalar-~",
+      "status": "old-invalid-yams-syntax-accepted",
+      "fieldsMatch": null
+    },
+    {
+      "id": "forbidden-scalar-yes",
+      "status": "old-invalid-yams-syntax-accepted",
+      "fieldsMatch": null
+    },
+    {
+      "id": "forbidden-scalar-no",
+      "status": "old-invalid-yams-syntax-accepted",
+      "fieldsMatch": null
+    },
+    {
+      "id": "forbidden-scalar-on",
+      "status": "old-invalid-yams-syntax-accepted",
+      "fieldsMatch": null
+    },
+    {
+      "id": "forbidden-scalar-off",
+      "status": "old-invalid-yams-syntax-accepted",
+      "fieldsMatch": null
+    },
+    {
+      "id": "missing-opening",
+      "status": "outer-only",
+      "fieldsMatch": null
+    },
+    {
+      "id": "unclosed-frontmatter",
+      "status": "outer-only",
+      "fieldsMatch": null
+    },
+    {
+      "id": "cr-body",
+      "status": "outer-only",
+      "fieldsMatch": null
+    },
+    {
+      "id": "nul-body",
+      "status": "outer-only",
+      "fieldsMatch": null
+    },
+    {
+      "id": "cr-head",
+      "status": "outer-only",
+      "fieldsMatch": null
+    }
+  ],
+  "resources": {
+    "depth-128": {
+      "exit": 0,
+      "seconds": 0.121,
+      "sampledPeakRSSKiB": 6192,
+      "watchdog": null,
+      "result": {
+        "admission": "passed-byte-gate",
+        "case": "depth-128",
+        "headBytes": 267,
+        "yams": {
+          "fieldUTF8Lengths": {},
+          "kind": "mapping",
+          "pairs": 1,
+          "syntaxAccepted": true
+        }
+      }
+    },
+    "depth-1100": {
+      "exit": 0,
+      "seconds": 0.147,
+      "sampledPeakRSSKiB": 6368,
+      "watchdog": null,
+      "result": {
+        "admission": "passed-byte-gate",
+        "case": "depth-1100",
+        "headBytes": 2211,
+        "yams": {
+          "error": "1:9: error: parser: while parsing in line 1, column 9\nMaximum nesting level reached, set with yaml_set_max_nest_level()):\nextra: [[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[",
+          "syntaxAccepted": false
+        }
+      }
+    },
+    "aliases-512": {
+      "exit": 0,
+      "seconds": 0.136,
+      "sampledPeakRSSKiB": 3664,
+      "watchdog": null,
+      "result": {
+        "admission": "passed-byte-gate",
+        "case": "aliases-512",
+        "headBytes": 2069,
+        "yams": {
+          "fieldUTF8Lengths": {},
+          "kind": "mapping",
+          "pairs": 2,
+          "syntaxAccepted": true
+        }
+      }
+    },
+    "alias-dag-8": {
+      "exit": 0,
+      "seconds": 0.19,
+      "sampledPeakRSSKiB": 6176,
+      "watchdog": null,
+      "result": {
+        "admission": "passed-byte-gate",
+        "case": "alias-dag-8",
+        "headBytes": 240,
+        "yams": {
+          "fieldUTF8Lengths": {},
+          "kind": "mapping",
+          "pairs": 9,
+          "syntaxAccepted": true
+        }
+      }
+    },
+    "bytes-at-limit": {
+      "exit": 0,
+      "seconds": 0.387,
+      "sampledPeakRSSKiB": 12688,
+      "watchdog": null,
+      "result": {
+        "admission": "passed-byte-gate",
+        "case": "bytes-at-limit",
+        "headBytes": 1048576,
+        "yams": {
+          "fieldUTF8Lengths": {
+            "description": 1048563
+          },
+          "kind": "mapping",
+          "pairs": 1,
+          "syntaxAccepted": true
+        }
+      }
+    },
+    "bytes-over-limit": {
+      "exit": 0,
+      "seconds": 0.331,
+      "sampledPeakRSSKiB": 9344,
+      "watchdog": null,
+      "result": {
+        "admission": "rejected-before-yams",
+        "case": "bytes-over-limit",
+        "headBytes": 1048577
+      }
+    }
+  }
+}

@@ -1,0 +1,43 @@
+[0/1] Planning build
+Building for debugging...
+[0/6] Write sources
+[1/7] Copying fixtures.json
+[3/7] Write swift-version--58304C5D6DBC2206.txt
+[5/9] Emitting module AgentHubCore
+[6/9] Compiling AgentHubCore DeploymentCore.swift
+[6/11] Write Objects.LinkFileList
+[8/13] Emitting module SkillYAMLPOCTests
+[9/13] Compiling SkillYAMLPOCTests ValidationTests.swift
+[9/13] Write Objects.LinkFileList
+[10/13] Linking yaml-shadow
+[11/13] Applying yaml-shadow
+[12/13] Linking SkillYAMLPOCPackageTests
+Build complete! (8.78s)
+Test Suite 'All tests' started at 2026-11-24 00:14:02.960.
+Test Suite 'SkillYAMLPOCPackageTests.xctest' started at 2026-11-24 00:14:02.962.
+Test Suite 'ValidationTests' started at 2026-11-24 00:14:02.962.
+Test Case '-[SkillYAMLPOCTests.ValidationTests testAliasAlreadyDereferencedBeforePublicInspection]' started.
+Test Case '-[SkillYAMLPOCTests.ValidationTests testAliasAlreadyDereferencedBeforePublicInspection]' passed (0.004 seconds).
+Test Case '-[SkillYAMLPOCTests.ValidationTests testComposeDropsUnusedAnchorButRetainedParserKeepsItUntilRelease]' started.
+Test Case '-[SkillYAMLPOCTests.ValidationTests testComposeDropsUnusedAnchorButRetainedParserKeepsItUntilRelease]' passed (0.000 seconds).
+Test Case '-[SkillYAMLPOCTests.ValidationTests testDefaultResolverDiffersFromLegacyStringRules]' started.
+Test Case '-[SkillYAMLPOCTests.ValidationTests testDefaultResolverDiffersFromLegacyStringRules]' passed (0.001 seconds).
+Test Case '-[SkillYAMLPOCTests.ValidationTests testDuplicateIdentityAndTagProvenance]' started.
+Test Case '-[SkillYAMLPOCTests.ValidationTests testDuplicateIdentityAndTagProvenance]' passed (0.000 seconds).
+Test Case '-[SkillYAMLPOCTests.ValidationTests testLegacyAcceptanceAndExactBytes]' started.
+Test Case '-[SkillYAMLPOCTests.ValidationTests testLegacyAcceptanceAndExactBytes]' passed (0.003 seconds).
+Test Case '-[SkillYAMLPOCTests.ValidationTests testPublicSingleRootRejectsMultipleDocumentsAndExposesNodeKinds]' started.
+Test Case '-[SkillYAMLPOCTests.ValidationTests testPublicSingleRootRejectsMultipleDocumentsAndExposesNodeKinds]' passed (0.001 seconds).
+Test Case '-[SkillYAMLPOCTests.ValidationTests testShadowComparisonRecordsCompatibilityGaps]' started.
+Test Case '-[SkillYAMLPOCTests.ValidationTests testShadowComparisonRecordsCompatibilityGaps]' passed (0.004 seconds).
+Test Suite 'ValidationTests' passed at 2026-11-24 00:14:02.976.
+	 Executed 7 tests, with 0 failures (0 unexpected) in 0.013 (0.014) seconds
+Test Suite 'SkillYAMLPOCPackageTests.xctest' passed at 2026-11-24 00:14:02.976.
+	 Executed 7 tests, with 0 failures (0 unexpected) in 0.013 (0.014) seconds
+Test Suite 'All tests' passed at 2026-11-24 00:14:02.976.
+	 Executed 7 tests, with 0 failures (0 unexpected) in 0.013 (0.017) seconds
+SHADOW matches=22 differences=["plain-trailing-space", "folded-more-indented"] broadened=37 rejected=11
+◇ Test run started.
+↳ Testing Library Version: 1400
+↳ Target Platform: arm64e-apple-macos14.0
+✔ Test run with 0 tests in 0 suites passed after 0.001 seconds.

@@ -1,0 +1,51 @@
+poc-test-initial.log
+Fetching https://github.com/dduan/TOMLDecoder.git from cache
+Fetching https://github.com/jpsim/Yams.git
+[1/11910] Fetching yams
+/Users/ximing/project/mygithub/agent-hub/tools/reuse-poc/yaml/Tests/SkillYAMLPOCTests/ValidationTests.swift:97:13: error: global function 'XCTAssertEqual(_:_:_:file:line:)' requires that 'Mark' conform to 'Equatable'
+    |             `- error: global function 'XCTAssertEqual(_:_:_:file:line:)' requires that 'Mark' conform to 'Equatable'
+/Users/ximing/project/mygithub/agent-hub/tools/reuse-poc/yaml/Tests/SkillYAMLPOCTests/ValidationTests.swift:119:9: error: global function 'XCTAssertEqual(_:_:_:file:line:)' requires that 'Mark' conform to 'Equatable'
+    |         `- error: global function 'XCTAssertEqual(_:_:_:file:line:)' requires that 'Mark' conform to 'Equatable'
+error: fatalError
+
+poc-test-second.log
+/Users/ximing/project/mygithub/agent-hub/tools/reuse-poc/yaml/Tests/SkillYAMLPOCTests/ValidationTests.swift:33: error: -[SkillYAMLPOCTests.ValidationTests testLegacyAcceptanceAndExactBytes] : XCTAssertEqual failed: ("[100, 101, 115, 99, 114, 105, 112, 116, 105, 111, 110, 58, 32, 72, 101, 108, 108, 111, 10, 45, 45, 45, 10, 10, 230, 173, 163, 230, 150, 135, 240, 159, 153, 130, 32, 101, 204, 129, 32, 47, 32, 195, 169, 10, 10, 229, 176, 190, 232, 161, 140, 10]") is not equal to ("[10, 230, 173, 163, 230, 150, 135, 240, 159, 153, 130, 32, 101, 204, 129, 32, 47, 32, 195, 169, 10, 10, 229, 176, 190, 232, 161, 140, 10]") - multidocument
+/Users/ximing/project/mygithub/agent-hub/tools/reuse-poc/yaml/Tests/SkillYAMLPOCTests/ValidationTests.swift:48: error: -[SkillYAMLPOCTests.ValidationTests testShadowComparisonRecordsCompatibilityGaps] : XCTUnwrap failed: threw error "Parser: expected all keys to be unique but found the following duplicated key(s): 'name'.
+/Users/ximing/project/mygithub/agent-hub/tools/reuse-poc/yaml/Tests/SkillYAMLPOCTests/ValidationTests.swift:48: error: -[SkillYAMLPOCTests.ValidationTests testShadowComparisonRecordsCompatibilityGaps] : XCTUnwrap failed: threw error "Parser: expected all keys to be unique but found the following duplicated key(s): 'name'.
+/Users/ximing/project/mygithub/agent-hub/tools/reuse-poc/yaml/Tests/SkillYAMLPOCTests/ValidationTests.swift:48: error: -[SkillYAMLPOCTests.ValidationTests testShadowComparisonRecordsCompatibilityGaps] : XCTUnwrap failed: threw error "Parser: expected all keys to be unique but found the following duplicated key(s): 'name'.
+/Users/ximing/project/mygithub/agent-hub/tools/reuse-poc/yaml/Tests/SkillYAMLPOCTests/ValidationTests.swift:48: error: -[SkillYAMLPOCTests.ValidationTests testShadowComparisonRecordsCompatibilityGaps] : XCTUnwrap failed: threw error "Parser: expected all keys to be unique but found the following duplicated key(s): 'é'.
+/Users/ximing/project/mygithub/agent-hub/tools/reuse-poc/yaml/Tests/SkillYAMLPOCTests/ValidationTests.swift:48: error: -[SkillYAMLPOCTests.ValidationTests testShadowComparisonRecordsCompatibilityGaps] : XCTUnwrap failed: threw error "Parser: expected all keys to be unique but found the following duplicated key(s): 'Name'.
+/Users/ximing/project/mygithub/agent-hub/tools/reuse-poc/yaml/Tests/SkillYAMLPOCTests/ValidationTests.swift:48: error: -[SkillYAMLPOCTests.ValidationTests testShadowComparisonRecordsCompatibilityGaps] : XCTUnwrap failed: threw error "3:1: error: composer: expected a single document in the stream in line 1, column 1
+/Users/ximing/project/mygithub/agent-hub/tools/reuse-poc/yaml/Tests/SkillYAMLPOCTests/ValidationTests.swift:48: error: -[SkillYAMLPOCTests.ValidationTests testShadowComparisonRecordsCompatibilityGaps] : XCTUnwrap failed: threw error "2:14: error: composer: found undefined alias:
+/Users/ximing/project/mygithub/agent-hub/tools/reuse-poc/yaml/Tests/SkillYAMLPOCTests/ValidationTests.swift:48: error: -[SkillYAMLPOCTests.ValidationTests testShadowComparisonRecordsCompatibilityGaps] : XCTUnwrap failed: threw error "2:12: error: scanner: mapping values are not allowed in this context:
+/Users/ximing/project/mygithub/agent-hub/tools/reuse-poc/yaml/Tests/SkillYAMLPOCTests/ValidationTests.swift:48: error: -[SkillYAMLPOCTests.ValidationTests testShadowComparisonRecordsCompatibilityGaps] : XCTUnwrap failed: threw error "3:1: error: scanner: while scanning a quoted scalar in line 2, column 14
+/Users/ximing/project/mygithub/agent-hub/tools/reuse-poc/yaml/Tests/SkillYAMLPOCTests/ValidationTests.swift:48: error: -[SkillYAMLPOCTests.ValidationTests testShadowComparisonRecordsCompatibilityGaps] : XCTUnwrap failed: threw error "3:1: error: scanner: while scanning a quoted scalar in line 2, column 14
+/Users/ximing/project/mygithub/agent-hub/tools/reuse-poc/yaml/Tests/SkillYAMLPOCTests/ValidationTests.swift:48: error: -[SkillYAMLPOCTests.ValidationTests testShadowComparisonRecordsCompatibilityGaps] : XCTUnwrap failed: threw error "4:3: error: parser: while parsing a block mapping in line 1, column 1
+	 Executed 7 tests, with 12 failures (11 unexpected) in 0.177 (0.177) seconds
+	 Executed 7 tests, with 12 failures (11 unexpected) in 0.177 (0.177) seconds
+	 Executed 7 tests, with 12 failures (11 unexpected) in 0.177 (0.178) seconds
+
+poc-test-third.log
+/Users/ximing/project/mygithub/agent-hub/tools/reuse-poc/yaml/Tests/SkillYAMLPOCTests/ValidationTests.swift:33: error: -[SkillYAMLPOCTests.ValidationTests testLegacyAcceptanceAndExactBytes] : XCTAssertEqual failed: ("[100, 101, 115, 99, 114, 105, 112, 116, 105, 111, 110, 58, 32, 72, 101, 108, 108, 111, 10, 45, 45, 45, 10, 10, 230, 173, 163, 230, 150, 135, 240, 159, 153, 130, 32, 101, 204, 129, 32, 47, 32, 195, 169, 10, 10, 229, 176, 190, 232, 161, 140, 10]") is not equal to ("[10, 230, 173, 163, 230, 150, 135, 240, 159, 153, 130, 32, 101, 204, 129, 32, 47, 32, 195, 169, 10, 10, 229, 176, 190, 232, 161, 140, 10]") - multidocument
+	 Executed 7 tests, with 1 failure (0 unexpected) in 0.214 (0.216) seconds
+	 Executed 7 tests, with 1 failure (0 unexpected) in 0.214 (0.216) seconds
+	 Executed 7 tests, with 1 failure (0 unexpected) in 0.214 (0.217) seconds
+
+core-skill.log
+Fetching https://github.com/dduan/TOMLDecoder.git from cache
+/Users/ximing/project/mygithub/agent-hub/swift/AgentHubCore/Tests/AgentHubCoreTests/DeploymentCoreTests.swift:399:40: error: instance method 'makeIterator' is unavailable from asynchronous contexts
+     |                                        `- error: instance method 'makeIterator' is unavailable from asynchronous contexts
+error: fatalError
+
+ui-skill.log
+Fetching https://github.com/dduan/TOMLDecoder.git from cache
+/Users/ximing/project/mygithub/agent-hub/apps/macos/Sources/AgentHubUI/Models.swift:1489:44: error: 'self' used in property access 'editor' before all stored properties are initialized
+     |                                            `- error: 'self' used in property access 'editor' before all stored properties are initialized
+/Users/ximing/project/mygithub/agent-hub/apps/macos/Sources/AgentHubUI/Models.swift:1489:44: error: 'self' used in property access 'editor' before all stored properties are initialized
+     |                                            `- error: 'self' used in property access 'editor' before all stored properties are initialized
+error: fatalError
+
+existing-core.log
+Fetching https://github.com/dduan/TOMLDecoder.git from cache
+warning: 'tomldecoder': skipping cache due to an error: Couldn’t fetch updates from remote repositories:
+    fatal: unable to access 'https://github.com/dduan/TOMLDecoder.git/': Error in the HTTP2 framing layer

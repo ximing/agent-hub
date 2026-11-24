@@ -1,0 +1,96 @@
+[0/1] Planning build
+Building for debugging...
+[0/5] Write sources
+[2/5] Write swift-version--58304C5D6DBC2206.txt
+[4/7] Emitting module AgentHubCore
+[5/7] Compiling AgentHubCore DeploymentCore.swift
+[6/10] Emitting module AgentHubCoreTests
+[7/10] Compiling AgentHubCoreTests CredentialStoreTests.swift
+[8/10] Compiling AgentHubCoreTests DeploymentCoreTests.swift
+[8/10] Write Objects.LinkFileList
+[9/10] Linking AgentHubCorePackageTests
+Build complete! (4.26s)
+Test Suite 'Selected tests' started at 2026-11-24 00:18:18.199.
+Test Suite 'AgentHubCorePackageTests.xctest' started at 2026-11-24 00:18:18.201.
+Test Suite 'BoundedHTTPTransportTests' started at 2026-11-24 00:18:18.201.
+Test Case '-[AgentHubCoreTests.BoundedHTTPTransportTests testAlreadyCancelledReadDoesNotStartRequest]' started.
+Test Case '-[AgentHubCoreTests.BoundedHTTPTransportTests testAlreadyCancelledReadDoesNotStartRequest]' passed (0.007 seconds).
+Test Case '-[AgentHubCoreTests.BoundedHTTPTransportTests testCancellationCancelsActiveTaskAndPreservesCancellation]' started.
+Test Case '-[AgentHubCoreTests.BoundedHTTPTransportTests testCancellationCancelsActiveTaskAndPreservesCancellation]' passed (0.005 seconds).
+Test Case '-[AgentHubCoreTests.BoundedHTTPTransportTests testCancellationCompletionAndLimitRacesSettleExactlyOnce]' started.
+Test Case '-[AgentHubCoreTests.BoundedHTTPTransportTests testCancellationCompletionAndLimitRacesSettleExactlyOnce]' passed (0.065 seconds).
+Test Case '-[AgentHubCoreTests.BoundedHTTPTransportTests testDeadlineCancelsEvenWhenServerNeverCompletes]' started.
+Test Case '-[AgentHubCoreTests.BoundedHTTPTransportTests testDeadlineCancelsEvenWhenServerNeverCompletes]' passed (0.086 seconds).
+Test Case '-[AgentHubCoreTests.BoundedHTTPTransportTests testFalseHighContentLengthUsesHeaderRejectionAndCancels]' started.
+Test Case '-[AgentHubCoreTests.BoundedHTTPTransportTests testFalseHighContentLengthUsesHeaderRejectionAndCancels]' passed (0.001 seconds).
+Test Case '-[AgentHubCoreTests.BoundedHTTPTransportTests testFalseLowContentLengthCannotBypassChunkLimitAndCancelsProducer]' started.
+Test Case '-[AgentHubCoreTests.BoundedHTTPTransportTests testFalseLowContentLengthCannotBypassChunkLimitAndCancelsProducer]' passed (0.060 seconds).
+Test Case '-[AgentHubCoreTests.BoundedHTTPTransportTests testFourPurposesUseIndependentEphemeralSessionsAndStripExternalPAT]' started.
+Test Case '-[AgentHubCoreTests.BoundedHTTPTransportTests testFourPurposesUseIndependentEphemeralSessionsAndStripExternalPAT]' passed (0.110 seconds).
+Test Case '-[AgentHubCoreTests.BoundedHTTPTransportTests testGitHubCancellationStaysCancellation]' started.
+Test Case '-[AgentHubCoreTests.BoundedHTTPTransportTests testGitHubCancellationStaysCancellation]' passed (0.000 seconds).
+Test Case '-[AgentHubCoreTests.BoundedHTTPTransportTests testGitHubRateLimitMetadataIsPreservedWithoutRetry]' started.
+Test Case '-[AgentHubCoreTests.BoundedHTTPTransportTests testGitHubRateLimitMetadataIsPreservedWithoutRetry]' passed (0.057 seconds).
+Test Case '-[AgentHubCoreTests.BoundedHTTPTransportTests testGitHubSourceUsesRealInjectedTransportAndIndependentTreeBudget]' started.
+Test Case '-[AgentHubCoreTests.BoundedHTTPTransportTests testGitHubSourceUsesRealInjectedTransportAndIndependentTreeBudget]' passed (0.133 seconds).
+Test Case '-[AgentHubCoreTests.BoundedHTTPTransportTests testGitHubTreeAndBlobOverrunCancelAtTheirOwnBudgets]' started.
+Test Case '-[AgentHubCoreTests.BoundedHTTPTransportTests testGitHubTreeAndBlobOverrunCancelAtTheirOwnBudgets]' passed (0.108 seconds).
+Test Case '-[AgentHubCoreTests.BoundedHTTPTransportTests testHubAPIClientAndLegacyTransportPreserveCancellationWithoutArtifactBudget]' started.
+Test Case '-[AgentHubCoreTests.BoundedHTTPTransportTests testHubAPIClientAndLegacyTransportPreserveCancellationWithoutArtifactBudget]' passed (0.029 seconds).
+Test Case '-[AgentHubCoreTests.BoundedHTTPTransportTests testInvalidBudgetsAndExternalInsecureOrCredentialURLsNeverStart]' started.
+Test Case '-[AgentHubCoreTests.BoundedHTTPTransportTests testInvalidBudgetsAndExternalInsecureOrCredentialURLsNeverStart]' passed (0.000 seconds).
+Test Case '-[AgentHubCoreTests.BoundedHTTPTransportTests testMissingContentLengthCountsActualDeliveredBody]' started.
+Test Case '-[AgentHubCoreTests.BoundedHTTPTransportTests testMissingContentLengthCountsActualDeliveredBody]' passed (0.079 seconds).
+Test Case '-[AgentHubCoreTests.BoundedHTTPTransportTests testNoLengthChunkOverrunCancelsBeforeRemainingChunks]' started.
+Test Case '-[AgentHubCoreTests.BoundedHTTPTransportTests testNoLengthChunkOverrunCancelsBeforeRemainingChunks]' passed (0.058 seconds).
+Test Case '-[AgentHubCoreTests.BoundedHTTPTransportTests testNonHTTPResponseIsRejectedAndCancelled]' started.
+Test Case '-[AgentHubCoreTests.BoundedHTTPTransportTests testNonHTTPResponseIsRejectedAndCancelled]' passed (0.001 seconds).
+Test Case '-[AgentHubCoreTests.BoundedHTTPTransportTests testProductionHubNetworkFailureRetainsSafeReasonCode]' started.
+Test Case '-[AgentHubCoreTests.BoundedHTTPTransportTests testProductionHubNetworkFailureRetainsSafeReasonCode]' passed (0.028 seconds).
+Test Case '-[AgentHubCoreTests.BoundedHTTPTransportTests testURLSessionTimeoutAndCancellationErrorsStayTyped]' started.
+Test Case '-[AgentHubCoreTests.BoundedHTTPTransportTests testURLSessionTimeoutAndCancellationErrorsStayTyped]' passed (0.058 seconds).
+Test Suite 'BoundedHTTPTransportTests' passed at 2026-11-24 00:18:19.088.
+	 Executed 18 tests, with 0 failures (0 unexpected) in 0.886 (0.887) seconds
+Test Suite 'SkillPackageTests' started at 2026-11-24 00:18:19.088.
+Test Case '-[AgentHubCoreTests.SkillPackageTests testDraftValidationOrdersStructuralIssuesAndKeepsFrontmatterEditable]' started.
+Test Case '-[AgentHubCoreTests.SkillPackageTests testDraftValidationOrdersStructuralIssuesAndKeepsFrontmatterEditable]' passed (0.000 seconds).
+Test Case '-[AgentHubCoreTests.SkillPackageTests testEditorRejectsTextFixturesWithoutChangingDraft]' started.
+Test Case '-[AgentHubCoreTests.SkillPackageTests testEditorRejectsTextFixturesWithoutChangingDraft]' passed (0.040 seconds).
+Test Case '-[AgentHubCoreTests.SkillPackageTests testEditorRejectsUnsafePathFixtures]' started.
+Test Case '-[AgentHubCoreTests.SkillPackageTests testEditorRejectsUnsafePathFixtures]' passed (0.000 seconds).
+Test Case '-[AgentHubCoreTests.SkillPackageTests testEditorUpdatesFilesWithoutRecomputingMetadata]' started.
+Test Case '-[AgentHubCoreTests.SkillPackageTests testEditorUpdatesFilesWithoutRecomputingMetadata]' passed (0.134 seconds).
+Test Case '-[AgentHubCoreTests.SkillPackageTests testFileCountBoundaryAndRemovalAllowAnotherFile]' started.
+Test Case '-[AgentHubCoreTests.SkillPackageTests testFileCountBoundaryAndRemovalAllowAnotherFile]' passed (0.160 seconds).
+Test Case '-[AgentHubCoreTests.SkillPackageTests testFrontmatterFailureStillReturnsBody]' started.
+Test Case '-[AgentHubCoreTests.SkillPackageTests testFrontmatterFailureStillReturnsBody]' passed (0.000 seconds).
+Test Case '-[AgentHubCoreTests.SkillPackageTests testFrontmatterInvalidFixturesDoNotExpandAcceptedDialect]' started.
+Test Case '-[AgentHubCoreTests.SkillPackageTests testFrontmatterInvalidFixturesDoNotExpandAcceptedDialect]' passed (0.001 seconds).
+Test Case '-[AgentHubCoreTests.SkillPackageTests testFrontmatterParsesFoldedInwitDescription]' started.
+Test Case '-[AgentHubCoreTests.SkillPackageTests testFrontmatterParsesFoldedInwitDescription]' passed (0.001 seconds).
+Test Case '-[AgentHubCoreTests.SkillPackageTests testFrontmatterParsesScalarsAndBlockChomping]' started.
+Test Case '-[AgentHubCoreTests.SkillPackageTests testFrontmatterParsesScalarsAndBlockChomping]' passed (0.000 seconds).
+Test Case '-[AgentHubCoreTests.SkillPackageTests testGitHubImportRejectsSymlinkAndMissingSkillMarkdownWithoutFetching]' started.
+Test Case '-[AgentHubCoreTests.SkillPackageTests testGitHubImportRejectsSymlinkAndMissingSkillMarkdownWithoutFetching]' passed (0.001 seconds).
+Test Case '-[AgentHubCoreTests.SkillPackageTests testGitHubImportUsesInjectedSource]' started.
+Test Case '-[AgentHubCoreTests.SkillPackageTests testGitHubImportUsesInjectedSource]' passed (0.001 seconds).
+Test Case '-[AgentHubCoreTests.SkillPackageTests testGitHubSkillURLParserAcceptsInwitForms]' started.
+Test Case '-[AgentHubCoreTests.SkillPackageTests testGitHubSkillURLParserAcceptsInwitForms]' passed (0.000 seconds).
+Test Case '-[AgentHubCoreTests.SkillPackageTests testLocalDirectoryReadsExecutableBitAndPreservesText]' started.
+Test Case '-[AgentHubCoreTests.SkillPackageTests testLocalDirectoryReadsExecutableBitAndPreservesText]' passed (0.060 seconds).
+Test Case '-[AgentHubCoreTests.SkillPackageTests testLocalDirectoryRejectsNonUTF8AndCarriageReturnButKeepsInvalidFrontmatter]' started.
+Test Case '-[AgentHubCoreTests.SkillPackageTests testLocalDirectoryRejectsNonUTF8AndCarriageReturnButKeepsInvalidFrontmatter]' passed (0.048 seconds).
+Test Case '-[AgentHubCoreTests.SkillPackageTests testLocalDirectoryRejectsSymlinkAndMissingSkillMarkdown]' started.
+Test Case '-[AgentHubCoreTests.SkillPackageTests testLocalDirectoryRejectsSymlinkAndMissingSkillMarkdown]' passed (0.011 seconds).
+Test Case '-[AgentHubCoreTests.SkillPackageTests testReplacementChecksResultingPackageBudgetUsingUTF8Bytes]' started.
+Test Case '-[AgentHubCoreTests.SkillPackageTests testReplacementChecksResultingPackageBudgetUsingUTF8Bytes]' passed (0.288 seconds).
+Test Suite 'SkillPackageTests' passed at 2026-11-24 00:18:19.839.
+	 Executed 16 tests, with 0 failures (0 unexpected) in 0.748 (0.751) seconds
+Test Suite 'AgentHubCorePackageTests.xctest' passed at 2026-11-24 00:18:19.839.
+	 Executed 34 tests, with 0 failures (0 unexpected) in 1.633 (1.638) seconds
+Test Suite 'Selected tests' passed at 2026-11-24 00:18:19.839.
+	 Executed 34 tests, with 0 failures (0 unexpected) in 1.633 (1.640) seconds
+◇ Test run started.
+↳ Testing Library Version: 1400
+↳ Target Platform: arm64e-apple-macos14.0
+✔ Test run with 0 tests in 0 suites passed after 0.001 seconds.

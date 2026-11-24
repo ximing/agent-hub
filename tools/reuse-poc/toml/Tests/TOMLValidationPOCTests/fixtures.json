@@ -1,0 +1,222 @@
+[
+  {
+    "name": "empty",
+    "text": "",
+    "valid": true
+  },
+  {
+    "name": "table",
+    "text": "[tui.presets.4]\ninput = \"hello\"\nlabel = \"label\"\n",
+    "valid": true,
+    "input": "hello",
+    "label": "label"
+  },
+  {
+    "name": "dotted",
+    "text": "tui.presets.4.input = \"hello\"\ntui.presets.4.label = \"label\"\n",
+    "valid": true,
+    "input": "hello",
+    "label": "label"
+  },
+  {
+    "name": "parent dotted",
+    "text": "[tui]\npresets.4.input = \"hello\"\npresets.4.label = \"label\"\n",
+    "valid": true,
+    "input": "hello",
+    "label": "label"
+  },
+  {
+    "name": "crlf",
+    "text": "# 标题\r\n[tui.presets.4] # slot\r\ninput=\"hello\" # keep\r\nlabel=\"label\"",
+    "valid": true,
+    "input": "hello",
+    "label": "label"
+  },
+  {
+    "name": "types",
+    "text": "strings = [\"a\", 'b']\nint = 0xFF\nfloat = 1e6\nflag = true\ndate = 1979-05-27T07:32:00Z\nlocal = 1979-05-27\ntime = 07:32:00\nnested = {a = [1, {b = false}]}\n",
+    "valid": true
+  },
+  {
+    "name": "escapes",
+    "text": "[tui.presets.4]\ninput = \"\\u4e2d\\U0001F600\\b\\f\\t\\n\\r\"\nlabel = \"e\\u0301\"",
+    "valid": true,
+    "input": "中😀\b\f\t\n\r",
+    "label": "é"
+  },
+  {
+    "name": "literal",
+    "text": "[tui.presets.4]\ninput = 'hello'\nlabel = 'label'\n",
+    "valid": true,
+    "input": "hello",
+    "label": "label"
+  },
+  {
+    "name": "quoted keys",
+    "text": "[\"tui\".presets.\"4\"]\n\"input\" = \"hello\"\nlabel = \"label\"",
+    "valid": true,
+    "input": "hello",
+    "label": "label"
+  },
+  {
+    "name": "multiline decoy",
+    "text": "note = \"\"\"\n[tui.presets.4]\ninput = \\\"fake\\\"\n\"\"\"\n[tui.presets.4]\ninput = \"hello\"\nlabel = \"label\"",
+    "valid": true,
+    "input": "hello",
+    "label": "label"
+  },
+  {
+    "name": "inline",
+    "text": "tui = {presets = {4 = {input = \"hello\", label = \"label\"}}}",
+    "valid": true,
+    "input": "hello",
+    "label": "label"
+  },
+  {
+    "name": "multiline array",
+    "text": "items = [\n\"a\",\n{b = true},\n]\n",
+    "valid": true
+  },
+  {
+    "name": "unicode forms",
+    "text": "[tui.presets.4]\ninput = \"é\"\nlabel = \"é\"",
+    "valid": true,
+    "input": "é",
+    "label": "é"
+  },
+  {
+    "name": "toml11 escape",
+    "text": "a = \"\\e\\x1b\"",
+    "valid": true
+  },
+  {
+    "name": "duplicate key",
+    "text": "x=1\nx=2",
+    "valid": false
+  },
+  {
+    "name": "duplicate table",
+    "text": "[x]\na=1\n[x]\nb=2",
+    "valid": false
+  },
+  {
+    "name": "duplicate dotted",
+    "text": "a.b=1\na.b=2",
+    "valid": false
+  },
+  {
+    "name": "duplicate mixed",
+    "text": "tui.presets.4.input=\"a\"\n[tui.presets.4]\ninput=\"b\"",
+    "valid": false
+  },
+  {
+    "name": "inline redefine",
+    "text": "a={b=1}\na.c=2",
+    "valid": false
+  },
+  {
+    "name": "unknown escape",
+    "text": "a=\"\\q\"",
+    "valid": false
+  },
+  {
+    "name": "unknown nested escape",
+    "text": "a=[{b=\"\\q\"}]",
+    "valid": false
+  },
+  {
+    "name": "leading zero",
+    "text": "x=01",
+    "valid": false
+  },
+  {
+    "name": "nested leading zero",
+    "text": "x=[{a=01}]",
+    "valid": false
+  },
+  {
+    "name": "bad bool",
+    "text": "x=True",
+    "valid": false
+  },
+  {
+    "name": "bad float",
+    "text": "x=1e",
+    "valid": false
+  },
+  {
+    "name": "bad datetime",
+    "text": "x=2026-02-30T00:00:00Z",
+    "valid": false
+  },
+  {
+    "name": "trailing garbage",
+    "text": "x=1 extra",
+    "valid": false
+  },
+  {
+    "name": "missing value",
+    "text": "x=",
+    "valid": false
+  },
+  {
+    "name": "missing array close",
+    "text": "x=[1",
+    "valid": false
+  },
+  {
+    "name": "missing table close",
+    "text": "[a",
+    "valid": false
+  },
+  {
+    "name": "control string",
+    "text": "x=\"a\u0001b\"",
+    "valid": false
+  },
+  {
+    "name": "control comment",
+    "text": "# comment",
+    "valid": false
+  },
+  {
+    "name": "surrogate",
+    "text": "x=\"\\uD800\"",
+    "valid": false
+  },
+  {
+    "name": "unicode too high",
+    "text": "x=\"\\U00110000\"",
+    "valid": false
+  },
+  {
+    "name": "bare CR",
+    "text": "x=1\ry=2",
+    "valid": false
+  },
+  {
+    "name": "key table collision",
+    "text": "x=1\n[x]\na=1",
+    "valid": false
+  },
+  {
+    "name": "duplicate inline",
+    "text": "x={a=1,a=2}",
+    "valid": false
+  },
+  {
+    "name": "unterminated string",
+    "text": "x=\"unterminated",
+    "valid": false
+  },
+  {
+    "name": "invalid integer underscore",
+    "text": "x=1__0",
+    "valid": false
+  },
+  {
+    "name": "invalid Unicode escape",
+    "text": "x=\"\\u12gg\"",
+    "valid": false
+  }
+]

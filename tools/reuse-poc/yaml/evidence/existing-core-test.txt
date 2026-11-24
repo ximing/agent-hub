@@ -1,0 +1,165 @@
+{"command": ["swift", "test", "--package-path", "/tmp/rr14y/existing-core", "--scratch-path", "/tmp/rr14y/existing-core/.build", "--skip-update"], "sourceHashes": {"SkillPackageTests.swift": "24f608133c3fdae76c5f2b3607cbe5899486b2b4b96e196c26f2674aa25715e1", "BoundedHTTPTransportTests.swift": "ec60e17c613472c6d0849f4ddff3dfb81eb40ee7841596039c457b74b4163d1f"}}
+warning: '--skip-update' option is deprecated and will be removed in a future release
+Fetching https://github.com/dduan/TOMLDecoder.git from cache
+Fetched https://github.com/dduan/TOMLDecoder.git from cache (24.83s)
+Computing version for https://github.com/dduan/TOMLDecoder.git
+Computed https://github.com/dduan/TOMLDecoder.git at 0.4.5 (25.65s)
+Creating working copy for https://github.com/dduan/TOMLDecoder.git
+Working copy of https://github.com/dduan/TOMLDecoder.git resolved at 0.4.5
+Building for debugging...
+[0/11] /tmp/rr14y/existing-core/.build/arm64-apple-macosx/debug/ExistingSkillRegressionPackageTests.derived/runner.swift
+[1/11] Write sources
+[7/11] Write swift-version--58304C5D6DBC2206.txt
+[8/38] Compiling FileBackendC getpath.c
+[10/44] Compiling FileBackend POSIX.swift
+[11/44] Compiling TOMLDecoder TOMLUnkeyedDecodingContainer.swift
+[12/45] Compiling TOMLDecoder TOMLTable.swift
+[13/45] Compiling TOMLDecoder TOMLKey.swift
+[14/45] Compiling TOMLDecoder TOMLError.swift
+[15/45] Compiling TOMLDecoder Parser+Finish.swift
+[16/45] Compiling TOMLDecoder Parser.swift
+[17/45] Compiling TOMLDecoder TOMLArray.swift
+[18/45] Compiling TOMLDecoder TOMLDecoder.swift
+[19/45] Emitting module TOMLDecoder
+[20/45] Compiling TOMLDecoder TOMLDocument.swift
+[21/45] Compiling TOMLDecoder Token.swift
+[22/45] Compiling TOMLDecoder DateTime.swift
+[23/45] Compiling TOMLDecoder Constants.swift
+[24/45] Compiling TOMLDecoder TOMLSingleValueDecodingContainer.Generated.swift
+[25/45] Compiling TOMLDecoder TOMLKeyedDecodingContainer.swift
+[26/45] Compiling AgentHubContract Primitives.swift
+[27/45] Emitting module FileBackend
+[28/45] Compiling FileBackend Advance.swift
+[29/45] Compiling FileBackend Models.swift
+[30/45] Compiling FileBackend Probes.swift
+[31/45] Compiling FileBackend AnchoredRoot.swift
+[32/45] Compiling AgentHubContract Enums.swift
+[33/45] Compiling AgentHubContract Encoding.swift
+[34/45] Compiling AgentHubContract Resources.swift
+[35/45] Compiling AgentHubContract Dispatch.swift
+[36/45] Compiling AgentHubContract OwnerSetDigest.swift
+[37/45] Emitting module AgentHubContract
+[38/45] Compiling AgentHubContract Decoding.swift
+[39/45] Compiling AgentHubContract Deployment.swift
+[40/45] Compiling AgentHubContract ArtifactDownloadTicket.swift
+[41/45] Compiling AgentHubContract Content.swift
+[42/45] Compiling AgentHubContract ContractCanonical.swift
+[43/45] Compiling TOMLDecoder _TOMLDecoder.swift
+[44/69] Emitting module AgentHubCore
+[45/71] Compiling AgentHubCore Discovery.swift
+[46/71] Compiling AgentHubCore FrozenArtifactExpectation.swift
+[47/71] Compiling AgentHubCore DeploymentTypes.swift
+[48/71] Compiling AgentHubCore Diagnostics.swift
+[49/71] Compiling AgentHubCore Support.swift
+[50/71] Compiling AgentHubCore TomlSyntaxValidating.swift
+[51/71] Compiling AgentHubCore SkillPackage.swift
+[52/71] Compiling AgentHubCore SkillsManifestEditor.swift
+[53/71] Compiling AgentHubCore ArtifactDownloader.swift
+[54/71] Compiling AgentHubCore BoundedHTTPTransport.swift
+[55/71] Compiling AgentHubCore CompilerGate.swift
+[56/71] Compiling AgentHubCore HubAPIClient.swift
+[57/71] Compiling AgentHubCore HubClientError.swift
+[58/71] Compiling AgentHubCore OwnerSetCanonical.swift
+[59/71] Compiling AgentHubCore OwnershipStore.swift
+[60/71] Compiling AgentHubCore CredentialStore.swift
+[61/71] Compiling AgentHubCore DeploymentCore.swift
+[62/71] Compiling AgentHubCore LocalStateStore.swift
+[63/71] Compiling AgentHubCore NetworkSessionFactory.swift
+[64/71] Compiling AgentHubCore PresetEditor.swift
+[65/71] Compiling AgentHubCore PresetPatchPlanner.swift
+[66/71] Compiling AgentHubCore GitHubHTTPError.swift
+[67/71] Compiling AgentHubCore HTTPTransport.swift
+[68/71] Compiling AgentHubCore HubRequests.swift
+[69/71] Compiling AgentHubCore KeychainCredentialStore.swift
+[70/74] Compiling ExistingCoreTests SkillPackageTests.swift
+[71/74] Compiling ExistingCoreTests BoundedHTTPTransportTests.swift
+[72/74] Emitting module ExistingCoreTests
+[73/76] Compiling ExistingSkillRegressionPackageTests runner.swift
+[74/76] Emitting module ExistingSkillRegressionPackageTests
+[74/76] Write Objects.LinkFileList
+[75/76] Linking ExistingSkillRegressionPackageTests
+Build complete! (67.37s)
+Test Suite 'All tests' started at 2026-11-24 00:14:54.758.
+Test Suite 'ExistingSkillRegressionPackageTests.xctest' started at 2026-11-24 00:14:54.800.
+Test Suite 'BoundedHTTPTransportTests' started at 2026-11-24 00:14:54.800.
+Test Case '-[ExistingCoreTests.BoundedHTTPTransportTests testAlreadyCancelledReadDoesNotStartRequest]' started.
+Test Case '-[ExistingCoreTests.BoundedHTTPTransportTests testAlreadyCancelledReadDoesNotStartRequest]' passed (0.174 seconds).
+Test Case '-[ExistingCoreTests.BoundedHTTPTransportTests testCancellationCancelsActiveTaskAndPreservesCancellation]' started.
+Test Case '-[ExistingCoreTests.BoundedHTTPTransportTests testCancellationCancelsActiveTaskAndPreservesCancellation]' passed (0.034 seconds).
+Test Case '-[ExistingCoreTests.BoundedHTTPTransportTests testCancellationCompletionAndLimitRacesSettleExactlyOnce]' started.
+Test Case '-[ExistingCoreTests.BoundedHTTPTransportTests testCancellationCompletionAndLimitRacesSettleExactlyOnce]' passed (0.118 seconds).
+Test Case '-[ExistingCoreTests.BoundedHTTPTransportTests testDeadlineCancelsEvenWhenServerNeverCompletes]' started.
+Test Case '-[ExistingCoreTests.BoundedHTTPTransportTests testDeadlineCancelsEvenWhenServerNeverCompletes]' passed (0.090 seconds).
+Test Case '-[ExistingCoreTests.BoundedHTTPTransportTests testFalseHighContentLengthUsesHeaderRejectionAndCancels]' started.
+Test Case '-[ExistingCoreTests.BoundedHTTPTransportTests testFalseHighContentLengthUsesHeaderRejectionAndCancels]' passed (0.001 seconds).
+Test Case '-[ExistingCoreTests.BoundedHTTPTransportTests testFalseLowContentLengthCannotBypassChunkLimitAndCancelsProducer]' started.
+Test Case '-[ExistingCoreTests.BoundedHTTPTransportTests testFalseLowContentLengthCannotBypassChunkLimitAndCancelsProducer]' passed (0.060 seconds).
+Test Case '-[ExistingCoreTests.BoundedHTTPTransportTests testFourPurposesUseIndependentEphemeralSessionsAndStripExternalPAT]' started.
+Test Case '-[ExistingCoreTests.BoundedHTTPTransportTests testFourPurposesUseIndependentEphemeralSessionsAndStripExternalPAT]' passed (0.119 seconds).
+Test Case '-[ExistingCoreTests.BoundedHTTPTransportTests testGitHubCancellationStaysCancellation]' started.
+Test Case '-[ExistingCoreTests.BoundedHTTPTransportTests testGitHubCancellationStaysCancellation]' passed (0.001 seconds).
+Test Case '-[ExistingCoreTests.BoundedHTTPTransportTests testGitHubRateLimitMetadataIsPreservedWithoutRetry]' started.
+Test Case '-[ExistingCoreTests.BoundedHTTPTransportTests testGitHubRateLimitMetadataIsPreservedWithoutRetry]' passed (0.061 seconds).
+Test Case '-[ExistingCoreTests.BoundedHTTPTransportTests testGitHubSourceUsesRealInjectedTransportAndIndependentTreeBudget]' started.
+Test Case '-[ExistingCoreTests.BoundedHTTPTransportTests testGitHubSourceUsesRealInjectedTransportAndIndependentTreeBudget]' passed (0.210 seconds).
+Test Case '-[ExistingCoreTests.BoundedHTTPTransportTests testGitHubTreeAndBlobOverrunCancelAtTheirOwnBudgets]' started.
+Test Case '-[ExistingCoreTests.BoundedHTTPTransportTests testGitHubTreeAndBlobOverrunCancelAtTheirOwnBudgets]' passed (0.106 seconds).
+Test Case '-[ExistingCoreTests.BoundedHTTPTransportTests testHubAPIClientAndLegacyTransportPreserveCancellationWithoutArtifactBudget]' started.
+Test Case '-[ExistingCoreTests.BoundedHTTPTransportTests testHubAPIClientAndLegacyTransportPreserveCancellationWithoutArtifactBudget]' passed (0.029 seconds).
+Test Case '-[ExistingCoreTests.BoundedHTTPTransportTests testInvalidBudgetsAndExternalInsecureOrCredentialURLsNeverStart]' started.
+Test Case '-[ExistingCoreTests.BoundedHTTPTransportTests testInvalidBudgetsAndExternalInsecureOrCredentialURLsNeverStart]' passed (0.001 seconds).
+Test Case '-[ExistingCoreTests.BoundedHTTPTransportTests testMissingContentLengthCountsActualDeliveredBody]' started.
+Test Case '-[ExistingCoreTests.BoundedHTTPTransportTests testMissingContentLengthCountsActualDeliveredBody]' passed (0.086 seconds).
+Test Case '-[ExistingCoreTests.BoundedHTTPTransportTests testNoLengthChunkOverrunCancelsBeforeRemainingChunks]' started.
+Test Case '-[ExistingCoreTests.BoundedHTTPTransportTests testNoLengthChunkOverrunCancelsBeforeRemainingChunks]' passed (0.059 seconds).
+Test Case '-[ExistingCoreTests.BoundedHTTPTransportTests testNonHTTPResponseIsRejectedAndCancelled]' started.
+Test Case '-[ExistingCoreTests.BoundedHTTPTransportTests testNonHTTPResponseIsRejectedAndCancelled]' passed (0.005 seconds).
+Test Case '-[ExistingCoreTests.BoundedHTTPTransportTests testProductionHubNetworkFailureRetainsSafeReasonCode]' started.
+Test Case '-[ExistingCoreTests.BoundedHTTPTransportTests testProductionHubNetworkFailureRetainsSafeReasonCode]' passed (0.026 seconds).
+Test Case '-[ExistingCoreTests.BoundedHTTPTransportTests testURLSessionTimeoutAndCancellationErrorsStayTyped]' started.
+Test Case '-[ExistingCoreTests.BoundedHTTPTransportTests testURLSessionTimeoutAndCancellationErrorsStayTyped]' passed (0.065 seconds).
+Test Suite 'BoundedHTTPTransportTests' passed at 2026-11-24 00:14:56.052.
+	 Executed 18 tests, with 0 failures (0 unexpected) in 1.245 (1.252) seconds
+Test Suite 'SkillPackageTests' started at 2026-11-24 00:14:56.052.
+Test Case '-[ExistingCoreTests.SkillPackageTests testDraftValidationOrdersStructuralIssuesAndKeepsFrontmatterEditable]' started.
+Test Case '-[ExistingCoreTests.SkillPackageTests testDraftValidationOrdersStructuralIssuesAndKeepsFrontmatterEditable]' passed (0.001 seconds).
+Test Case '-[ExistingCoreTests.SkillPackageTests testEditorRejectsTextFixturesWithoutChangingDraft]' started.
+Test Case '-[ExistingCoreTests.SkillPackageTests testEditorRejectsTextFixturesWithoutChangingDraft]' passed (0.054 seconds).
+Test Case '-[ExistingCoreTests.SkillPackageTests testEditorRejectsUnsafePathFixtures]' started.
+Test Case '-[ExistingCoreTests.SkillPackageTests testEditorRejectsUnsafePathFixtures]' passed (0.001 seconds).
+Test Case '-[ExistingCoreTests.SkillPackageTests testEditorUpdatesFilesWithoutRecomputingMetadata]' started.
+Test Case '-[ExistingCoreTests.SkillPackageTests testEditorUpdatesFilesWithoutRecomputingMetadata]' passed (0.047 seconds).
+Test Case '-[ExistingCoreTests.SkillPackageTests testFileCountBoundaryAndRemovalAllowAnotherFile]' started.
+Test Case '-[ExistingCoreTests.SkillPackageTests testFileCountBoundaryAndRemovalAllowAnotherFile]' passed (0.259 seconds).
+Test Case '-[ExistingCoreTests.SkillPackageTests testFrontmatterFailureStillReturnsBody]' started.
+Test Case '-[ExistingCoreTests.SkillPackageTests testFrontmatterFailureStillReturnsBody]' passed (0.000 seconds).
+Test Case '-[ExistingCoreTests.SkillPackageTests testFrontmatterInvalidFixturesDoNotExpandAcceptedDialect]' started.
+Test Case '-[ExistingCoreTests.SkillPackageTests testFrontmatterInvalidFixturesDoNotExpandAcceptedDialect]' passed (0.000 seconds).
+Test Case '-[ExistingCoreTests.SkillPackageTests testFrontmatterParsesFoldedInwitDescription]' started.
+Test Case '-[ExistingCoreTests.SkillPackageTests testFrontmatterParsesFoldedInwitDescription]' passed (0.000 seconds).
+Test Case '-[ExistingCoreTests.SkillPackageTests testFrontmatterParsesScalarsAndBlockChomping]' started.
+Test Case '-[ExistingCoreTests.SkillPackageTests testFrontmatterParsesScalarsAndBlockChomping]' passed (0.000 seconds).
+Test Case '-[ExistingCoreTests.SkillPackageTests testGitHubImportRejectsSymlinkAndMissingSkillMarkdownWithoutFetching]' started.
+Test Case '-[ExistingCoreTests.SkillPackageTests testGitHubImportRejectsSymlinkAndMissingSkillMarkdownWithoutFetching]' passed (0.000 seconds).
+Test Case '-[ExistingCoreTests.SkillPackageTests testGitHubImportUsesInjectedSource]' started.
+Test Case '-[ExistingCoreTests.SkillPackageTests testGitHubImportUsesInjectedSource]' passed (0.000 seconds).
+Test Case '-[ExistingCoreTests.SkillPackageTests testGitHubSkillURLParserAcceptsInwitForms]' started.
+Test Case '-[ExistingCoreTests.SkillPackageTests testGitHubSkillURLParserAcceptsInwitForms]' passed (0.000 seconds).
+Test Case '-[ExistingCoreTests.SkillPackageTests testLocalDirectoryReadsExecutableBitAndPreservesText]' started.
+Test Case '-[ExistingCoreTests.SkillPackageTests testLocalDirectoryReadsExecutableBitAndPreservesText]' passed (0.007 seconds).
+Test Case '-[ExistingCoreTests.SkillPackageTests testLocalDirectoryRejectsNonUTF8AndCarriageReturnButKeepsInvalidFrontmatter]' started.
+Test Case '-[ExistingCoreTests.SkillPackageTests testLocalDirectoryRejectsNonUTF8AndCarriageReturnButKeepsInvalidFrontmatter]' passed (0.027 seconds).
+Test Case '-[ExistingCoreTests.SkillPackageTests testLocalDirectoryRejectsSymlinkAndMissingSkillMarkdown]' started.
+Test Case '-[ExistingCoreTests.SkillPackageTests testLocalDirectoryRejectsSymlinkAndMissingSkillMarkdown]' passed (0.024 seconds).
+Test Case '-[ExistingCoreTests.SkillPackageTests testReplacementChecksResultingPackageBudgetUsingUTF8Bytes]' started.
+Test Case '-[ExistingCoreTests.SkillPackageTests testReplacementChecksResultingPackageBudgetUsingUTF8Bytes]' passed (0.302 seconds).
+Test Suite 'SkillPackageTests' passed at 2026-11-24 00:14:56.778.
+	 Executed 16 tests, with 0 failures (0 unexpected) in 0.725 (0.726) seconds
+Test Suite 'ExistingSkillRegressionPackageTests.xctest' passed at 2026-11-24 00:14:56.778.
+	 Executed 34 tests, with 0 failures (0 unexpected) in 1.970 (1.978) seconds
+Test Suite 'All tests' passed at 2026-11-24 00:14:56.778.
+	 Executed 34 tests, with 0 failures (0 unexpected) in 1.970 (2.020) seconds
+◇ Test run started.
+↳ Testing Library Version: 1400
+↳ Target Platform: arm64e-apple-macos14.0
+✔ Test run with 0 tests in 0 suites passed after 0.001 seconds.

@@ -1,0 +1,489 @@
+[
+  {
+    "id": "plain",
+    "head": "name: inwit\ndescription: Hello",
+    "markdown": "---\nname: inwit\ndescription: Hello\n---\n\n正文🙂 é / é\n\n尾行\n",
+    "legacyAccepted": true,
+    "name": "inwit",
+    "description": "Hello"
+  },
+  {
+    "id": "double-quoted",
+    "head": "name: \"inwit\"\ndescription: \"你好🙂 é é\"",
+    "markdown": "---\nname: \"inwit\"\ndescription: \"你好🙂 é é\"\n---\n\n正文🙂 é / é\n\n尾行\n",
+    "legacyAccepted": true,
+    "name": "inwit",
+    "description": "你好🙂 é é"
+  },
+  {
+    "id": "single-quoted",
+    "head": "name: 'inwit'\ndescription: 'it''s fine'",
+    "markdown": "---\nname: 'inwit'\ndescription: 'it''s fine'\n---\n\n正文🙂 é / é\n\n尾行\n",
+    "legacyAccepted": true,
+    "name": "inwit",
+    "description": "it's fine"
+  },
+  {
+    "id": "escaped",
+    "head": "name: inwit\ndescription: \"a\\\\b\\\"c\\nd\\te\\rf\"",
+    "markdown": "---\nname: inwit\ndescription: \"a\\\\b\\\"c\\nd\\te\\rf\"\n---\n\n正文🙂 é / é\n\n尾行\n",
+    "legacyAccepted": true,
+    "description": "a\\b\"c\nd\te\rf"
+  },
+  {
+    "id": "boolean-true",
+    "head": "name: inwit\ndescription: Hello\ndisable-model-invocation: true",
+    "markdown": "---\nname: inwit\ndescription: Hello\ndisable-model-invocation: true\n---\n\n正文🙂 é / é\n\n尾行\n",
+    "legacyAccepted": true,
+    "disable": true
+  },
+  {
+    "id": "boolean-false",
+    "head": "name: inwit\ndescription: Hello\ndisable-model-invocation: false",
+    "markdown": "---\nname: inwit\ndescription: Hello\ndisable-model-invocation: false\n---\n\n正文🙂 é / é\n\n尾行\n",
+    "legacyAccepted": true,
+    "disable": false
+  },
+  {
+    "id": "block->",
+    "head": "name: inwit\ndescription: >\n  alpha\n  beta",
+    "markdown": "---\nname: inwit\ndescription: >\n  alpha\n  beta\n---\n\n正文🙂 é / é\n\n尾行\n",
+    "legacyAccepted": true,
+    "description": "alpha beta\n"
+  },
+  {
+    "id": "block->-",
+    "head": "name: inwit\ndescription: >-\n  alpha\n  beta",
+    "markdown": "---\nname: inwit\ndescription: >-\n  alpha\n  beta\n---\n\n正文🙂 é / é\n\n尾行\n",
+    "legacyAccepted": true,
+    "description": "alpha beta"
+  },
+  {
+    "id": "block-|",
+    "head": "name: inwit\ndescription: |\n  alpha\n  beta",
+    "markdown": "---\nname: inwit\ndescription: |\n  alpha\n  beta\n---\n\n正文🙂 é / é\n\n尾行\n",
+    "legacyAccepted": true,
+    "description": "alpha\nbeta\n"
+  },
+  {
+    "id": "block-|-",
+    "head": "name: inwit\ndescription: |-\n  alpha\n  beta",
+    "markdown": "---\nname: inwit\ndescription: |-\n  alpha\n  beta\n---\n\n正文🙂 é / é\n\n尾行\n",
+    "legacyAccepted": true,
+    "description": "alpha\nbeta"
+  },
+  {
+    "id": "folded-paragraph",
+    "head": "name: inwit\ndescription: >\n  alpha\n\n  beta",
+    "markdown": "---\nname: inwit\ndescription: >\n  alpha\n\n  beta\n---\n\n正文🙂 é / é\n\n尾行\n",
+    "legacyAccepted": true,
+    "description": "alpha\nbeta\n"
+  },
+  {
+    "id": "folded-colon",
+    "head": "name: inwit\ndescription: >\n  Operate: tasks\n  and jobs.",
+    "markdown": "---\nname: inwit\ndescription: >\n  Operate: tasks\n  and jobs.\n---\n\n正文🙂 é / é\n\n尾行\n",
+    "legacyAccepted": true,
+    "description": "Operate: tasks and jobs.\n"
+  },
+  {
+    "id": "unknown-list",
+    "head": "name: inwit\ndescription: Hello\nallowed-tools:\n  - Read\n  - 'Bash(x: y)'",
+    "markdown": "---\nname: inwit\ndescription: Hello\nallowed-tools:\n  - Read\n  - 'Bash(x: y)'\n---\n\n正文🙂 é / é\n\n尾行\n",
+    "legacyAccepted": true
+  },
+  {
+    "id": "unknown-key-without-list",
+    "head": "name: inwit\ndescription: Hello\nextra:",
+    "markdown": "---\nname: inwit\ndescription: Hello\nextra:\n---\n\n正文🙂 é / é\n\n尾行\n",
+    "legacyAccepted": true
+  },
+  {
+    "id": "unknown-boolean",
+    "head": "name: inwit\ndescription: Hello\nextra: true",
+    "markdown": "---\nname: inwit\ndescription: Hello\nextra: true\n---\n\n正文🙂 é / é\n\n尾行\n",
+    "legacyAccepted": true
+  },
+  {
+    "id": "numeric-is-legacy-string",
+    "head": "name: 123\ndescription: 2026-11-24",
+    "markdown": "---\nname: 123\ndescription: 2026-11-24\n---\n\n正文🙂 é / é\n\n尾行\n",
+    "legacyAccepted": true,
+    "name": "123",
+    "description": "2026-11-24"
+  },
+  {
+    "id": "uppercase-bool-is-string",
+    "head": "name: inwit\ndescription: TRUE",
+    "markdown": "---\nname: inwit\ndescription: TRUE\n---\n\n正文🙂 é / é\n\n尾行\n",
+    "legacyAccepted": true,
+    "description": "TRUE"
+  },
+  {
+    "id": "plain-trailing-space",
+    "head": "name: inwit\ndescription: Hello  ",
+    "markdown": "---\nname: inwit\ndescription: Hello  \n---\n\n正文🙂 é / é\n\n尾行\n",
+    "legacyAccepted": true,
+    "description": "Hello  "
+  },
+  {
+    "id": "folded-more-indented",
+    "head": "name: inwit\ndescription: >\n  alpha\n    code\n  beta",
+    "markdown": "---\nname: inwit\ndescription: >\n  alpha\n    code\n  beta\n---\n\n正文🙂 é / é\n\n尾行\n",
+    "legacyAccepted": true,
+    "description": "alpha   code beta\n"
+  },
+  {
+    "id": "single-unknown-inline-comment",
+    "head": "name: inwit\ndescription: 'a # b: &* []'",
+    "markdown": "---\nname: inwit\ndescription: 'a # b: &* []'\n---\n\n正文🙂 é / é\n\n尾行\n",
+    "legacyAccepted": true,
+    "description": "a # b: &* []"
+  },
+  {
+    "id": "unknown-list-empty",
+    "head": "name: inwit\ndescription: Hello\nextra:\n  - ''",
+    "markdown": "---\nname: inwit\ndescription: Hello\nextra:\n  - ''\n---\n\n正文🙂 é / é\n\n尾行\n",
+    "legacyAccepted": true
+  },
+  {
+    "id": "no-final-newline-body",
+    "head": "name: inwit\ndescription: Hello",
+    "markdown": "---\nname: inwit\ndescription: Hello\n---\n末尾🙂é",
+    "legacyAccepted": true,
+    "body": "末尾🙂é"
+  },
+  {
+    "id": "body-delimiter-untouched",
+    "head": "name: inwit\ndescription: Hello",
+    "markdown": "---\nname: inwit\ndescription: Hello\n---\n\n---\n正文\n---\n\n",
+    "legacyAccepted": true,
+    "body": "\n---\n正文\n---\n\n"
+  },
+  {
+    "id": "closing-delimiter-eof",
+    "head": "name: inwit\ndescription: Hello",
+    "markdown": "---\nname: inwit\ndescription: Hello\n---",
+    "legacyAccepted": true,
+    "body": ""
+  },
+  {
+    "id": "duplicate-key",
+    "head": "name: inwit\nname: other\ndescription: Hello",
+    "markdown": "---\nname: inwit\nname: other\ndescription: Hello\n---\n\n正文🙂 é / é\n\n尾行\n",
+    "legacyAccepted": false
+  },
+  {
+    "id": "duplicate-quoted-spelling",
+    "head": "name: inwit\n\"name\": other\ndescription: Hello",
+    "markdown": "---\nname: inwit\n\"name\": other\ndescription: Hello\n---\n\n正文🙂 é / é\n\n尾行\n",
+    "legacyAccepted": false
+  },
+  {
+    "id": "duplicate-escaped-spelling",
+    "head": "name: inwit\n\"\\u006eame\": other\ndescription: Hello",
+    "markdown": "---\nname: inwit\n\"\\u006eame\": other\ndescription: Hello\n---\n\n正文🙂 é / é\n\n尾行\n",
+    "legacyAccepted": false
+  },
+  {
+    "id": "duplicate-unicode-equivalence",
+    "head": "name: inwit\ndescription: Hello\n\"é\": one\n\"é\": two",
+    "markdown": "---\nname: inwit\ndescription: Hello\n\"é\": one\n\"é\": two\n---\n\n正文🙂 é / é\n\n尾行\n",
+    "legacyAccepted": false
+  },
+  {
+    "id": "duplicate-case-distinct",
+    "head": "name: inwit\ndescription: Hello\nName: other\nName: again",
+    "markdown": "---\nname: inwit\ndescription: Hello\nName: other\nName: again\n---\n\n正文🙂 é / é\n\n尾行\n",
+    "legacyAccepted": false
+  },
+  {
+    "id": "multidocument",
+    "body": "description: Hello\n---\n\n正文🙂 é / é\n\n尾行\n",
+    "head": "name: inwit\n...\n---\ndescription: Hello",
+    "markdown": "---\nname: inwit\n...\n---\ndescription: Hello\n---\n\n正文🙂 é / é\n\n尾行\n",
+    "legacyAccepted": false
+  },
+  {
+    "id": "root-scalar",
+    "head": "hello",
+    "markdown": "---\nhello\n---\n\n正文🙂 é / é\n\n尾行\n",
+    "legacyAccepted": false
+  },
+  {
+    "id": "root-sequence",
+    "head": "- name\n- inwit",
+    "markdown": "---\n- name\n- inwit\n---\n\n正文🙂 é / é\n\n尾行\n",
+    "legacyAccepted": false
+  },
+  {
+    "id": "complex-key",
+    "head": "? [name, other]\n: value",
+    "markdown": "---\n? [name, other]\n: value\n---\n\n正文🙂 é / é\n\n尾行\n",
+    "legacyAccepted": false
+  },
+  {
+    "id": "mapping-value",
+    "head": "name: inwit\ndescription: Hello\nextra:\n  nested: value",
+    "markdown": "---\nname: inwit\ndescription: Hello\nextra:\n  nested: value\n---\n\n正文🙂 é / é\n\n尾行\n",
+    "legacyAccepted": false
+  },
+  {
+    "id": "flow-mapping",
+    "head": "name: inwit\ndescription: {a: b}",
+    "markdown": "---\nname: inwit\ndescription: {a: b}\n---\n\n正文🙂 é / é\n\n尾行\n",
+    "legacyAccepted": false
+  },
+  {
+    "id": "flow-list",
+    "head": "name: [inwit]\ndescription: Hello",
+    "markdown": "---\nname: [inwit]\ndescription: Hello\n---\n\n正文🙂 é / é\n\n尾行\n",
+    "legacyAccepted": false
+  },
+  {
+    "id": "name-block-list",
+    "head": "name:\n  - inwit\ndescription: Hello",
+    "markdown": "---\nname:\n  - inwit\ndescription: Hello\n---\n\n正文🙂 é / é\n\n尾行\n",
+    "legacyAccepted": false
+  },
+  {
+    "id": "description-boolean",
+    "head": "name: inwit\ndescription: true",
+    "markdown": "---\nname: inwit\ndescription: true\n---\n\n正文🙂 é / é\n\n尾行\n",
+    "legacyAccepted": false
+  },
+  {
+    "id": "disable-string",
+    "head": "name: inwit\ndescription: Hello\ndisable-model-invocation: \"true\"",
+    "markdown": "---\nname: inwit\ndescription: Hello\ndisable-model-invocation: \"true\"\n---\n\n正文🙂 é / é\n\n尾行\n",
+    "legacyAccepted": false
+  },
+  {
+    "id": "disable-uppercase",
+    "head": "name: inwit\ndescription: Hello\ndisable-model-invocation: TRUE",
+    "markdown": "---\nname: inwit\ndescription: Hello\ndisable-model-invocation: TRUE\n---\n\n正文🙂 é / é\n\n尾行\n",
+    "legacyAccepted": false
+  },
+  {
+    "id": "description-empty",
+    "head": "name: inwit\ndescription: \"\"",
+    "markdown": "---\nname: inwit\ndescription: \"\"\n---\n\n正文🙂 é / é\n\n尾行\n",
+    "legacyAccepted": false
+  },
+  {
+    "id": "description-whitespace",
+    "head": "name: inwit\ndescription: '   '",
+    "markdown": "---\nname: inwit\ndescription: '   '\n---\n\n正文🙂 é / é\n\n尾行\n",
+    "legacyAccepted": false
+  },
+  {
+    "id": "anchor",
+    "head": "name: inwit\ndescription: &a Hello",
+    "markdown": "---\nname: inwit\ndescription: &a Hello\n---\n\n正文🙂 é / é\n\n尾行\n",
+    "legacyAccepted": false
+  },
+  {
+    "id": "unused-anchor",
+    "head": "name: inwit\ndescription: Hello\nextra: &a unused",
+    "markdown": "---\nname: inwit\ndescription: Hello\nextra: &a unused\n---\n\n正文🙂 é / é\n\n尾行\n",
+    "legacyAccepted": false
+  },
+  {
+    "id": "alias",
+    "head": "name: &a inwit\ndescription: *a",
+    "markdown": "---\nname: &a inwit\ndescription: *a\n---\n\n正文🙂 é / é\n\n尾行\n",
+    "legacyAccepted": false
+  },
+  {
+    "id": "undefined-alias",
+    "head": "name: inwit\ndescription: *missing",
+    "markdown": "---\nname: inwit\ndescription: *missing\n---\n\n正文🙂 é / é\n\n尾行\n",
+    "legacyAccepted": false
+  },
+  {
+    "id": "merge",
+    "head": "name: inwit\ndescription: Hello\nbase: &b {extra: value}\n<<: *b",
+    "markdown": "---\nname: inwit\ndescription: Hello\nbase: &b {extra: value}\n<<: *b\n---\n\n正文🙂 é / é\n\n尾行\n",
+    "legacyAccepted": false
+  },
+  {
+    "id": "custom-tag",
+    "head": "name: inwit\ndescription: !custom Hello",
+    "markdown": "---\nname: inwit\ndescription: !custom Hello\n---\n\n正文🙂 é / é\n\n尾行\n",
+    "legacyAccepted": false
+  },
+  {
+    "id": "explicit-string-tag",
+    "head": "name: inwit\ndescription: !!str Hello",
+    "markdown": "---\nname: inwit\ndescription: !!str Hello\n---\n\n正文🙂 é / é\n\n尾行\n",
+    "legacyAccepted": false
+  },
+  {
+    "id": "nonspecific-tag",
+    "head": "name: inwit\ndescription: ! Hello",
+    "markdown": "---\nname: inwit\ndescription: ! Hello\n---\n\n正文🙂 é / é\n\n尾行\n",
+    "legacyAccepted": false
+  },
+  {
+    "id": "tagged-root",
+    "head": "!!map\nname: inwit\ndescription: Hello",
+    "markdown": "---\n!!map\nname: inwit\ndescription: Hello\n---\n\n正文🙂 é / é\n\n尾行\n",
+    "legacyAccepted": false
+  },
+  {
+    "id": "quoted-key",
+    "head": "\"name\": inwit\ndescription: Hello",
+    "markdown": "---\n\"name\": inwit\ndescription: Hello\n---\n\n正文🙂 é / é\n\n尾行\n",
+    "legacyAccepted": false
+  },
+  {
+    "id": "unicode-key",
+    "head": "name: inwit\ndescription: Hello\né: other",
+    "markdown": "---\nname: inwit\ndescription: Hello\né: other\n---\n\n正文🙂 é / é\n\n尾行\n",
+    "legacyAccepted": false
+  },
+  {
+    "id": "comment-line",
+    "head": "name: inwit\n# comment\ndescription: Hello",
+    "markdown": "---\nname: inwit\n# comment\ndescription: Hello\n---\n\n正文🙂 é / é\n\n尾行\n",
+    "legacyAccepted": false
+  },
+  {
+    "id": "inline-comment",
+    "head": "name: inwit\ndescription: Hello # comment",
+    "markdown": "---\nname: inwit\ndescription: Hello # comment\n---\n\n正文🙂 é / é\n\n尾行\n",
+    "legacyAccepted": false
+  },
+  {
+    "id": "blank-line",
+    "head": "name: inwit\n\ndescription: Hello",
+    "markdown": "---\nname: inwit\n\ndescription: Hello\n---\n\n正文🙂 é / é\n\n尾行\n",
+    "legacyAccepted": false
+  },
+  {
+    "id": "tab",
+    "head": "name: inwit\ndescription:\tHello",
+    "markdown": "---\nname: inwit\ndescription:\tHello\n---\n\n正文🙂 é / é\n\n尾行\n",
+    "legacyAccepted": false
+  },
+  {
+    "id": "no-space-after-colon",
+    "head": "name:inwit\ndescription: Hello",
+    "markdown": "---\nname:inwit\ndescription: Hello\n---\n\n正文🙂 é / é\n\n尾行\n",
+    "legacyAccepted": false
+  },
+  {
+    "id": "escape-unicode",
+    "head": "name: inwit\ndescription: \"\\u0048ello\"",
+    "markdown": "---\nname: inwit\ndescription: \"\\u0048ello\"\n---\n\n正文🙂 é / é\n\n尾行\n",
+    "legacyAccepted": false
+  },
+  {
+    "id": "unclosed-double",
+    "head": "name: inwit\ndescription: \"Hello",
+    "markdown": "---\nname: inwit\ndescription: \"Hello\n---\n\n正文🙂 é / é\n\n尾行\n",
+    "legacyAccepted": false
+  },
+  {
+    "id": "unclosed-single",
+    "head": "name: inwit\ndescription: 'Hello",
+    "markdown": "---\nname: inwit\ndescription: 'Hello\n---\n\n正文🙂 é / é\n\n尾行\n",
+    "legacyAccepted": false
+  },
+  {
+    "id": "block-keep",
+    "head": "name: inwit\ndescription: |+\n  Hello",
+    "markdown": "---\nname: inwit\ndescription: |+\n  Hello\n---\n\n正文🙂 é / é\n\n尾行\n",
+    "legacyAccepted": false
+  },
+  {
+    "id": "block-indent-indicator",
+    "head": "name: inwit\ndescription: |2\n  Hello",
+    "markdown": "---\nname: inwit\ndescription: |2\n  Hello\n---\n\n正文🙂 é / é\n\n尾行\n",
+    "legacyAccepted": false
+  },
+  {
+    "id": "bare-unicode-value",
+    "head": "name: inwit\ndescription: 你好",
+    "markdown": "---\nname: inwit\ndescription: 你好\n---\n\n正文🙂 é / é\n\n尾行\n",
+    "legacyAccepted": false
+  },
+  {
+    "id": "list-bool",
+    "head": "name: inwit\ndescription: Hello\nextra:\n  - true",
+    "markdown": "---\nname: inwit\ndescription: Hello\nextra:\n  - true\n---\n\n正文🙂 é / é\n\n尾行\n",
+    "legacyAccepted": false
+  },
+  {
+    "id": "bad-indentation",
+    "head": "name: inwit\ndescription: |\n    one\n  two",
+    "markdown": "---\nname: inwit\ndescription: |\n    one\n  two\n---\n\n正文🙂 é / é\n\n尾行\n",
+    "legacyAccepted": false
+  },
+  {
+    "id": "forbidden-scalar-null",
+    "head": "name: inwit\ndescription: null",
+    "markdown": "---\nname: inwit\ndescription: null\n---\n\n正文🙂 é / é\n\n尾行\n",
+    "legacyAccepted": false
+  },
+  {
+    "id": "forbidden-scalar-~",
+    "head": "name: inwit\ndescription: ~",
+    "markdown": "---\nname: inwit\ndescription: ~\n---\n\n正文🙂 é / é\n\n尾行\n",
+    "legacyAccepted": false
+  },
+  {
+    "id": "forbidden-scalar-yes",
+    "head": "name: inwit\ndescription: yes",
+    "markdown": "---\nname: inwit\ndescription: yes\n---\n\n正文🙂 é / é\n\n尾行\n",
+    "legacyAccepted": false
+  },
+  {
+    "id": "forbidden-scalar-no",
+    "head": "name: inwit\ndescription: no",
+    "markdown": "---\nname: inwit\ndescription: no\n---\n\n正文🙂 é / é\n\n尾行\n",
+    "legacyAccepted": false
+  },
+  {
+    "id": "forbidden-scalar-on",
+    "head": "name: inwit\ndescription: on",
+    "markdown": "---\nname: inwit\ndescription: on\n---\n\n正文🙂 é / é\n\n尾行\n",
+    "legacyAccepted": false
+  },
+  {
+    "id": "forbidden-scalar-off",
+    "head": "name: inwit\ndescription: off",
+    "markdown": "---\nname: inwit\ndescription: off\n---\n\n正文🙂 é / é\n\n尾行\n",
+    "legacyAccepted": false
+  },
+  {
+    "id": "missing-opening",
+    "body": "name: inwit\n---\n正文🙂\n",
+    "markdown": "name: inwit\n---\n正文🙂\n",
+    "legacyAccepted": false
+  },
+  {
+    "id": "unclosed-frontmatter",
+    "body": "---\nname: inwit\nno close",
+    "markdown": "---\nname: inwit\nno close",
+    "legacyAccepted": false
+  },
+  {
+    "id": "cr-body",
+    "body": "body\r\n",
+    "markdown": "---\nname: inwit\ndescription: Hello\n---\nbody\r\n",
+    "legacyAccepted": false
+  },
+  {
+    "id": "nul-body",
+    "body": "body\u0000",
+    "markdown": "---\nname: inwit\ndescription: Hello\n---\nbody\u0000",
+    "legacyAccepted": false
+  },
+  {
+    "id": "cr-head",
+    "body": "body\n",
+    "markdown": "---\nname: inwit\r\ndescription: Hello\n---\nbody\n",
+    "legacyAccepted": false
+  }
+]
