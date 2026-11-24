@@ -7,6 +7,7 @@ import { registerDeployRoutes } from './deploy/deploy.routes.js';
 import { registerDeviceRoutes } from './devices/device.routes.js';
 import { registerJobRoutes } from './jobs/job.routes.js';
 import { registerErrorHandler } from './plugins/error-handler.js';
+import { registerArtifactRoutes } from './revisions/artifact.routes.js';
 import { registerRevisionRoutes } from './revisions/revision.routes.js';
 import { registerUploadRoutes } from './uploads/upload.routes.js';
 
@@ -61,6 +62,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
   registerDeployRoutes(app);
   registerAssetRoutes(app);
   registerRevisionRoutes(app);
+  registerArtifactRoutes(app);
   registerUploadRoutes(app);
   registerJobRoutes(app);
   return app;

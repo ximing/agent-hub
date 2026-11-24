@@ -4,6 +4,7 @@ import { db } from '../db/index.js';
 import { jobs, type JobRow } from '../db/schema.js';
 import { WORKER_STUCK_MS } from '../uploads/limits.js';
 import { publicErrorText } from './queue-logic.js';
+import { cleanupClaimedObjects, enqueueCleanupForExpiredUploads } from './cleanup-objects.js';
 import { compileClaimedArtifact } from './compile-artifact.js';
 import { verifyClaimedUpload } from './verify-upload.js';
 
@@ -19,7 +20,7 @@ export async function claimDueJobs(now = new Date(), limit = CLAIM_LIMIT): Promi
       .where(
         and(
           eq(jobs.status, 'pending'),
-          sql`${jobs.type} in ('verify_upload', 'compile_artifact')`,
+          sql`${jobs.type} in ('verify_upload', 'compile_artifact', 'cleanup_objects')`,
           lte(jobs.runAt, sql`now()`),
         ),
       )
@@ -64,10 +65,12 @@ export async function markSucceededIfLease(jobId: string, leaseId: string): Prom
 }
 
 export async function processDueJobs(now = new Date()): Promise<number> {
+  await enqueueCleanupForExpiredUploads(now);
   const claimed = await claimDueJobs(now);
   for (const job of claimed) {
     try {
       if (job.type === 'compile_artifact') await compileClaimedArtifact(job);
+      else if (job.type === 'cleanup_objects') await cleanupClaimedObjects(job, now);
       else await verifyClaimedUpload(job);
     } catch (error) {
       console.error(JSON.stringify({ event: 'worker.job_failed', jobId: job.id, message: publicErrorText(error) }));
