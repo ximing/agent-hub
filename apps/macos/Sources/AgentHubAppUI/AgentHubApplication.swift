@@ -66,6 +66,12 @@ public struct AgentHubApplication: App {
         // SwiftPM executables do not inherit the activation policy from an app
         // bundle's Info.plist, so opt in before SwiftUI presents the first window.
         NSApplication.shared.setActivationPolicy(.regular)
+        // Native bundles use Info.plist; unbundled SwiftPM runs need an explicit Dock icon.
+        if Bundle.main.object(forInfoDictionaryKey: "CFBundleIconFile") == nil,
+           let iconURL = Bundle.module.url(forResource: "AgentHub", withExtension: "icns"),
+           let icon = NSImage(contentsOf: iconURL) {
+            NSApplication.shared.applicationIconImage = icon
+        }
         model.session.displayName = UserDefaults.standard.string(forKey: HubLocalPreferences.displayName) ?? "agent-hub"
         let kind = UserDefaults.standard.string(forKey: HubLocalPreferences.defaultKind)
             .flatMap(AssetKind.init(rawValue:)) ?? .prompt

@@ -8,12 +8,14 @@
 /* Begin PBXBuildFile section */
 		A15000000000000000000001 /* AgentHubMacApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = A15000000000000000000002 /* AgentHubMacApp.swift */; };
 		A15000000000000000000003 /* AgentHubAppUI in Frameworks */ = {isa = PBXBuildFile; productRef = A15000000000000000000004 /* AgentHubAppUI */; };
+		A15000000000000000000017 /* AgentHub.icns in Resources */ = {isa = PBXBuildFile; fileRef = A15000000000000000000016 /* AgentHub.icns */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
 		A15000000000000000000002 /* AgentHubMacApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AgentHubMacApp.swift; sourceTree = "<group>"; };
 		A15000000000000000000005 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
 		A15000000000000000000006 /* AgentHub.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = AgentHub.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		A15000000000000000000016 /* AgentHub.icns */ = {isa = PBXFileReference; lastKnownFileType = image.icns; path = Sources/AgentHubAppUI/Resources/AgentHub.icns; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -30,6 +32,7 @@
 			isa = PBXGroup;
 			children = (
 				A15000000000000000000009 /* XcodeApp */,
+				A15000000000000000000016 /* AgentHub.icns */,
 				A1500000000000000000000A /* Products */,
 			);
 			sourceTree = "<group>";
@@ -99,7 +102,7 @@
 		A1500000000000000000000E /* Resources */ = {
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
-			files = ();
+			files = (A15000000000000000000017 /* AgentHub.icns in Resources */,);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 /* End PBXResourcesBuildPhase section */
