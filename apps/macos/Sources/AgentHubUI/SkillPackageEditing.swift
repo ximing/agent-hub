@@ -2,12 +2,12 @@ import AgentHubCore
 import Foundation
 
 /// UI entry points delegate editing to Core and retain presentation diagnostics.
-enum SkillPackageEditing {
+public enum SkillPackageEditing {
     static func frontmatter(_ markdown: String) -> SkillFrontmatter {
         SkillFrontmatterParser.parse(markdown)
     }
 
-    static func issues(files: [SkillPackageFile], slug: String) -> [String] {
+    public static func issues(files: [SkillPackageFile], slug: String) -> [String] {
         guard let skill = files.first(where: { $0.relativePath == "SKILL.md" }) else {
             return [text(SkillIntakeError.missingSkillMarkdown)]
         }
@@ -67,7 +67,7 @@ enum SkillPackageEditing {
         )
     }
 
-    static func intakeMessage(_ error: Error) -> String {
+    public static func intakeMessage(_ error: Error) -> String {
         if let localized = error as? LocalizedError, let description = localized.errorDescription, !description.isEmpty {
             return description
         }

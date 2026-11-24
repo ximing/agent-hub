@@ -16,6 +16,7 @@ struct ImportView: View {
     @State private var scannedAt: Date?
     @State private var isScanning = false
     @State private var isUploading = false
+    @State private var isImportingSkill = false
     @State private var assetIDText = ""
     @State private var contentJSON = ""
     @State private var uploadNotice = ""
@@ -84,6 +85,15 @@ struct ImportView: View {
                 scanSelectedDirectory()
             }
             .accessibilityHint("只有此操作会调用 AgentDiscovery")
+            HubAction(
+                title: isImportingSkill ? "正在导入" : "导入为技能",
+                label: "把所选目录创建为技能资产和版本，不是安装",
+                enabled: canImportSkill,
+                systemImage: "square.and.arrow.down"
+            ) {
+                importSkillDirectory()
+            }
+            .accessibilityHint("创建资产和版本。不会安装，也不会部署。")
             HubAction(
                 title: isUploading ? "正在提交校验" : "上传并提交校验",
                 label: "把扫描到的普通文件上传并提交校验，不是部署",
@@ -307,6 +317,10 @@ struct ImportView: View {
         }
     }
 
+    private var canImportSkill: Bool {
+        model.session.authenticated && selectedRoot != nil && !isImportingSkill && !isUploading
+    }
+
     private var canUpload: Bool {
         model.session.authenticated && scannedRoot != nil && scannedRoot == selectedRoot && report != nil
             && !assetIDText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
@@ -333,6 +347,8 @@ struct ImportView: View {
                     .foregroundStyle(palette.text)
                     .textSelection(.enabled)
             }
+            Text("「导入为技能」读取所选目录里的 SKILL.md，创建资产和官方版本。这还不是安装。上传路径仍要求粘贴 content JSON，并且不会部署。")
+                .importSupportingText(palette)
             Text("Finalize 只提交校验 Job。Job 未成功之前不是已发布，也不是已部署。")
                 .importSupportingText(palette)
             HStack {
@@ -371,6 +387,110 @@ struct ImportView: View {
                 status: nil
             )
         }
+    }
+
+    private func importSkillDirectory() {
+        guard canImportSkill, let root = selectedRoot else { return }
+        isImportingSkill = true
+        failure = nil
+        uploadNotice = ""
+        Task { @MainActor in
+            defer { isImportingSkill = false }
+            do {
+                let draft: SkillPackageDraft
+                do {
+                    draft = try AccessScope().withAccess(to: [root]) {
+                        try LiveSkillPackageImporter().readLocalDirectory(url: root)
+                    }
+                } catch {
+                    throw HubClientError.invalidRequest(SkillPackageEditing.intakeMessage(error))
+                }
+                guard let slug = Self.skillSlug(draft: draft, directory: root) else {
+                    throw HubClientError.invalidRequest("目录名和 SKILL.md 的 name 都不是合法 slug。")
+                }
+                let issues = SkillPackageEditing.issues(files: draft.files, slug: slug)
+                if !issues.isEmpty {
+                    throw HubClientError.invalidRequest(issues.joined(separator: "\n"))
+                }
+                let content = try SkillRevisionContent.json(from: draft)
+                guard let api = model.session.api else {
+                    throw HubClientError.invalidRequest("未登录。")
+                }
+                let markdown = draft.files.first { $0.relativePath == "SKILL.md" }?.text ?? ""
+                let parsed = SkillFrontmatterParser.parse(markdown)
+                let title = parsed.name?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false
+                    ? parsed.name!.trimmingCharacters(in: .whitespacesAndNewlines)
+                    : slug
+                let description = parsed.description?.trimmingCharacters(in: .whitespacesAndNewlines)
+                let asset = try await api.createAsset(
+                    CreateAssetRequest(
+                        kind: "skill",
+                        slug: slug,
+                        title: title,
+                        description: description?.isEmpty == false ? description : nil,
+                        tags: [],
+                        favorite: false,
+                        source: nil
+                    ),
+                    idempotencyKey: model.session.runtime.idempotencyKey()
+                )
+                let revision = try await api.createRevision(
+                    assetId: asset.id.raw,
+                    request: CreateRevisionRequest(baseRevisionId: nil, content: content),
+                    idempotencyKey: model.session.runtime.idempotencyKey()
+                )
+                uploadNotice = "已创建资产 \(asset.id.raw)，版本 \(revision.id.raw)。这还不是安装。"
+            } catch {
+                failure = HubFailureMap.present(error)
+            }
+        }
+    }
+
+    private static func skillSlug(draft: SkillPackageDraft, directory: URL) -> String? {
+        let markdown = draft.files.first { $0.relativePath == "SKILL.md" || $0.relativePath.hasSuffix("/SKILL.md") }?.text ?? ""
+        let parsed = SkillFrontmatterParser.parse(markdown)
+        if let name = parsed.name {
+            let fromName = slugify(name)
+            if isSlug(fromName) { return fromName }
+        }
+        let fromDirectory = slugify(directory.lastPathComponent)
+        return isSlug(fromDirectory) ? fromDirectory : nil
+    }
+
+    private static func slugify(_ raw: String) -> String {
+        var result = ""
+        var pendingHyphen = false
+        for scalar in raw.lowercased().unicodeScalars {
+            let code = scalar.value
+            let isAlpha = (97...122).contains(code)
+            let isDigit = (48...57).contains(code)
+            if isAlpha || isDigit {
+                if pendingHyphen, !result.isEmpty { result.append("-") }
+                pendingHyphen = false
+                result.unicodeScalars.append(scalar)
+            } else if scalar == " " || scalar == "-" || scalar == "_" {
+                pendingHyphen = true
+            }
+        }
+        return result
+    }
+
+    private static func isSlug(_ value: String) -> Bool {
+        guard !value.isEmpty else { return false }
+        var sawCharacter = false
+        var pendingHyphen = false
+        for scalar in value.unicodeScalars {
+            if scalar == "-" {
+                if !sawCharacter || pendingHyphen { return false }
+                pendingHyphen = true
+                continue
+            }
+            let code = scalar.value
+            guard (97...122).contains(code) || (48...57).contains(code) else { return false }
+            sawCharacter = true
+            pendingHyphen = false
+        }
+        return sawCharacter && !pendingHyphen
     }
 
     private func uploadScannedPackage() {
