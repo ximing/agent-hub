@@ -1,4 +1,5 @@
 import AgentHubUI
+import AuthenticationServices
 import SwiftUI
 
 /// Account login and registration. Passwords stay in this view for one request.
@@ -14,6 +15,9 @@ struct LoginView: View {
     @State private var password = ""
     @State private var confirmPassword = ""
     @State private var formError: PresentedFailure?
+    @State private var passwordToRemember: String?
+    @State private var openingOidc = false
+    @State private var oidcBrowser = OidcBrowser()
     var model: AppModel
 
     var body: some View {
@@ -75,23 +79,76 @@ struct LoginView: View {
                 .keyboardShortcut(.defaultAction)
             }
 
+            if mode == .login, model.session.oidcEnabled {
+                HubAction(
+                    title: openingOidc || model.session.isBusy ? "正在打开统一登录…" : "使用统一账号登录",
+                    label: "打开统一登录中心",
+                    enabled: !model.session.isBusy && !openingOidc,
+                    systemImage: "person.badge.key",
+                    fillsWidth: true
+                ) {
+                    startUnifiedLogin()
+                }
+            }
+
             Text(mode == .login
-                ? "密码只用于这一次登录，不写入设置。成功后进入主界面。"
-                : "密码至少 8 位。注册成功后直接进入主界面，访问令牌保存在钥匙串。")
+                ? (model.session.oidcEnabled
+                    ? "使用统一登录中心的账号。完成后进入该统一账号自己的 Hub 账户，不会并进当前显示名。"
+                    : "密码不写入设置。登录成功后访问令牌保存在钥匙串。")
+                : "密码至少 8 位。注册成功后直接进入主界面，密码和访问令牌保存在钥匙串。")
                 .font(.caption)
                 .foregroundStyle(palette.secondaryText)
                 .fixedSize(horizontal: false, vertical: true)
         }
         .padding(24)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .preference(key: AuthPanelHeightKey.self, value: mode == .register ? 470 : 400)
+        .preference(key: AuthPanelHeightKey.self, value: mode == .register ? 470 : (model.session.oidcEnabled ? 500 : 400))
         .background(palette.background)
         .onSubmit(submit)
         .onAppear { focus = model.session.displayName.isEmpty ? .displayName : .password }
+        .task { await model.session.refreshOidcStatus() }
         .onChange(of: model.session.authenticated) { _, loggedIn in
             if loggedIn {
+                if let passwordToRemember, !passwordToRemember.isEmpty {
+                    LoginPasswordKeychain.save(
+                        password: passwordToRemember,
+                        serviceURL: HubEndpoint.baseURL(),
+                        displayName: model.session.displayName
+                    )
+                }
                 password = ""
                 confirmPassword = ""
+                passwordToRemember = nil
+            }
+        }
+    }
+
+    private func startUnifiedLogin() {
+        guard !model.session.isBusy, !openingOidc, let url = OidcStart.url(base: HubEndpoint.baseURL()) else { return }
+        formError = nil
+        openingOidc = true
+        Task {
+            defer { openingOidc = false }
+            do {
+                let callback = try await oidcBrowser.start(url: url)
+                switch OidcCallback.parse(callback) {
+                case .code(let code):
+                    await model.session.signInWithOidc(code: code)
+                case .failure(let code):
+                    formError = PresentedFailure(code: code, message: OidcLoginMessage.text(for: code), status: nil)
+                case .invalid:
+                    formError = PresentedFailure(
+                        code: "OIDC_UNAVAILABLE",
+                        message: OidcLoginMessage.text(for: "OIDC_UNAVAILABLE"),
+                        status: nil
+                    )
+                }
+            } catch {
+                let nsError = error as NSError
+                let cancelled = nsError.domain == ASWebAuthenticationSessionError.errorDomain
+                    && nsError.code == ASWebAuthenticationSessionError.canceledLogin.rawValue
+                let code = cancelled ? "OIDC_CANCELLED" : "OIDC_UNAVAILABLE"
+                formError = PresentedFailure(code: code, message: OidcLoginMessage.text(for: code), status: nil)
             }
         }
     }
@@ -113,6 +170,7 @@ struct LoginView: View {
         guard !model.session.isBusy else { return }
         formError = nil
         let entered = password
+        passwordToRemember = entered
         if mode == .register {
             if entered.count < 8 {
                 formError = PresentedFailure(code: "INVALID_REQUEST", message: "密码至少 8 位。", status: nil)

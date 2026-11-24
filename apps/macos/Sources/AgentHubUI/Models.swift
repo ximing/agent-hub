@@ -27,6 +27,7 @@ public enum SessionPhase: Equatable, Sendable {
 @Observable
 public final class SessionModel {
     public var displayName = "agent-hub"
+    public private(set) var oidcEnabled = false
     public private(set) var phase: SessionPhase = .signedOut
     public private(set) var authenticated = false
     public private(set) var failure: PresentedFailure?
@@ -145,6 +146,45 @@ public final class SessionModel {
         }
     }
 
+    /// Completes a unified-login handoff. The code is not a password and is not stored.
+    public func signInWithOidc(code: String) async {
+        didAttemptRestore = true
+        let epoch = beginSessionChange()
+        phase = .loading
+        failure = nil
+        authenticated = false
+        api = nil
+        accountName = nil
+        devices = []
+        let trimmed = code.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else {
+            phase = .failed
+            failure = PresentedFailure(code: "INVALID_REQUEST", message: "统一登录没有返回授权码。", status: nil)
+            return
+        }
+        if let credentials { await credentials.store.activateEpoch(epoch) }
+        guard isCurrent(epoch) else { settleCancellation(epoch); return }
+        do {
+            let loggedIn = try await makeClient(nil).exchangeOidc(code: trimmed)
+            try await adoptLogin(loggedIn, epoch: epoch)
+        } catch {
+            guard self.sessionEpoch == epoch else { return }
+            api = nil
+            authenticated = false
+            failure = (HubFailureMap.isCancellation(error) || Task.isCancelled) ? nil : sessionFailure(error)
+            phase = failure == nil ? .signedOut : .failed
+        }
+    }
+
+    /// Asks the server whether the unified login center is enabled. A missing route stays off.
+    public func refreshOidcStatus() async {
+        do {
+            oidcEnabled = try await makeClient(nil).oidcStatus().enabled
+        } catch {
+            oidcEnabled = false
+        }
+    }
+
     private func openSession(
         displayName: String,
         password: String,
@@ -176,44 +216,7 @@ public final class SessionModel {
         do {
             let anonymous = makeClient(nil)
             let loggedIn = try await authenticate(anonymous, request)
-            try checkCurrent(epoch)
-            let session = makeClient(loggedIn.token)
-            let key = runtime.idempotencyKey()
-            let deviceID = try await resolveThisDevice(sessionClient: session, epoch: epoch)
-            try checkCurrent(epoch)
-            let issued = try await session.issueAccessToken(
-                IssueAccessTokenBody(deviceId: deviceID, label: "agent-hub-macos"),
-                idempotencyKey: key
-            )
-            try checkCurrent(epoch)
-            let pat = makeClient(issued.token)
-            let profile = try await readProfile(pat, epoch: epoch)
-            try checkCurrent(epoch)
-            if let credentials {
-                let key = try CredentialKey(serviceURL: credentials.serviceURL, accountID: profile.account.id.raw)
-                do {
-                    let existing = try await credentials.store.read(key)
-                    try checkCurrent(epoch)
-                    let expected: ExpectedCredentialVersion = existing.map { .equals($0.credentialVersion) } ?? .absent
-                    currentCredential = (key, expected)
-                    let item = StoredCredential(token: issued.token)
-                    let saved = try await credentials.store.save(item, for: key, epoch: epoch, expectedVersion: expected)
-                    try checkCurrent(epoch)
-                    guard saved == .applied else { phase = .signedOut; return }
-                    currentCredential = (key, .equals(item.credentialVersion))
-                    persistence = .persisted
-                } catch {
-                    try checkCurrent(epoch)
-                    persistence = .notPersisted
-                    failure = PresentedFailure(code: "CREDENTIAL_NOT_SAVED", message: "本次登录可用，但凭据未持久化。请稍后显式重新登录以重试保存。", status: nil)
-                    // Preserve any previous PAT; never delete before a replacement save.
-                    if currentCredential == nil { currentCredential = (key, .absent) }
-                }
-                try checkCurrent(epoch)
-                credentials.preferences.didSignIn(key)
-            }
-            try checkCurrent(epoch)
-            publish(profile, client: pat)
+            try await adoptLogin(loggedIn, epoch: epoch)
         } catch {
             guard self.sessionEpoch == epoch else { return }
             api = nil
@@ -221,6 +224,50 @@ public final class SessionModel {
             failure = (HubFailureMap.isCancellation(error) || Task.isCancelled) ? nil : sessionFailure(error)
             phase = failure == nil ? .signedOut : .failed
         }
+    }
+
+    private func adoptLogin(_ loggedIn: LoginResponse, epoch: UInt64) async throws {
+        try checkCurrent(epoch)
+        let session = makeClient(loggedIn.token)
+        let key = runtime.idempotencyKey()
+        let deviceID = try await resolveThisDevice(sessionClient: session, epoch: epoch)
+        try checkCurrent(epoch)
+        let issued = try await session.issueAccessToken(
+            IssueAccessTokenBody(deviceId: deviceID, label: "agent-hub-macos"),
+            idempotencyKey: key
+        )
+        try checkCurrent(epoch)
+        let pat = makeClient(issued.token)
+        let profile = try await readProfile(pat, epoch: epoch)
+        try checkCurrent(epoch)
+        if let credentials {
+            let key = try CredentialKey(serviceURL: credentials.serviceURL, accountID: profile.account.id.raw)
+            do {
+                let existing = try await credentials.store.read(key)
+                try checkCurrent(epoch)
+                let expected: ExpectedCredentialVersion = existing.map { .equals($0.credentialVersion) } ?? .absent
+                currentCredential = (key, expected)
+                let item = StoredCredential(token: issued.token)
+                let saved = try await credentials.store.save(item, for: key, epoch: epoch, expectedVersion: expected)
+                try checkCurrent(epoch)
+                guard saved == .applied else { phase = .signedOut; return }
+                currentCredential = (key, .equals(item.credentialVersion))
+                persistence = .persisted
+            } catch {
+                try checkCurrent(epoch)
+                persistence = .notPersisted
+                failure = PresentedFailure(code: "CREDENTIAL_NOT_SAVED", message: "本次登录可用，但凭据未持久化。请稍后显式重新登录以重试保存。", status: nil)
+                // Preserve any previous PAT; never delete before a replacement save.
+                if currentCredential == nil { currentCredential = (key, .absent) }
+            }
+            try checkCurrent(epoch)
+            credentials.preferences.didSignIn(key)
+        }
+        try checkCurrent(epoch)
+        if let name = profile.account.displayName?.trimmingCharacters(in: .whitespacesAndNewlines), !name.isEmpty {
+            displayName = name
+        }
+        publish(profile, client: pat)
     }
 
     /// Invalidates in-flight session publication; credential lifecycle belongs to the session coordinator.

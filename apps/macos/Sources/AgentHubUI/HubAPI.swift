@@ -7,6 +7,8 @@ import Foundation
 public protocol HubAPI: AnyObject {
     func login(_ request: LoginRequest) async throws -> LoginResponse
     func register(_ request: LoginRequest) async throws -> LoginResponse
+    func oidcStatus() async throws -> OidcStatus
+    func exchangeOidc(code: String) async throws -> LoginResponse
     func issueAccessToken(
         _ request: IssueAccessTokenBody,
         idempotencyKey: String?
@@ -76,6 +78,14 @@ extension HubAPI {
         throw HubClientError.invalidRequest("registration is not available")
     }
 
+    public func oidcStatus() async throws -> OidcStatus {
+        throw HubClientError.invalidRequest("unified login is not available")
+    }
+
+    public func exchangeOidc(code: String) async throws -> LoginResponse {
+        throw HubClientError.invalidRequest("unified login is not available")
+    }
+
     public func revokeDeviceCredential(deviceId: String) async throws -> RevokeAccessTokenResponse {
         throw HubClientError.invalidRequest("device credential revoke is not available")
     }
@@ -132,6 +142,14 @@ public final class LiveHubAPI: HubAPI {
 
     public func register(_ request: LoginRequest) async throws -> LoginResponse {
         try await client.register(request)
+    }
+
+    public func oidcStatus() async throws -> OidcStatus {
+        try await client.oidcStatus()
+    }
+
+    public func exchangeOidc(code: String) async throws -> LoginResponse {
+        try await client.exchangeOidc(OidcExchangeRequest(code: code))
     }
 
     public func issueAccessToken(

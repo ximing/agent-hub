@@ -27,6 +27,53 @@ export const users = pgTable(
   (table) => [uniqueIndex('users_display_name_uidx').on(table.displayName)],
 );
 
+export const oidcIdentities = pgTable(
+  'oidc_identities',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    userId: uuid('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    issuer: text('issuer').notNull(),
+    subject: text('subject').notNull(),
+    createdAt: timestamptz('created_at').notNull().defaultNow(),
+  },
+  (table) => [
+    uniqueIndex('oidc_identities_issuer_subject_uidx').on(table.issuer, table.subject),
+    uniqueIndex('oidc_identities_user_issuer_uidx').on(table.userId, table.issuer),
+  ],
+);
+
+export const oidcTransactions = pgTable(
+  'oidc_transactions',
+  {
+    stateHash: text('state_hash').primaryKey(),
+    nonce: text('nonce').notNull(),
+    verifier: text('verifier').notNull(),
+    expiresAt: timestamptz('expires_at').notNull(),
+    createdAt: timestamptz('created_at').notNull().defaultNow(),
+  },
+  (table) => [check('oidc_transactions_state_hash_check', sql`${table.stateHash} ~ '^[0-9a-f]{64}$'`)],
+);
+
+export const oidcHandoffs = pgTable(
+  'oidc_handoffs',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    codeHash: text('code_hash').notNull(),
+    userId: uuid('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    expiresAt: timestamptz('expires_at').notNull(),
+    usedAt: timestamptz('used_at'),
+    createdAt: timestamptz('created_at').notNull().defaultNow(),
+  },
+  (table) => [
+    uniqueIndex('oidc_handoffs_code_hash_uidx').on(table.codeHash),
+    check('oidc_handoffs_code_hash_check', sql`${table.codeHash} ~ '^[0-9a-f]{64}$'`),
+  ],
+);
+
 export const sessions = pgTable(
   'sessions',
   {

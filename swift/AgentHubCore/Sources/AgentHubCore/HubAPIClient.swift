@@ -1,10 +1,28 @@
 public import AgentHubContract
 import Foundation
 
+public struct OidcStatus: Codable, Sendable, Equatable {
+    public var enabled: Bool
+
+    public init(enabled: Bool) {
+        self.enabled = enabled
+    }
+}
+
+public struct OidcExchangeRequest: Encodable, Sendable, Equatable {
+    public var code: String
+
+    public init(code: String) {
+        self.code = code
+    }
+}
+
 public struct HubAPIClient: Sendable {
     public enum Path {
         public static let login = "/api/v1/auth/login"
         public static let register = "/api/v1/auth/register"
+        public static let oidcStatus = "/api/v1/auth/oidc/status"
+        public static let oidcExchange = "/api/v1/auth/oidc/exchange"
         public static let accessTokens = "/api/v1/auth/access-tokens"
         public static let me = "/api/v1/me"
         public static let assets = "/api/v1/assets"
@@ -134,6 +152,24 @@ public struct HubAPIClient: Sendable {
         )
         guard !response.token.isEmpty else {
             throw HubClientError.decoding("register token is empty")
+        }
+        return response
+    }
+
+    public func oidcStatus() async throws -> OidcStatus {
+        try await perform(method: "GET", path: Path.oidcStatus, authorize: false, as: OidcStatus.self)
+    }
+
+    public func exchangeOidc(_ request: OidcExchangeRequest) async throws -> LoginResponse {
+        let response = try await perform(
+            method: "POST",
+            path: Path.oidcExchange,
+            body: try encodeBody(request),
+            authorize: false,
+            as: LoginResponse.self
+        )
+        guard !response.token.isEmpty else {
+            throw HubClientError.decoding("oidc token is empty")
         }
         return response
     }

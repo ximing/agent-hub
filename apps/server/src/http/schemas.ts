@@ -43,6 +43,14 @@ export const loginResponseSchema = z.object({
 });
 export type LoginResponse = z.infer<typeof loginResponseSchema>;
 
+export const oidcStatusSchema = z.object({ enabled: z.boolean() }).strict();
+
+export const oidcExchangeRequestSchema = z
+  .object({
+    code: z.string().min(1).max(512),
+  })
+  .strict();
+
 export const createDeviceRequestSchema = z
   .object({
     name: deviceSchema.shape.name.max(200),

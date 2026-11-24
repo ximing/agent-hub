@@ -1,6 +1,7 @@
 import Fastify, { type FastifyInstance, type FastifyServerOptions } from 'fastify';
 import { registerAssetRoutes } from './assets/asset.routes.js';
 import { registerAuthRoutes } from './auth/auth.routes.js';
+import { registerOidcRoutes } from './auth/oidc.routes.js';
 import { config } from './config.js';
 import { databaseReady } from './db/ready.js';
 import { registerDeployRoutes } from './deploy/deploy.routes.js';
@@ -58,6 +59,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
   });
 
   registerAuthRoutes(app);
+  registerOidcRoutes(app);
   registerDeviceRoutes(app);
   registerDeployRoutes(app);
   registerAssetRoutes(app);

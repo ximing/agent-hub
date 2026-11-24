@@ -222,6 +222,7 @@ struct HubAction: View {
     var enabled: Bool = true
     var role: HubActionRole = .primary
     var systemImage: String? = nil
+    var fillsWidth = false
     var action: () -> Void
 
     var body: some View {
@@ -229,8 +230,9 @@ struct HubAction: View {
             labelContent
                 .font(HubControlMetrics.font.weight(.medium))
         }
-        .buttonStyle(HubActionButtonStyle(role: role))
+        .buttonStyle(HubActionButtonStyle(role: role, fillsWidth: fillsWidth))
         .disabled(!enabled)
+        .frame(maxWidth: fillsWidth ? .infinity : nil)
         .accessibilityLabel(label)
     }
 
@@ -250,14 +252,15 @@ struct HubActionButtonStyle: ButtonStyle {
     @Environment(\.isEnabled) private var enabled
     @State private var hovered = false
     var role: HubActionRole
+    var fillsWidth = false
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .font(HubControlMetrics.font.weight(.medium))
+            .font((fillsWidth ? Font.system(size: 14) : HubControlMetrics.font).weight(.medium))
             .foregroundStyle(foregroundColor(isPressed: configuration.isPressed))
             .padding(.horizontal, 11)
-            .padding(.vertical, 5)
-            .frame(minHeight: HubControlMetrics.height)
+            .padding(.vertical, fillsWidth ? 8 : 5)
+            .frame(maxWidth: fillsWidth ? .infinity : nil, minHeight: fillsWidth ? 40 : HubControlMetrics.height)
             .background(
                 backgroundColor(isPressed: configuration.isPressed),
                 in: RoundedRectangle(cornerRadius: 6)
@@ -394,7 +397,6 @@ struct HubSecureField: View {
                 .foregroundStyle(palette.secondaryText)
             SecureField(title, text: text)
                 .textFieldStyle(HubInputStyle())
-                .textContentType(.password)
                 .focused(focus, equals: target)
                 .accessibilityLabel(title)
         }

@@ -56,6 +56,10 @@ export async function login(input: { displayName: string; password: string }): P
   if (!user || !matches) {
     throw new AppError(401, 'UNAUTHENTICATED', 'Invalid display name or password.', null);
   }
+  return issueSession(user);
+}
+
+export async function issueSession(user: UserRow): Promise<LoginResponse> {
   const token = generateSecret(SESSION_PREFIX);
   const expiresAt = new Date(Date.now() + config.SESSION_TTL_SECONDS * 1000);
   await db.insert(sessions).values({

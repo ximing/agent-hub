@@ -42,6 +42,53 @@ final class ViewModelTests: XCTestCase {
         XCTAssertTrue(fake.loginRequests.isEmpty)
     }
 
+    func testOneClickUsesKeychainPasswordBeforeTheLocalFile() {
+        let service = URL(string: "https://hub.aimo.plus")!
+        let other = URL(string: "http://127.0.0.1:3040")!
+        XCTAssertEqual(
+            SavedLoginResolver.password(
+                displayName: "agent-hub",
+                serviceURL: service,
+                keychainPassword: "saved-secret",
+                fileServiceURL: service,
+                fileDisplayName: "agent-hub",
+                filePassword: "file-secret"
+            ),
+            "saved-secret"
+        )
+        XCTAssertEqual(
+            SavedLoginResolver.password(
+                displayName: " agent-hub ",
+                serviceURL: service,
+                keychainPassword: nil,
+                fileServiceURL: URL(string: "https://hub.aimo.plus/"),
+                fileDisplayName: "agent-hub",
+                filePassword: "file-secret"
+            ),
+            "file-secret"
+        )
+        XCTAssertNil(
+            SavedLoginResolver.password(
+                displayName: "other",
+                serviceURL: service,
+                keychainPassword: nil,
+                fileServiceURL: service,
+                fileDisplayName: "agent-hub",
+                filePassword: "file-secret"
+            )
+        )
+        XCTAssertNil(
+            SavedLoginResolver.password(
+                displayName: "agent-hub",
+                serviceURL: other,
+                keychainPassword: nil,
+                fileServiceURL: service,
+                fileDisplayName: "agent-hub",
+                filePassword: "file-secret"
+            )
+        )
+    }
+
     func testLoginWithoutPasswordDoesNotCallTheServer() async {
         let fake = FakeHub()
         let session = SessionModel { _ in fake }

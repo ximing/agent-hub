@@ -39,6 +39,13 @@ const envSchema = z.object({
   ATTACHMENT_S3_FORCE_PATH_STYLE: z.preprocess(blankToUndef, boolEnum.optional()),
   // Development only. Production ignores this and keeps every profile closed.
   LOCAL_DEBUG: z.preprocess(blankToUndef, boolEnum.default('false')),
+  PUBLIC_ORIGIN: z.preprocess(blankToUndef, z.string().optional()),
+  OIDC_ISSUER: z.preprocess(blankToUndef, z.string().optional()),
+  OIDC_CLIENT_ID: z.preprocess(blankToUndef, z.string().optional()),
+  OIDC_CLIENT_SECRET: z.preprocess(blankToUndef, z.string().optional()),
+  OIDC_REDIRECT_URI: z.preprocess(blankToUndef, z.string().optional()),
+  OIDC_AUDIENCE: z.preprocess(blankToUndef, z.string().optional()),
+  OIDC_SCOPES: z.preprocess(blankToUndef, z.string().optional()),
 });
 
 const parsed = envSchema.parse(process.env);
