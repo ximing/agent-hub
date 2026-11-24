@@ -38,7 +38,8 @@ services:
     <<: *app
     container_name: agent-hub-server
     ports:
-      - '3040:3040'
+      # 13013 is the router forward to this host. The process keeps listening on 3040.
+      - '13013:3040'
     depends_on:
       agent-hub-migrate:
         condition: service_completed_successfully

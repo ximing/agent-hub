@@ -33,7 +33,7 @@ Compose 里只有三个服务，不内置 Postgres、MinIO 或其他存储。数
 | `agent-hub-server` | `node dist/index.js` |
 | `agent-hub-worker` | `node dist/worker.js` |
 
-API 容器监听 3040，并映射到主机 3040。不要改成 3020 或 13006。迁移任务退出成功后才启动 API 和 worker。镜像工作目录是 `/app/apps/server`，里面有 dto、compiler、server 的构建产物和 `drizzle` 迁移 SQL，没有 macOS 应用。
+API 容器监听 3040。生产主机把它发布在 13013，这是已经转到应用机的公网端口；容器内端口仍是 3040。不要改成 3020 或 13006。迁移任务退出成功后才启动 API 和 worker。镜像工作目录是 `/app/apps/server`，里面有 dto、compiler、server 的构建产物和 `drizzle` 迁移 SQL，没有 macOS 应用。
 
 推送到 `main` 时，GitHub Actions 构建 `linux/amd64` 镜像并推到 `ghcr.io/ximing/agent-hub-server`，默认分支同时打上 `stable`。生产机只拉取这个镜像，不在服务器上用源码构建。下面的命令只在本机检查 Dockerfile，不代替发布：
 
