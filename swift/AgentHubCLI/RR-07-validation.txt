@@ -1,0 +1,49 @@
+RR-07 CLI ArgumentParser migration validation
+Date: 2026-11-23
+Outcome: implemented and CLI package tests passed
+
+Dependency evidence
+- CLI Package.swift uses exact swift-argument-parser 1.8.2.
+- CLI Package.resolved format 3 pins revision 6a52f3251125d74daf04fcbd5e6f08a75d074382.
+- git ls-remote refs/tags/1.8.2 and the resolved checkout HEAD both match that revision.
+- The selected upstream Package.swift declares swift-tools-version 6.0 and no external package dependencies; no version-specific Package manifests exist in that tag.
+- Upstream license: Apache 2.0 with Swift Runtime Library Exception.
+- Only `swift package --package-path swift/AgentHubCLI resolve` was used for resolution; no repository-wide dependency update was run.
+- Context7 resolution failed with `TypeError: fetch failed`; raw GitHub HTTP requests timed out, so API details were checked against the successfully fetched fixed-tag checkout, especially ParsableCommand.swift, ParsableArguments.swift, Option/Flag/OptionGroup and CommandConfiguration.
+- Official fixed source: https://github.com/apple/swift-argument-parser/tree/1.8.2
+
+Replacement scope
+- ArgumentParser typed declarations own the root/four command groups/seven leaf commands, valid per-command option membership, String/Bool/[String] decoding and generated usage/options help.
+- RootCommand.parseAsRoot is the sole production command parser; typed command witnesses dispatch directly to the existing business methods.
+- Removed the production string-array command switch, rejectUnknown command whitelists, handwritten option decoding into the business dictionary, and handwritten syntax/help inventory.
+- Business validation stays in its existing order (including authentication precedence); optional typed String fields deliberately do not turn domain-required checks into earlier syntax errors.
+- The adapter only normalizes legacy interleaved option positions and --, enforces duplicate/empty/leading-dash/password policies, resolves supplied environment values, and recovers legacy failure requestId.
+- The frozen legacy option-name universe is used only for failure requestId recovery, not production option validity or command dispatch; no schema generator or private reflection was added.
+- The legacy parser exists only under Tests as the comparison oracle; production never retries it or falls back to executing it.
+- AgentHubCLI.run(arguments:environment:session:) remains public with the same signature; Envelope.swift, CLIFailure.swift and executable main.swift are unchanged.
+- No ArgumentParser main(), run(), exit() or printing path is invoked; CLIResult/Envelope/CLIFailure still control machine output and the executable controls process exit.
+
+Compatibility evidence
+- 899 legacy/AP syntax and environment comparisons: 659 command/option-position cases, 232 value/duplicate/separator/builtin-boundary cases and 8 environment/override cases; no acceptance/rejection or projected-value differences in these samples.
+- All seven command families are exercised with every old option spelling in separate and equals forms, before/between/after command words, and cross-command rejection.
+- Single-value duplicates reject; repeated tag values preserve order; repeated json/favorite remain accepted, including when ignored by other commands.
+- -- remains a literal boundary, including option-looking would-be command words; empty separate values and dash-prefixed inline values retain old behavior.
+- Help still takes precedence over malformed options, password flags, invalid environment and --; empty argv still returns help with code 2.
+- Added machine-boundary checks cover JSON failure as one parseable stdout envelope with empty stderr, text failure on stderr, exact envelope keys, explicit nulls, caller/environment/fallback requestId and secret-safe password rejection.
+- Existing fake-HTTP and subprocess tests still cover success for search/create/bind/plan/status/login, apply refusal and exit codes 2 through 8.
+- Additional create test proves parsed flags reach request headers/body with environment overrides, repeated tags/favorite/json and literal dash/equals values.
+- Invalid apply syntax produces no begin request and leaves a temporary state-directory marker unchanged; existing gate tests still prove zero deployment writes.
+
+Validation commands and counts
+- Baseline: `swift test --package-path swift/AgentHubCLI` -> 7 tests, 0 failures, 0 skips.
+- Final: `swift test --package-path swift/AgentHubCLI` -> 14 tests (11 CLITests + 3 ParserCompatibilityTests), 0 failures, 0 skips; final test run completed at 22:39:53 local time.
+- Across implementation: four full CLI test invocations passed (7, 10, 14, 14 tests) and one intermediate filtered ParserCompatibilityTests invocation passed (3 tests).
+- `git diff --check -- swift/AgentHubCLI` passed.
+- Toolchain: Swift 6.2.1; actual host macOS 15.6 (24G84); package deployment minimum remains macOS 14.
+
+Limits and remaining integration
+- macOS 14 runtime execution was not available on this host; the build/test target uses the package's macOS 14 minimum, which does not certify an actual macOS 14 run.
+- Tests use URLProtocol stubs, synthetic credentials, repository fixtures and temporary directories; no real service or credential store was accessed and no real user configuration was written.
+- The sample corpus is broad boundary coverage, not an exhaustive proof over arbitrary argv strings; future grammar changes should update the typed declarations and compatibility corpus together.
+- Dependency lock changes are scoped to swift/AgentHubCLI; no Core/Contract/App/CI/main-ledger edits or automatic commit were made by this worker.
+- Coordinator integration checks and the shared implementation ledger remain outside this worker's ownership.

@@ -1,5 +1,6 @@
 import AgentHubContract
 import AgentHubCore
+import ArgumentParser
 import Foundation
 
 struct Invocation {
@@ -9,109 +10,59 @@ struct Invocation {
     var requestId: String
     var idempotencyKey: String
     var stateDirectory: URL
-    var command: [String]
+    var command: any CLICommand
     var flags: [String: String]
     var tags: [String]
     var favorite: Bool
     var password: String
     var displayNameFromEnvironment: String
+
+    func client(session: URLSession) -> HubAPIClient {
+        HubAPIClient(
+            baseURL: baseURL,
+            bearerToken: token,
+            transport: URLSessionHTTPTransport(session: session),
+            uploadTransport: URLSessionHTTPTransport(
+                session: session,
+                policy: NetworkSessionPolicy(
+                    purpose: .artifact,
+                    allowsInsecureHTTPForTesting: baseURL.scheme?.lowercased() != "https"
+                )
+            )
+        )
+    }
 }
 
-private let valueFlags: Set<String> = [
-    "base-url", "token", "request-id", "idempotency-key", "state-directory",
-    "kind", "q", "cursor", "slug", "title", "description", "source-name", "source-external-id",
-    "asset-id", "scope", "generation", "product", "surface", "native-entry", "project-id",
-    "selector", "revision-id", "enabled",
-    "device-id", "local-instance-id", "target-group-id", "local-mapping-generation",
-    "root-identity-digest", "logical-root", "relative-path", "expected-kind", "discovered-readers",
-    "plan-file", "display-name", "tag",
-]
-
 func parseInvocation(arguments: [String], environment: [String: String]) throws -> Invocation {
-    var json = false
-    var favorite = false
-    var flags: [String: String] = [:]
-    var tags: [String] = []
-    var positionals: [String] = []
-    var index = 0
-    while index < arguments.count {
-        let argument = arguments[index]
-        if argument == "--" {
-            positionals.append(contentsOf: arguments[(index + 1)...])
-            break
+    let normalized = try CLICompatibilityAdapter.normalize(arguments)
+    // A flag-looking word after -- is a literal, never a newly moved option.
+    guard !normalized.hasOptionShapedCommandWord else {
+        throw CLIFailure.usage("unknown command; run agent-hub --help")
+    }
+    let command: any CLICommand
+    do {
+        guard let parsed = try RootCommand.parseAsRoot(normalized.arguments) as? any CLICommand else {
+            throw CLIFailure.usage("unknown command; run agent-hub --help")
         }
-        if argument == "--json" {
-            json = true
-        } else if argument == "--favorite" {
-            favorite = true
-        } else if argument == "--password" || argument.hasPrefix("--password=") {
-            throw CLIFailure.usage("do not pass a password flag; set AGENT_HUB_PASSWORD in the environment")
-        } else if argument.hasPrefix("--") {
-            let body = String(argument.dropFirst(2))
-            let name: String
-            let inline: String?
-            if let mark = body.firstIndex(of: "=") {
-                name = String(body[..<mark])
-                inline = String(body[body.index(after: mark)...])
-            } else {
-                name = body
-                inline = nil
-            }
-            guard valueFlags.contains(name) else {
-                throw CLIFailure.usage("unknown option --\(name)")
-            }
-            let value: String
-            if let inline {
-                if inline.isEmpty { throw CLIFailure.usage("--\(name) requires a value") }
-                value = inline
-            } else {
-                guard index + 1 < arguments.count else { throw CLIFailure.usage("--\(name) requires a value") }
-                index += 1
-                value = arguments[index]
-                if value.hasPrefix("-") { throw CLIFailure.usage("--\(name) requires a value") }
-            }
-            if name == "tag" {
-                tags.append(value)
-            } else if flags[name] != nil {
-                throw CLIFailure.usage("duplicate --\(name)")
-            } else {
-                flags[name] = value
-            }
-        } else if argument.hasPrefix("-") {
-            throw CLIFailure.usage("unknown option \(argument)")
-        } else {
-            positionals.append(argument)
-        }
-        index += 1
+        command = parsed
+    } catch let failure as CLIFailure {
+        throw failure
+    } catch {
+        throw CLIFailure.usage(RootCommand.message(for: error))
     }
-
-    let baseText = flags["base-url"] ?? environment["AGENT_HUB_BASE_URL"] ?? "http://127.0.0.1:3040"
-    guard let baseURL = URL(string: baseText), let scheme = baseURL.scheme, scheme == "http" || scheme == "https" else {
-        throw CLIFailure.usage("base URL must be http or https")
-    }
-    let token = try credential(flags["token"] ?? environment["AGENT_HUB_TOKEN"])
-    let requestId = try headerValue(flags["request-id"] ?? environment["AGENT_HUB_REQUEST_ID"] ?? UUID().uuidString, name: "request id")
-    let idempotencyKey = try headerValue(flags["idempotency-key"] ?? UUID().uuidString, name: "idempotency key")
-    let stateDirectory: URL
-    if let path = flags["state-directory"] {
-        if path.isEmpty || path.contains("\0") { throw CLIFailure.usage("state directory is invalid") }
-        stateDirectory = URL(fileURLWithPath: path, isDirectory: true)
-    } else {
-        stateDirectory = FileManager.default.temporaryDirectory
-            .appendingPathComponent("agent-hub-cli", isDirectory: true)
-            .appendingPathComponent(UUID().uuidString, isDirectory: true)
-    }
+    let options = command.globals
+    let context = try CLICompatibilityAdapter.context(options, environment: environment)
     return Invocation(
-        json: json,
-        baseURL: baseURL,
-        token: token,
-        requestId: requestId,
-        idempotencyKey: idempotencyKey,
-        stateDirectory: stateDirectory,
-        command: positionals,
-        flags: flags,
-        tags: tags,
-        favorite: favorite,
+        json: options.json,
+        baseURL: context.baseURL,
+        token: context.token,
+        requestId: context.requestId,
+        idempotencyKey: context.idempotencyKey,
+        stateDirectory: context.stateDirectory,
+        command: command,
+        flags: options.values.merging(command.values) { _, value in value },
+        tags: options.tag,
+        favorite: options.favorite,
         password: environment["AGENT_HUB_PASSWORD"] ?? "",
         displayNameFromEnvironment: environment["AGENT_HUB_DISPLAY_NAME"] ?? ""
     )

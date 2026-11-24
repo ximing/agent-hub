@@ -1,57 +1,63 @@
 import AgentHubContract
 import AgentHubCore
+import Darwin
 import Foundation
 
 public enum AgentHubCLI {
     public static func run(
         arguments: [String],
         environment: [String: String],
-        session: URLSession? = nil
+        session: URLSession? = nil,
+        diagnostics: any DiagnosticSink = OSLogDiagnosticSink()
     ) async -> CLIResult {
-        if arguments.contains("--help") || arguments.contains("-h") || arguments == ["help"] {
+        let start = ContinuousClock.now
+        var diagnosticPhase = DiagnosticPhase.failed
+        var diagnosticCode: DiagnosticErrorCode?
+        var diagnosticRequestId: String?
+        diagnostics.record(DiagnosticEvent(category: .cli, action: .command, phase: .started))
+        defer {
+            diagnostics.record(DiagnosticEvent(
+                category: .cli, action: .command, phase: diagnosticPhase, errorCode: diagnosticCode,
+                elapsedMilliseconds: DiagnosticEvent.elapsedMilliseconds(since: start), requestId: diagnosticRequestId
+            ))
+        }
+        if CLICompatibilityAdapter.requestsHelp(arguments) {
+            diagnosticPhase = .succeeded
             return renderHelp(code: 0)
         }
         if arguments.isEmpty {
+            diagnosticPhase = .refused
+            diagnosticCode = .server(.VALIDATION)
             return renderHelp(code: 2)
         }
         let session = session ?? HubAPIClient.ephemeralSession()
+        var parsed: Invocation?
         do {
             let invocation = try parseInvocation(arguments: arguments, environment: environment)
-            return try await execute(invocation, session: session)
+            parsed = invocation
+            diagnosticRequestId = invocation.requestId
+            let result = try await invocation.command.execute(invocation, session: session)
+            diagnosticPhase = result.code == 0 ? .succeeded : .failed
+            return result
         } catch let failure as CLIFailure {
-            let requestId = (try? parseInvocation(arguments: arguments, environment: environment))?.requestId
-                ?? environment["AGENT_HUB_REQUEST_ID"]
-                ?? "cli"
+            let requestId = parsed?.requestId ?? CLICompatibilityAdapter.failureRequestId(arguments: arguments, environment: environment)
+            diagnosticRequestId = requestId
+            diagnosticCode = .localOrServerCode(failure.errorCode)
             return renderFailure(json: arguments.contains("--json"), requestId: requestId, failure: failure)
         } catch {
+            diagnosticCode = .classify(error)
+            diagnosticPhase = diagnosticCode == .canceled ? .canceled : .failed
+            diagnosticRequestId = parsed?.requestId ?? environment["AGENT_HUB_REQUEST_ID"]
+            if let failure = mapTransportFailure(error) {
+                let requestId = parsed?.requestId ?? CLICompatibilityAdapter.failureRequestId(arguments: arguments, environment: environment)
+                return renderFailure(json: arguments.contains("--json"), requestId: requestId, failure: failure)
+            }
             return renderFailure(
                 json: arguments.contains("--json"),
                 requestId: environment["AGENT_HUB_REQUEST_ID"] ?? "cli",
                 failure: .usage("command failed")
             )
         }
-    }
-}
-
-private func execute(_ invocation: Invocation, session: URLSession) async throws -> CLIResult {
-    let client = HubAPIClient(baseURL: invocation.baseURL, bearerToken: invocation.token, session: session)
-    switch invocation.command {
-    case ["assets", "search"]:
-        return try await searchAssets(invocation, client: client)
-    case ["assets", "create"]:
-        return try await createAsset(invocation, client: client)
-    case ["bindings", "add"]:
-        return try await addBinding(invocation, client: client)
-    case ["deploy", "plan"]:
-        return try await planDeployment(invocation, client: client)
-    case ["deploy", "apply"]:
-        return try await applyDeployment(invocation, client: client)
-    case ["deploy", "status"]:
-        return try await deploymentStatus(invocation, client: client)
-    case ["auth", "login"]:
-        return try await login(invocation, session: session)
-    default:
-        throw CLIFailure.usage("unknown command; run agent-hub --help")
     }
 }
 
@@ -69,8 +75,7 @@ private func finish<T: Encodable>(
     renderSuccess(json: invocation.json, requestId: invocation.requestId, data: try jsonValue(value), text: text)
 }
 
-private func searchAssets(_ invocation: Invocation, client: HubAPIClient) async throws -> CLIResult {
-    try rejectUnknown(invocation, allowed: ["kind", "q", "cursor"])
+func searchAssets(_ invocation: Invocation, client: HubAPIClient) async throws -> CLIResult {
     try requireToken(invocation)
     let kind: String?
     if let raw = invocation.flags["kind"] {
@@ -95,8 +100,241 @@ private func searchAssets(_ invocation: Invocation, client: HubAPIClient) async 
     return try finish(invocation, value: page, text: lines.joined(separator: "\n"))
 }
 
-private func createAsset(_ invocation: Invocation, client: HubAPIClient) async throws -> CLIResult {
-    try rejectUnknown(invocation, allowed: ["kind", "slug", "title", "description", "source-name", "source-external-id"])
+func getAsset(_ invocation: Invocation, client: HubAPIClient) async throws -> CLIResult {
+    try requireToken(invocation)
+    let id = try requireIdentifier(try flag(invocation, "id"), name: "id")
+    let asset: Asset
+    do {
+        asset = try await client.asset(id: id)
+    } catch let error as HubClientError {
+        throw mapClientError(error, deploy: false)
+    }
+    return try finish(invocation, value: asset, text: "\(asset.id.raw)\t\(asset.kind.raw)\t\(asset.slug)\t\(asset.title)")
+}
+
+func updateAsset(_ invocation: Invocation, client: HubAPIClient) async throws -> CLIResult {
+    try requireToken(invocation)
+    let id = try requireIdentifier(try flag(invocation, "id"), name: "id")
+    let slug = optionalFlag(invocation, "slug")
+    let title = optionalFlag(invocation, "title")
+    let description = optionalFlag(invocation, "description")
+    if slug == nil && title == nil && description == nil && invocation.tags.isEmpty && !invocation.favorite {
+        throw CLIFailure.usage("assets update needs at least one field")
+    }
+    let request = UpdateAssetRequest(
+        slug: slug,
+        title: title,
+        description: description.map { .value($0) } ?? .unchanged,
+        tags: invocation.tags.isEmpty ? nil : invocation.tags,
+        favorite: invocation.favorite ? true : nil
+    )
+    let asset: Asset
+    do {
+        asset = try await client.updateAsset(id: id, request: request, idempotencyKey: invocation.idempotencyKey)
+    } catch let error as HubClientError {
+        throw mapClientError(error, deploy: false)
+    }
+    return try finish(invocation, value: asset, text: "\(asset.id.raw)\t\(asset.slug)\t\(asset.title)")
+}
+
+func removeBinding(_ invocation: Invocation, client: HubAPIClient) async throws -> CLIResult {
+    try requireToken(invocation)
+    let id = try requireIdentifier(try flag(invocation, "id"), name: "id")
+    let binding: Binding
+    do {
+        binding = try await client.deleteBinding(id: id, idempotencyKey: invocation.idempotencyKey)
+    } catch let error as HubClientError {
+        throw mapClientError(error, deploy: false)
+    }
+    return try finish(invocation, value: binding, text: "\(binding.id.raw)\tgeneration \(binding.generation.raw)")
+}
+
+private struct ImportScanNode: Encodable {
+    var logicalRoot: String
+    var relativePath: String
+    var kind: String
+    var sha256: String?
+}
+
+private struct ImportScanReport: Encodable {
+    var rootIdentityDigest: String
+    var nodeCount: Int
+    var nodes: [ImportScanNode]
+}
+
+func scanImport(_ invocation: Invocation) async throws -> CLIResult {
+    let root = try flag(invocation, "root")
+    var isDirectory: ObjCBool = false
+    guard FileManager.default.fileExists(atPath: root, isDirectory: &isDirectory), isDirectory.boolValue else {
+        throw CLIFailure.usage("import root is not a directory")
+    }
+    let url = URL(fileURLWithPath: root, isDirectory: true)
+    let layout = DiscoveryLayout(projectRoot: url, homeRoot: url)
+    let report: DiscoveryReport
+    do {
+        report = try AgentDiscovery(layout: layout).discover()
+    } catch {
+        throw CLIFailure.usage("import scan failed")
+    }
+    let body = ImportScanReport(
+        rootIdentityDigest: report.rootIdentityDigest,
+        nodeCount: report.nodes.count,
+        nodes: report.nodes.map {
+            ImportScanNode(logicalRoot: $0.logicalRoot, relativePath: $0.relativePath, kind: $0.kind, sha256: $0.sha256)
+        }
+    )
+    return try finish(invocation, value: body, text: "\(body.nodeCount) nodes\nrootIdentityDigest: \(body.rootIdentityDigest)")
+}
+
+private struct ImportApplyReport: Encodable {
+    var uploadId: String
+    var jobId: String
+    var jobType: String
+    var jobStatus: String
+    var deployed: Bool
+}
+
+func applyImport(_ invocation: Invocation, client: HubAPIClient) async throws -> CLIResult {
+    let root = try flag(invocation, "root")
+    let assetID = try requireIdentifier(try flag(invocation, "asset-id"), name: "asset-id")
+    let contentPath = try flag(invocation, "content-file")
+    let baseRevisionID: String?
+    if let raw = optionalFlag(invocation, "base-revision") {
+        baseRevisionID = try requireIdentifier(raw, name: "base-revision")
+    } else {
+        baseRevisionID = nil
+    }
+    var isDirectory: ObjCBool = false
+    guard FileManager.default.fileExists(atPath: root, isDirectory: &isDirectory), isDirectory.boolValue else {
+        throw CLIFailure.usage("import root is not a directory")
+    }
+    let content = try readImportContent(at: contentPath)
+    let rootURL = URL(fileURLWithPath: root, isDirectory: true)
+    let layout = DiscoveryLayout(projectRoot: rootURL, homeRoot: rootURL)
+    let report: DiscoveryReport
+    do {
+        report = try AgentDiscovery(layout: layout).discover()
+    } catch {
+        throw CLIFailure.usage("import scan failed")
+    }
+    let files = try discoveredFiles(report: report, layout: layout, root: rootURL)
+    let archive: Data
+    do {
+        archive = try UstarArchive.encode(files: files)
+    } catch let error as UstarArchive.ArchiveError {
+        switch error {
+        case .empty: throw CLIFailure.usage("import apply found no files")
+        case .tooManyFiles: throw CLIFailure.usage("import apply found too many files")
+        case let .nameTooLong(path): throw CLIFailure.usage("import path is too long: \(path)")
+        }
+    }
+    guard archive.count <= 32 * 1024 * 1024 else {
+        throw CLIFailure.usage("import archive is too large")
+    }
+    try requireToken(invocation)
+    let created: CreateUploadResponse
+    let job: Job
+    do {
+        created = try await client.createUpload(
+            CreateUploadRequest(
+                assetId: assetID,
+                baseRevisionId: baseRevisionID,
+                contentDigest: HubDigest.sha256Hex(archive),
+                byteLength: archive.count,
+                fileCount: files.count,
+                content: content
+            ),
+            idempotencyKey: invocation.idempotencyKey
+        )
+        try await client.putUploadBytes(archive, to: created.put.url)
+        job = try await client.finalizeUpload(
+            id: created.upload.id.raw,
+            idempotencyKey: invocation.idempotencyKey + ":finalize"
+        )
+    } catch let error as HubClientError {
+        throw mapClientError(error, deploy: false)
+    }
+    let body = ImportApplyReport(
+        uploadId: created.upload.id.raw,
+        jobId: job.id.raw,
+        jobType: job.type.raw,
+        jobStatus: job.status.raw,
+        deployed: false
+    )
+    return try finish(
+        invocation,
+        value: body,
+        text: "upload \(body.uploadId)\njob \(body.jobId) \(body.jobType) \(body.jobStatus)\nnot deployed"
+    )
+}
+
+private func readImportContent(at path: String) throws -> JSONValue {
+    var isDirectory: ObjCBool = false
+    guard FileManager.default.fileExists(atPath: path, isDirectory: &isDirectory), !isDirectory.boolValue else {
+        throw CLIFailure.usage("content file is missing")
+    }
+    let data: Data
+    do {
+        data = try Data(contentsOf: URL(fileURLWithPath: path))
+    } catch {
+        throw CLIFailure.usage("content file is missing")
+    }
+    do {
+        return try JSONDecoder().decode(JSONValue.self, from: data)
+    } catch {
+        throw CLIFailure.usage("content file is not JSON")
+    }
+}
+
+private func discoveredFiles(report: DiscoveryReport, layout: DiscoveryLayout, root: URL) throws -> [UstarArchive.File] {
+    var digests: [String: String] = [:]
+    var files: [UstarArchive.File] = []
+    for node in report.nodes where node.kind == "file" {
+        guard let logicalRoot = LogicalRoot(rawValue: node.logicalRoot) else {
+            throw CLIFailure.usage("import logical root is unknown")
+        }
+        if let previous = digests[node.relativePath] {
+            if previous != node.sha256 {
+                throw CLIFailure.usage("import path has conflicting digests")
+            }
+            continue
+        }
+        digests[node.relativePath] = node.sha256
+        let name = Data(node.relativePath.utf8)
+        guard !name.isEmpty, name.count <= 100 else {
+            throw CLIFailure.usage("import path is too long")
+        }
+        let fileURL = layout.anchorDirectory(for: logicalRoot).appending(path: node.relativePath)
+        let bytes = try readRegularFile(at: fileURL, under: root)
+        files.append(UstarArchive.File(path: node.relativePath, bytes: bytes))
+    }
+    if files.isEmpty { throw CLIFailure.usage("import apply found no files") }
+    if files.count > UstarArchive.maxFiles { throw CLIFailure.usage("import apply found too many files") }
+    return files
+}
+
+private func readRegularFile(at url: URL, under root: URL) throws -> Data {
+    let rootPath = root.standardizedFileURL.path
+    let path = url.standardizedFileURL.path
+    let prefix = rootPath.hasSuffix("/") ? rootPath : rootPath + "/"
+    guard path == rootPath || path.hasPrefix(prefix) else {
+        throw CLIFailure.usage("import file escapes the selected root")
+    }
+    let fd = Darwin.open(url.path, O_RDONLY | O_NOFOLLOW | O_CLOEXEC)
+    if fd < 0 { throw CLIFailure.usage("import file is not a regular file") }
+    defer { _ = Darwin.close(fd) }
+    var data = Data()
+    var buffer = [UInt8](repeating: 0, count: 65_536)
+    while true {
+        let count = Darwin.read(fd, &buffer, buffer.count)
+        if count == 0 { break }
+        if count < 0 { throw CLIFailure.usage("import file could not be read") }
+        data.append(buffer, count: count)
+    }
+    return data
+}
+
+func createAsset(_ invocation: Invocation, client: HubAPIClient) async throws -> CLIResult {
     let externalId = optionalFlag(invocation, "source-external-id")
     let sourceName = optionalFlag(invocation, "source-name")
     if externalId != nil && sourceName == nil {
@@ -128,10 +366,7 @@ private func createAsset(_ invocation: Invocation, client: HubAPIClient) async t
     return try finish(invocation, value: asset, text: text)
 }
 
-private func addBinding(_ invocation: Invocation, client: HubAPIClient) async throws -> CLIResult {
-    try rejectUnknown(invocation, allowed: [
-        "asset-id", "scope", "generation", "product", "surface", "native-entry", "project-id", "selector", "revision-id", "enabled",
-    ])
+func addBinding(_ invocation: Invocation, client: HubAPIClient) async throws -> CLIResult {
     let scope = try requireScope(try flag(invocation, "scope"), name: "scope")
     let projectId: String?
     if let raw = optionalFlag(invocation, "project-id") {
@@ -187,11 +422,7 @@ private func addBinding(_ invocation: Invocation, client: HubAPIClient) async th
     return try finish(invocation, value: binding, text: text)
 }
 
-private func planDeployment(_ invocation: Invocation, client: HubAPIClient) async throws -> CLIResult {
-    try rejectUnknown(invocation, allowed: [
-        "device-id", "local-instance-id", "target-group-id", "local-mapping-generation", "root-identity-digest",
-        "logical-root", "relative-path", "expected-kind", "discovered-readers",
-    ])
+func planDeployment(_ invocation: Invocation, client: HubAPIClient) async throws -> CLIResult {
     let relativePath = try flag(invocation, "relative-path")
     if relativePath.hasPrefix("/") || relativePath.contains("..") || relativePath.contains("\0") {
         throw CLIFailure.usage("relative-path must stay inside the logical root")
@@ -232,8 +463,7 @@ private func planDeployment(_ invocation: Invocation, client: HubAPIClient) asyn
     return try finish(invocation, value: plan, text: text)
 }
 
-private func applyDeployment(_ invocation: Invocation, client: HubAPIClient) async throws -> CLIResult {
-    try rejectUnknown(invocation, allowed: ["plan-file"])
+func applyDeployment(_ invocation: Invocation, client: HubAPIClient) async throws -> CLIResult {
     let bytes = try readPlanFile(try flag(invocation, "plan-file"))
     let plan = try loadPlan(from: bytes)
     if invocation.token != nil {
@@ -274,8 +504,7 @@ private struct ApplySummary: Encodable {
     var filesWritten: Int
 }
 
-private func deploymentStatus(_ invocation: Invocation, client: HubAPIClient) async throws -> CLIResult {
-    try rejectUnknown(invocation, allowed: ["device-id"])
+func deploymentStatus(_ invocation: Invocation, client: HubAPIClient) async throws -> CLIResult {
     let deviceId = try requireIdentifier(try flag(invocation, "device-id"), name: "device-id")
     try requireToken(invocation)
     let state: DesiredState
@@ -301,8 +530,7 @@ private struct IssuedSession: Encodable {
     var token: String
 }
 
-private func login(_ invocation: Invocation, session: URLSession) async throws -> CLIResult {
-    try rejectUnknown(invocation, allowed: ["display-name"])
+func login(_ invocation: Invocation, session: URLSession) async throws -> CLIResult {
     if invocation.password.isEmpty {
         throw CLIFailure.unauthenticated("AGENT_HUB_PASSWORD is not set")
     }
@@ -371,12 +599,5 @@ private func parseEnabled(_ value: String?) throws -> Bool {
         return false
     default:
         throw CLIFailure.usage("--enabled must be true or false")
-    }
-}
-
-private func rejectUnknown(_ invocation: Invocation, allowed: Set<String>) throws {
-    let globals: Set<String> = ["base-url", "token", "request-id", "idempotency-key", "state-directory"]
-    for name in invocation.flags.keys where !allowed.contains(name) && !globals.contains(name) {
-        throw CLIFailure.usage("unexpected option --\(name)")
     }
 }

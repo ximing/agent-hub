@@ -1,4 +1,4 @@
-import AgentHubCLICore
+@testable import AgentHubCLICore
 import AgentHubCore
 import Foundation
 import XCTest
@@ -22,11 +22,107 @@ final class CLITests: XCTestCase {
         XCTAssertTrue(help.stdout.contains("assets search"))
         XCTAssertTrue(help.stdout.contains("deploy apply"))
         XCTAssertTrue(help.stdout.contains("PRECONDITION_FAILED"))
+        XCTAssertFalse(help.stdout.contains("help <subcommand>"))
         XCTAssertFalse(help.stdout.contains("AGENT_HUB_PASSWORD="))
 
         let missing = await runCLI([])
         XCTAssertEqual(missing.code, 2)
         XCTAssertTrue(missing.stdout.contains("deploy plan"))
+        XCTAssertEqual(missing.stderr, "")
+    }
+
+    func testHelpPrecedesInvalidSyntaxEnvironmentAndSeparator() async {
+        let expected = await runCLI(["--help"])
+        for arguments in [
+            ["help"], ["--password=fixture-secret", "--help"],
+            ["assets", "search", "--", "-h"], ["--json", "--unknown", "--help"],
+            ["--title", "--help"],
+        ] {
+            let result = await runCLI(arguments, environment: ["AGENT_HUB_BASE_URL": "invalid", "AGENT_HUB_TOKEN": ""])
+            XCTAssertEqual(result, expected, "\(arguments)")
+        }
+        XCTAssertTrue(StubHTTP.requests.isEmpty)
+    }
+
+    func testFailureWireAndRequestIdMatchLegacyParsingBoundary() async throws {
+        let environment = ["AGENT_HUB_REQUEST_ID": "environment-request"]
+        let cases = [
+            ["assets", "search"], ["assets", "search", "--q=a", "--q=b"],
+            ["assets", "search", "--unknown=x"], ["assets", "search", "--slug=other-command"],
+            ["assets", "search", "--q="], ["assets", "search", "--token", "-bad"],
+            ["assets", "search", "--base-url=file:///tmp"], ["assets", "search", "--token=bad\nheader"],
+            ["assets", "search", "--request-id=duplicate"], ["assets", "unknown"],
+            ["--", "--favorite", "assets", "search"],
+            ["assets", "search", "--", "--json"], ["auth", "login", "--password=fixture-secret"],
+        ]
+        for tail in cases {
+            let arguments = base + ["--json"] + tail
+            let expectedRequestId = (try? legacyParseInvocation(arguments: arguments, environment: environment))?.requestId
+                ?? environment["AGENT_HUB_REQUEST_ID"]!
+            let result = await runCLI(arguments, environment: environment)
+            let envelope = try jsonObject(result)
+            XCTAssertEqual(envelope["requestId"] as? String, expectedRequestId, "\(tail)")
+            XCTAssertTrue(envelope["data"] is NSNull)
+            XCTAssertEqual(envelope["ok"] as? Bool, false)
+            let error = try XCTUnwrap(envelope["error"] as? [String: Any])
+            XCTAssertTrue(error["details"] is NSNull)
+            XCTAssertEqual(result.code, tail == ["assets", "search"] ? 3 : 2)
+            XCTAssertFalse(result.stdout.contains("fixture-secret"))
+        }
+        let fallback = await runCLI(["--json", "--unknown=x"])
+        XCTAssertEqual(try jsonObject(fallback)["requestId"] as? String, "cli")
+        let text = await runCLI(base + ["assets", "search", "--q=a", "--q=b"])
+        XCTAssertEqual(text.code, 2)
+        XCTAssertEqual(text.stdout, "")
+        XCTAssertTrue(text.stderr.hasPrefix("VALIDATION:"))
+        XCTAssertTrue(text.stderr.contains("requestId: cli"))
+        XCTAssertTrue(StubHTTP.requests.isEmpty)
+    }
+
+    func testSyntaxFailureCannotBeginOrWriteLocalState() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let marker = directory.appendingPathComponent("untouched")
+        try Data("original".utf8).write(to: marker)
+        let plan = try writePlan()
+        defer { try? FileManager.default.removeItem(at: plan) }
+        let arguments = base + token + ["--json", "--state-directory", directory.path, "deploy", "apply", "--plan-file", plan.path]
+        for invalid in [["--plan-file", plan.path], ["--q=other-command"], ["--unknown=x"], ["--", "--token=x"]] {
+            let result = await runCLI(arguments + invalid)
+            XCTAssertEqual(result.code, 2)
+            XCTAssertEqual(try errorCode(result), "VALIDATION")
+            XCTAssertTrue(StubHTTP.requests.isEmpty)
+            XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: directory.path), ["untouched"])
+            XCTAssertEqual(try Data(contentsOf: marker), Data("original".utf8))
+        }
+    }
+
+    func testTypedOptionsReachBusinessWithEnvironmentOverrides() async throws {
+        StubHTTP.enqueue { request in
+            XCTAssertEqual(request.url?.host, "flag.test")
+            XCTAssertEqual(request.value(forHTTPHeaderField: "Authorization"), "Bearer flag-token")
+            XCTAssertEqual(request.value(forHTTPHeaderField: "Idempotency-Key"), "flag-key")
+            let body = try XCTUnwrap(self.bodyObject(request))
+            XCTAssertEqual(body["title"] as? String, "-literal=title")
+            XCTAssertEqual(body["tags"] as? [String], ["first", "second", ""])
+            XCTAssertEqual(body["favorite"] as? Bool, true)
+            return self.json(status: 201, self.assetJSON)
+        }
+        let result = await runCLI([
+            "--title=-literal=title", "assets", "--tag=first", "--base-url=https://flag.test", "create",
+            "--kind=prompt", "--slug=ah-cli-probe", "--tag", "second", "--tag", "",
+            "--favorite", "--favorite", "--json", "--json", "--request-id=flag-request",
+            "--idempotency-key=flag-key", "--token=flag-token",
+        ], environment: [
+            "AGENT_HUB_BASE_URL": "https://environment.test", "AGENT_HUB_TOKEN": "environment-token",
+            "AGENT_HUB_REQUEST_ID": "environment-request",
+        ])
+        XCTAssertEqual(result.code, 0)
+        let envelope = try jsonObject(result)
+        XCTAssertEqual(envelope["requestId"] as? String, "flag-request")
+        XCTAssertTrue(envelope["error"] is NSNull)
+        XCTAssertEqual(StubHTTP.requests.count, 1)
     }
 
     func testExitCodes() async throws {
@@ -270,6 +366,76 @@ final class CLITests: XCTestCase {
         XCTAssertFalse(skill.contains("Bearer "))
     }
 
+    func testNewCommandsValidateBeforeNetwork() async throws {
+        let missingGet = await runCLI(base + token + ["assets", "get"])
+        XCTAssertEqual(missingGet.code, 2)
+        let missingUpdate = await runCLI(base + token + ["assets", "update", "--id", asset])
+        XCTAssertEqual(missingUpdate.code, 2)
+        let missingRemove = await runCLI(base + token + ["bindings", "remove"])
+        XCTAssertEqual(missingRemove.code, 2)
+        let missingRoot = await runCLI(base + ["import", "scan", "--root", "/tmp/agent-hub-missing-import-root"])
+        XCTAssertEqual(missingRoot.code, 2)
+        XCTAssertTrue(StubHTTP.requests.isEmpty)
+
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let scan = await runCLI(base + ["import", "scan", "--root", directory.path])
+        XCTAssertEqual(scan.code, 0, scan.stderr)
+        XCTAssertTrue(scan.stdout.contains("rootIdentityDigest:"))
+    }
+
+    func testImportApplyValidatesAndUploadsWithoutDeploy() async throws {
+        for arguments in [
+            ["import", "apply"],
+            ["import", "apply", "--root", "/tmp"],
+            ["import", "apply", "--root", "/tmp", "--asset-id", asset],
+        ] {
+            let missing = await runCLI(base + token + arguments)
+            XCTAssertEqual(missing.code, 2, arguments.joined(separator: " "))
+        }
+        XCTAssertTrue(StubHTTP.requests.isEmpty)
+
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        let commands = directory.appendingPathComponent(".claude/commands", isDirectory: true)
+        try FileManager.default.createDirectory(at: commands, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        try Data("hello".utf8).write(to: commands.appendingPathComponent("body.txt"))
+        let content = FileManager.default.temporaryDirectory.appendingPathComponent("ah-content-\(UUID().uuidString).json")
+        defer { try? FileManager.default.removeItem(at: content) }
+        try Data(#"{"kind":"prompt","description":null,"body":"hello","variables":[]}"#.utf8).write(to: content)
+
+        let uploadID = "33333333-3333-4333-8333-333333333333"
+        let jobID = "44444444-4444-4444-8444-444444444444"
+        let userID = "11111111-1111-4111-8111-111111111111"
+        let stamp = "2026-11-22T12:00:00.000Z"
+        StubHTTP.enqueue { _ in
+            let body = """
+            {"upload":{"id":"\(uploadID)","userId":"\(userID)","state":"open","baseRevisionId":null,"contentDigest":"\(self.hex)","byteLength":2048,"fileCount":1,"expiresAt":"\(stamp)","createdAt":"\(stamp)"},"put":{"method":"PUT","url":"http://hub.test/staging","expiresAt":"\(stamp)","contentType":"application/octet-stream"}}
+            """
+            return .init(status: 201, body: Data(body.utf8))
+        }
+        StubHTTP.enqueue { _ in .init(status: 200, body: Data()) }
+        StubHTTP.enqueue { _ in
+            let body = """
+            {"id":"\(jobID)","userId":"\(userID)","type":"verify_upload","status":"pending","payload":{},"attempts":0,"runAt":"\(stamp)","leaseId":null,"lastError":null,"createdAt":"\(stamp)","updatedAt":"\(stamp)"}
+            """
+            return .init(status: 202, body: Data(body.utf8))
+        }
+
+        let applied = await runCLI(base + token + [
+            "import", "apply", "--root", directory.path, "--asset-id", asset, "--content-file", content.path,
+        ])
+        XCTAssertEqual(applied.code, 0, applied.stderr)
+        XCTAssertTrue(applied.stdout.contains(jobID))
+        XCTAssertTrue(applied.stdout.contains("not deployed"))
+        XCTAssertFalse(applied.stdout.contains("已部署"))
+        let urls = StubHTTP.requests.compactMap { $0.url?.absoluteString }
+        XCTAssertFalse(urls.contains { $0.contains("deployment-plans") })
+        let put = try XCTUnwrap(StubHTTP.requests.first { $0.httpMethod == "PUT" })
+        XCTAssertNil(put.value(forHTTPHeaderField: "Authorization"))
+    }
+
     private func runCLI(_ arguments: [String], environment: [String: String] = [:]) async -> CLIResult {
         await AgentHubCLI.run(
             arguments: arguments,
@@ -382,8 +548,11 @@ final class CLITests: XCTestCase {
     }
 
     private func jsonObject(_ result: CLIResult) throws -> [String: Any] {
+        XCTAssertEqual(result.stderr, "")
         let object = try JSONSerialization.jsonObject(with: Data(result.stdout.utf8))
-        return try XCTUnwrap(object as? [String: Any])
+        let envelope = try XCTUnwrap(object as? [String: Any])
+        XCTAssertEqual(Set(envelope.keys), ["ok", "data", "error", "requestId"])
+        return envelope
     }
 
     private func errorCode(_ result: CLIResult) throws -> String {

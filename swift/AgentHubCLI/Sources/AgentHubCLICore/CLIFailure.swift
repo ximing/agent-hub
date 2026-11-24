@@ -91,3 +91,33 @@ func mapClientError(_ error: HubClientError, deploy: Bool) -> CLIFailure {
         return .usage("HTTP \(status) was not a JSON error")
     }
 }
+
+/// Typed transport failures cross the CLI boundary once, without retrying a possible mutation.
+/// Fixed messages never include NSError userInfo, URLs, credentials or underlying descriptions.
+func mapTransportFailure(_ error: any Error) -> CLIFailure? {
+    if error is CancellationError {
+        return .network("Request was canceled; the server outcome is unknown.")
+    }
+    if let error = error as? URLError {
+        return error.code == .cancelled
+            ? .network("Request was canceled; the server outcome is unknown.")
+            : .network("Network request failed; the server outcome is unknown.")
+    }
+    guard let error = error as? HTTPTransportError else { return nil }
+    switch error {
+    case .network(let code):
+        return mapTransportFailure(URLError(code))
+    case .deadlineExceeded:
+        return .network("HTTP read deadline exceeded; the server outcome is unknown.")
+    case .nonHTTPResponse:
+        return .network("HTTP response was not readable; the server outcome is unknown.")
+    case .redirectRejected, .tooManyRedirects:
+        return .network("HTTP redirect was refused; the server outcome is unknown.")
+    case .invalidBudget:
+        return .usage("HTTP read budget is invalid.")
+    case .declaredBodyTooLarge, .bodyTooLarge:
+        return .usage("HTTP response exceeds the configured read budget; the server outcome is unknown.")
+    case .disallowedURL:
+        return .usage("HTTP destination is not allowed.")
+    }
+}

@@ -12,6 +12,7 @@ let package = Package(
     dependencies: [
         .package(path: "../AgentHubCore"),
         .package(path: "../AgentHubContract"),
+        .package(url: "https://github.com/apple/swift-argument-parser.git", exact: "1.8.2"),
     ],
     targets: [
         .target(
@@ -19,6 +20,7 @@ let package = Package(
             dependencies: [
                 "AgentHubCore",
                 .product(name: "AgentHubContract", package: "AgentHubContract"),
+                .product(name: "ArgumentParser", package: "swift-argument-parser"),
             ]
         ),
         .executableTarget(
