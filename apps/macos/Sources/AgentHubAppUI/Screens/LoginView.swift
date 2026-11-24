@@ -1,101 +1,129 @@
 import AgentHubUI
 import SwiftUI
 
-/// Account login. The password stays in this view and is passed once to sign-in.
+/// Account login and registration. Passwords stay in this view for one request.
 struct LoginView: View {
+    private enum Mode {
+        case login
+        case register
+    }
+
     @Environment(\.hubPalette) private var palette
     @FocusState private var focus: HubFieldFocus?
+    @State private var mode = Mode.login
     @State private var password = ""
+    @State private var confirmPassword = ""
+    @State private var formError: PresentedFailure?
     var model: AppModel
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 16) {
-                HubBrandMark(size: 64)
-                    .padding(.bottom, 2)
+        VStack(alignment: .leading, spacing: 14) {
+            HubBrandMark(size: 44)
 
-                VStack(alignment: .leading, spacing: 8) {
-                    Text("连接到你的 Agent Hub")
-                        .font(.largeTitle.weight(.semibold))
-                        .foregroundStyle(palette.text)
-                        .accessibilityAddTraits(.isHeader)
-                    Text("统一管理 Command、Skill、Prompt 和 Rule，并按明确授权部署到每台 Mac。")
-                        .foregroundStyle(palette.secondaryText)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-
-                LabeledContent("服务地址") {
-                    Text(HubEndpoint.baseURL().absoluteString)
-                        .font(.body.monospaced())
-                        .foregroundStyle(palette.text)
-                        .textSelection(.enabled)
-                        .multilineTextAlignment(.trailing)
-                }
-                Text("可在设置 → 连接与账户中修改地址，重启后生效。")
-                    .font(.caption)
+            VStack(alignment: .leading, spacing: 6) {
+                Text(mode == .login ? "登录" : "注册")
+                    .font(.title.weight(.semibold))
+                    .foregroundStyle(palette.text)
+                    .accessibilityAddTraits(.isHeader)
+                Text(HubEndpoint.baseURL().absoluteString)
+                    .font(.caption.monospaced())
                     .foregroundStyle(palette.secondaryText)
+                    .textSelection(.enabled)
+                    .lineLimit(2)
+            }
 
-                HubField(
-                    title: "显示名",
-                    text: Bindable(model.session).displayName,
-                    focus: $focus,
-                    target: .displayName
-                )
+            HubField(
+                title: "显示名",
+                text: Bindable(model.session).displayName,
+                focus: $focus,
+                target: .displayName
+            )
+            HubSecureField(
+                title: "密码",
+                text: $password,
+                focus: $focus,
+                target: .password
+            )
+            if mode == .register {
                 HubSecureField(
-                    title: "密码",
-                    text: $password,
+                    title: "确认密码",
+                    text: $confirmPassword,
                     focus: $focus,
-                    target: .password
+                    target: .confirmPassword
                 )
-                Text("使用显示名和密码登录。密码只用于这一次请求，不写入设置。登录成功后，访问令牌保存在本应用钥匙串。")
-                    .font(.caption)
-                    .foregroundStyle(palette.secondaryText)
-                    .fixedSize(horizontal: false, vertical: true)
+            }
 
-                if let failure = model.session.failure {
-                    HubErrorBanner(failure: failure)
+            if let failure = formError ?? model.session.failure {
+                HubErrorBanner(failure: failure)
+            }
+
+            HStack {
+                Button(mode == .login ? "注册新账户" : "返回登录") {
+                    switchMode()
                 }
-                SessionControls(session: model.session)
-
+                .buttonStyle(.borderless)
+                .disabled(model.session.isBusy)
+                Spacer()
                 HubAction(
-                    title: model.session.phase == .loading ? "正在连接并准备设备凭据…" : "连接并登录",
-                    label: "使用显示名和密码连接并登录",
+                    title: submitTitle,
+                    label: mode == .login ? "使用显示名和密码登录" : "注册账户并进入",
                     enabled: !model.session.isBusy,
                     systemImage: "arrow.right"
                 ) {
-                    signIn()
+                    submit()
                 }
                 .keyboardShortcut(.defaultAction)
-                .frame(maxWidth: .infinity, alignment: .trailing)
+            }
 
-                VStack(spacing: 6) {
-                    Text("需要服务管理员预先创建账户 · 不提供公开注册")
-                    Text("显式登录会签发访问令牌，经账户验证后存入本应用钥匙串。恢复会话只验证已有令牌。")
-                }
+            Text(mode == .login
+                ? "密码只用于这一次登录，不写入设置。成功后进入主界面。"
+                : "密码至少 8 位。注册成功后直接进入主界面，访问令牌保存在钥匙串。")
                 .font(.caption)
                 .foregroundStyle(palette.secondaryText)
-                .multilineTextAlignment(.center)
-                .frame(maxWidth: .infinity)
-                .padding(.top, 4)
-            }
-            .padding(32)
-            .onSubmit(signIn)
+                .fixedSize(horizontal: false, vertical: true)
         }
+        .padding(24)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .background(palette.background)
+        .onSubmit(submit)
         .onAppear { focus = model.session.displayName.isEmpty ? .displayName : .password }
         .onChange(of: model.session.authenticated) { _, loggedIn in
-            if loggedIn { password = "" }
+            if loggedIn {
+                password = ""
+                confirmPassword = ""
+            }
         }
     }
 
-    private func signIn() {
+    private var submitTitle: String {
+        if model.session.isBusy { return mode == .login ? "正在登录…" : "正在注册…" }
+        return mode == .login ? "登录" : "注册并进入"
+    }
+
+    private func switchMode() {
+        mode = mode == .login ? .register : .login
+        password = ""
+        confirmPassword = ""
+        formError = nil
+        focus = .password
+    }
+
+    private func submit() {
         guard !model.session.isBusy else { return }
+        formError = nil
         let entered = password
-        Task {
-            await model.session.signIn(
-                displayName: model.session.displayName,
-                password: entered
-            )
+        if mode == .register {
+            if entered.count < 8 {
+                formError = PresentedFailure(code: "INVALID_REQUEST", message: "密码至少 8 位。", status: nil)
+                return
+            }
+            if entered != confirmPassword {
+                formError = PresentedFailure(code: "INVALID_REQUEST", message: "两次输入的密码不一致。", status: nil)
+                return
+            }
+            Task { await model.session.register(displayName: model.session.displayName, password: entered) }
+        } else {
+            Task { await model.session.signIn(displayName: model.session.displayName, password: entered) }
         }
     }
 }

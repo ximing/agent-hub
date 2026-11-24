@@ -133,6 +133,24 @@ public final class SessionModel {
 
     /// Password is a parameter only. It is not stored on the model.
     public func signIn(displayName: String, password: String) async {
+        await openSession(displayName: displayName, password: password, minimumPasswordLength: 1) { client, request in
+            try await client.login(request)
+        }
+    }
+
+    /// Creates the account, then continues with the same session and device credential as login.
+    public func register(displayName: String, password: String) async {
+        await openSession(displayName: displayName, password: password, minimumPasswordLength: 8) { client, request in
+            try await client.register(request)
+        }
+    }
+
+    private func openSession(
+        displayName: String,
+        password: String,
+        minimumPasswordLength: Int,
+        authenticate: (any HubAPI, LoginRequest) async throws -> LoginResponse
+    ) async {
         didAttemptRestore = true
         let epoch = beginSessionChange()
         phase = .loading
@@ -142,11 +160,11 @@ public final class SessionModel {
         accountName = nil
         devices = []
         let trimmedName = displayName.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmedName.isEmpty, !password.isEmpty else {
+        guard !trimmedName.isEmpty, password.count >= minimumPasswordLength else {
             phase = .failed
             failure = PresentedFailure(
                 code: "INVALID_REQUEST",
-                message: password.isEmpty ? "请输入密码。" : "显示名不能为空。",
+                message: sessionInputMessage(displayName: trimmedName, password: password, minimumPasswordLength: minimumPasswordLength),
                 status: nil
             )
             return
@@ -157,7 +175,7 @@ public final class SessionModel {
         recordLoginFields(request)
         do {
             let anonymous = makeClient(nil)
-            let loggedIn = try await anonymous.login(request)
+            let loggedIn = try await authenticate(anonymous, request)
             try checkCurrent(epoch)
             let session = makeClient(loggedIn.token)
             let key = runtime.idempotencyKey()
@@ -335,12 +353,22 @@ public final class SessionModel {
         }
         // Do not surface arbitrary server/transport descriptions that may echo a secret.
         let mapped = HubFailureMap.present(error)
+        if mapped.status == 409 {
+            return PresentedFailure(code: mapped.code, message: "这个显示名已经注册。", status: 409)
+        }
         return PresentedFailure(code: mapped.code, message: mapped.status == 401 ? "凭据已失效，请重新登录。" : "无法验证会话，请检查服务连接后重试。", status: mapped.status)
     }
 
     func registerCreatedDevice(_ device: Device) {
         devices.removeAll { $0.id == device.id }
         devices.append(device)
+    }
+
+    private func sessionInputMessage(displayName: String, password: String, minimumPasswordLength: Int) -> String {
+        if displayName.isEmpty { return "显示名不能为空。" }
+        if password.isEmpty { return "请输入密码。" }
+        if password.count < minimumPasswordLength { return "密码至少 8 位。" }
+        return "显示名或密码不符合要求。"
     }
 
     private func recordLoginFields(_ request: LoginRequest) {

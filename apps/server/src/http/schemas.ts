@@ -28,6 +28,14 @@ export const loginRequestSchema = z
   .strict();
 export type LoginRequest = z.infer<typeof loginRequestSchema>;
 
+export const registerRequestSchema = z
+  .object({
+    displayName: z.string().trim().min(1).max(200),
+    password: z.string().min(8).max(500),
+  })
+  .strict();
+export type RegisterRequest = z.infer<typeof registerRequestSchema>;
+
 export const loginResponseSchema = z.object({
   account: accountSchema,
   token: issueAccessTokenResponseSchema.shape.token,

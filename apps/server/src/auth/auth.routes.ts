@@ -1,16 +1,22 @@
 import { issueAccessTokenResponseSchema, meSchema, revokeAccessTokenResponseSchema } from '@agent-hub/dto';
 import type { FastifyInstance } from 'fastify';
 import { parseBody } from '../http/parse.js';
-import { idParamSchema, issueAccessTokenRequestSchema, loginRequestSchema, loginResponseSchema } from '../http/schemas.js';
+import { idParamSchema, issueAccessTokenRequestSchema, loginRequestSchema, loginResponseSchema, registerRequestSchema } from '../http/schemas.js';
 import { sendDto } from '../http/send.js';
 import { requireAuth } from './authenticate.js';
-import { getMe, issueAccessToken, login, revokeAccessToken } from './auth.service.js';
+import { createAccount, getMe, issueAccessToken, login, revokeAccessToken } from './auth.service.js';
 import { getPrincipal } from './principal.js';
 
 export function registerAuthRoutes(app: FastifyInstance): void {
   app.post('/api/v1/auth/login', async (request, reply) => {
     const body = parseBody(loginRequestSchema, request.body);
     sendDto(reply, 200, loginResponseSchema, await login(body));
+  });
+
+  app.post('/api/v1/auth/register', async (request, reply) => {
+    const body = parseBody(registerRequestSchema, request.body);
+    await createAccount(body);
+    sendDto(reply, 201, loginResponseSchema, await login(body));
   });
 
   app.post('/api/v1/auth/access-tokens', { preHandler: requireAuth('session') }, async (request, reply) => {

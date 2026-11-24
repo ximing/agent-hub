@@ -404,6 +404,7 @@ struct HubSecureField: View {
 enum HubFieldFocus: Hashable {
     case displayName
     case password
+    case confirmPassword
     case search
     case promptTitle
     case promptSlug

@@ -6,6 +6,7 @@ import Foundation
 @MainActor
 public protocol HubAPI: AnyObject {
     func login(_ request: LoginRequest) async throws -> LoginResponse
+    func register(_ request: LoginRequest) async throws -> LoginResponse
     func issueAccessToken(
         _ request: IssueAccessTokenBody,
         idempotencyKey: String?
@@ -71,6 +72,10 @@ public protocol HubAPI: AnyObject {
 }
 
 extension HubAPI {
+    public func register(_ request: LoginRequest) async throws -> LoginResponse {
+        throw HubClientError.invalidRequest("registration is not available")
+    }
+
     public func revokeDeviceCredential(deviceId: String) async throws -> RevokeAccessTokenResponse {
         throw HubClientError.invalidRequest("device credential revoke is not available")
     }
@@ -123,6 +128,10 @@ public final class LiveHubAPI: HubAPI {
 
     public func login(_ request: LoginRequest) async throws -> LoginResponse {
         try await client.login(request)
+    }
+
+    public func register(_ request: LoginRequest) async throws -> LoginResponse {
+        try await client.register(request)
     }
 
     public func issueAccessToken(

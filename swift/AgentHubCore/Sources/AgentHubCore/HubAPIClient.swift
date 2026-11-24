@@ -4,6 +4,7 @@ import Foundation
 public struct HubAPIClient: Sendable {
     public enum Path {
         public static let login = "/api/v1/auth/login"
+        public static let register = "/api/v1/auth/register"
         public static let accessTokens = "/api/v1/auth/access-tokens"
         public static let me = "/api/v1/me"
         public static let assets = "/api/v1/assets"
@@ -119,6 +120,20 @@ public struct HubAPIClient: Sendable {
         )
         guard !response.token.isEmpty else {
             throw HubClientError.decoding("login token is empty")
+        }
+        return response
+    }
+
+    public func register(_ request: LoginRequest) async throws -> LoginResponse {
+        let response = try await perform(
+            method: "POST",
+            path: Path.register,
+            body: try encodeBody(request),
+            authorize: false,
+            as: LoginResponse.self
+        )
+        guard !response.token.isEmpty else {
+            throw HubClientError.decoding("register token is empty")
         }
         return response
     }

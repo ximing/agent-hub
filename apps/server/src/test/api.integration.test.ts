@@ -14,6 +14,7 @@ import { fileURLToPath } from 'node:url';
 import type { FastifyInstance } from 'fastify';
 import type { Pool } from 'pg';
 import { beforeAll, afterAll, beforeEach, describe, expect, it } from 'vitest';
+import { loginResponseSchema } from '../http/schemas.js';
 import { canonicalJson, sha256Hex } from '../revisions/canonical.js';
 
 const serverRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
@@ -55,16 +56,35 @@ describe('identity and assets', () => {
     expect(ready.json()).toEqual({ ok: true });
   });
 
-  it('keeps public registration closed and creates an account only from the init script', async () => {
-    const closed = await app.inject({
+  it('registers an account, returns a session, and keeps init-account idempotent', async () => {
+    const short = await app.inject({
+      method: 'POST',
+      url: '/api/v1/auth/register',
+      payload: { displayName: 'owner', password: 'short' },
+    });
+    expect(short.statusCode).toBe(400);
+    expect(httpErrorBodySchema.parse(short.json()).error.code).toBe('VALIDATION');
+
+    const created = await app.inject({
       method: 'POST',
       url: '/api/v1/auth/register',
       payload: { displayName: 'owner', password },
     });
-    expect(closed.statusCode).toBe(404);
-    expect(httpErrorBodySchema.parse(closed.json()).error.code).toBe('NOT_FOUND');
+    expect(created.statusCode).toBe(201);
+    const registered = loginResponseSchema.parse(created.json());
+    expect(registered.account.displayName).toBe('owner');
+    expect(registered.token.length).toBeGreaterThan(0);
+    expect(created.body).not.toContain(password);
 
-    const first = await runInit('owner', password);
+    const duplicate = await app.inject({
+      method: 'POST',
+      url: '/api/v1/auth/register',
+      payload: { displayName: 'owner', password },
+    });
+    expect(duplicate.statusCode).toBe(409);
+    expect(httpErrorBodySchema.parse(duplicate.json()).error.code).toBe('CONFLICT');
+
+    const first = await runInit('bootstrap', password);
     expect(first.code).toBe(0);
     expect(first.stdout).toMatch(/created account /);
     expect(first.stdout).not.toContain(password);

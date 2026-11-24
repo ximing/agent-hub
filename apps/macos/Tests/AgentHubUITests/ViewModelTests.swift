@@ -20,6 +20,28 @@ final class ViewModelTests: XCTestCase {
         XCTAssertTrue(session.presentsSuccess)
     }
 
+    func testRegisterUsesTheRegisterRouteAndSignsIn() async throws {
+        let fake = FakeHub()
+        fake.loginResult = .success(LoginResponse(token: "session-bearer"))
+        fake.issueResult = .success(try decode(IssueAccessTokenResponse.self, Self.issuedToken))
+        fake.meResult = .success(try decode(Me.self, Self.meJSON))
+        let session = SessionModel { _ in fake }
+        await session.register(displayName: "new-user", password: "long-secret")
+        XCTAssertEqual(fake.registerRequests.map(\.displayName), ["new-user"])
+        XCTAssertTrue(fake.loginRequests.isEmpty)
+        XCTAssertTrue(session.authenticated)
+    }
+
+    func testRegisterShortPasswordDoesNotCallTheServer() async {
+        let fake = FakeHub()
+        let session = SessionModel { _ in fake }
+        await session.register(displayName: "new-user", password: "short")
+        XCTAssertFalse(session.authenticated)
+        XCTAssertEqual(session.failure?.message, "密码至少 8 位。")
+        XCTAssertTrue(fake.registerRequests.isEmpty)
+        XCTAssertTrue(fake.loginRequests.isEmpty)
+    }
+
     func testLoginWithoutPasswordDoesNotCallTheServer() async {
         let fake = FakeHub()
         let session = SessionModel { _ in fake }
@@ -416,6 +438,7 @@ final class FakeHub: HubAPI {
     var profileRequests: [PutAgentProfileRequest] = []
     var jobResult: Result<Job, Error> = .failure(HubClientError.transport("job not stubbed"))
     var loginRequests: [LoginRequest] = []
+    var registerRequests: [LoginRequest] = []
     var createAssetResult: Result<Asset, Error> = .failure(HubClientError.transport("create asset not stubbed"))
     var createRevisionResult: Result<Revision, Error> = .failure(HubClientError.transport("create revision not stubbed"))
     var revisionRequests: [CreateRevisionRequest] = []
@@ -438,6 +461,11 @@ final class FakeHub: HubAPI {
 
     func login(_ request: LoginRequest) async throws -> LoginResponse {
         loginRequests.append(request)
+        return try loginResult.get()
+    }
+
+    func register(_ request: LoginRequest) async throws -> LoginResponse {
+        registerRequests.append(request)
         return try loginResult.get()
     }
 

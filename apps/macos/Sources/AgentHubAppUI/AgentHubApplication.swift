@@ -82,7 +82,7 @@ public struct AgentHubApplication: App {
                 .task { await model.runForegroundSync() }
                 .onAppear { applicationDelegate.lifecycle = shell.closeLifecycle }
         }
-        .defaultSize(width: 1711, height: 912)
+        .defaultSize(width: 440, height: 580)
         .windowResizability(.contentMinSize)
         .windowToolbarStyle(.unified)
         .commands {
@@ -226,6 +226,7 @@ struct RootView: View {
             }
         }
         .background(HubWindowAppearance())
+        .background(HubWindowSize(authenticated: model.session.authenticated))
         .background(DraftMainWindowAdapter(lifecycle: shell.closeLifecycle))
         .modifier(DraftTransitionPrompt(transitions: shell.draftTransitions))
         .sheet(item: SwiftUI.Binding(
@@ -243,10 +244,10 @@ struct RootView: View {
         }
         .task { await model.session.restoreIfNeeded() }
         .frame(
-            minWidth: model.session.authenticated ? 1100 : 480,
-            idealWidth: model.session.authenticated ? 1280 : 480,
-            minHeight: model.session.authenticated ? 700 : 585,
-            idealHeight: model.session.authenticated ? 820 : 585
+            minWidth: model.session.authenticated ? 1100 : 400,
+            idealWidth: model.session.authenticated ? 1711 : 440,
+            minHeight: model.session.authenticated ? 700 : 520,
+            idealHeight: model.session.authenticated ? 912 : 580
         )
         .onAppear {
             guard !didActivateApplication else { return }
@@ -257,6 +258,42 @@ struct RootView: View {
                 NSApplication.shared.activate(ignoringOtherApps: true)
             }
         }
+    }
+}
+
+/// Login and registration stay in a small window. Entering the hub restores the main size.
+private struct HubWindowSize: NSViewRepresentable {
+    var authenticated: Bool
+
+    func makeNSView(context: Context) -> NSView { NSView() }
+
+    func updateNSView(_ nsView: NSView, context: Context) {
+        let authenticated = authenticated
+        DispatchQueue.main.async {
+            guard let window = nsView.window else { return }
+            guard context.coordinator.applied != authenticated else { return }
+            context.coordinator.applied = authenticated
+            let content = authenticated ? NSSize(width: 1711, height: 912) : NSSize(width: 440, height: 580)
+            window.contentMinSize = authenticated ? NSSize(width: 1100, height: 700) : NSSize(width: 400, height: 520)
+            window.contentMaxSize = authenticated
+                ? NSSize(width: 10_000, height: 10_000)
+                : NSSize(width: 520, height: 680)
+            var next = window.frameRect(forContentRect: NSRect(origin: .zero, size: content))
+            let current = window.frame
+            next.origin.x = current.midX - next.width / 2
+            next.origin.y = current.midY - next.height / 2
+            if let visible = (window.screen ?? NSScreen.main)?.visibleFrame {
+                next.origin.x = min(max(next.origin.x, visible.minX), visible.maxX - next.width)
+                next.origin.y = min(max(next.origin.y, visible.minY), visible.maxY - next.height)
+            }
+            window.setFrame(next, display: true, animate: true)
+        }
+    }
+
+    func makeCoordinator() -> Coordinator { Coordinator() }
+
+    final class Coordinator {
+        var applied: Bool?
     }
 }
 

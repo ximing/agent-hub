@@ -207,6 +207,7 @@ Skill 同名冲突、command/skill 同名、内置命令同名由各适配档案
 
 | API | 职责 |
 | --- | --- |
+| `POST /api/v1/auth/register` | 用显示名和至少 8 位密码创建个人账户，并返回短期 Bearer 会话 |
 | `POST /api/v1/auth/login` | 个人账户密码登录，返回短期 Bearer 会话以签发设备凭据 |
 | `POST /api/v1/auth/access-tokens` / `DELETE /api/v1/auth/access-tokens/{id}` | 签发或撤销本机/远端 Agent 的独立 PAT |
 | `GET /api/v1/me` | 返回当前认证账户与关联设备信息 |
