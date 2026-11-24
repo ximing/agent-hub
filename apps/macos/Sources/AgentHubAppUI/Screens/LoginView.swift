@@ -84,6 +84,7 @@ struct LoginView: View {
         }
         .padding(24)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .preference(key: AuthPanelHeightKey.self, value: mode == .register ? 470 : 400)
         .background(palette.background)
         .onSubmit(submit)
         .onAppear { focus = model.session.displayName.isEmpty ? .displayName : .password }

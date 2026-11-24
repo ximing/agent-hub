@@ -82,7 +82,7 @@ public struct AgentHubApplication: App {
                 .task { await model.runForegroundSync() }
                 .onAppear { applicationDelegate.lifecycle = shell.closeLifecycle }
         }
-        .defaultSize(width: 440, height: 580)
+        .defaultSize(width: 440, height: 400)
         .windowResizability(.contentMinSize)
         .windowToolbarStyle(.unified)
         .commands {
@@ -212,8 +212,14 @@ func pasteCopiedText(_ text: String?) {
     board.setString(text, forType: .string)
 }
 
+struct AuthPanelHeightKey: PreferenceKey {
+    static let defaultValue: CGFloat = 400
+    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = nextValue() }
+}
+
 struct RootView: View {
     @State private var didActivateApplication = false
+    @State private var authPanelHeight: CGFloat = 400
     var model: AppModel
     var shell: HubShellState
 
@@ -226,7 +232,7 @@ struct RootView: View {
             }
         }
         .background(HubWindowAppearance())
-        .background(HubWindowSize(authenticated: model.session.authenticated))
+        .background(HubWindowSize(authenticated: model.session.authenticated, compactHeight: authPanelHeight))
         .background(DraftMainWindowAdapter(lifecycle: shell.closeLifecycle))
         .modifier(DraftTransitionPrompt(transitions: shell.draftTransitions))
         .sheet(item: SwiftUI.Binding(
@@ -246,9 +252,10 @@ struct RootView: View {
         .frame(
             minWidth: model.session.authenticated ? 1100 : 400,
             idealWidth: model.session.authenticated ? 1711 : 440,
-            minHeight: model.session.authenticated ? 700 : 520,
-            idealHeight: model.session.authenticated ? 912 : 580
+            minHeight: model.session.authenticated ? 700 : 360,
+            idealHeight: model.session.authenticated ? 912 : authPanelHeight
         )
+        .onPreferenceChange(AuthPanelHeightKey.self) { authPanelHeight = $0 }
         .onAppear {
             guard !didActivateApplication else { return }
             didActivateApplication = true
@@ -264,20 +271,23 @@ struct RootView: View {
 /// Login and registration stay in a small window. Entering the hub restores the main size.
 private struct HubWindowSize: NSViewRepresentable {
     var authenticated: Bool
+    var compactHeight: CGFloat
 
     func makeNSView(context: Context) -> NSView { NSView() }
 
     func updateNSView(_ nsView: NSView, context: Context) {
-        let authenticated = authenticated
+        let target = Target(authenticated: authenticated, compactHeight: compactHeight)
         DispatchQueue.main.async {
             guard let window = nsView.window else { return }
-            guard context.coordinator.applied != authenticated else { return }
-            context.coordinator.applied = authenticated
-            let content = authenticated ? NSSize(width: 1711, height: 912) : NSSize(width: 440, height: 580)
-            window.contentMinSize = authenticated ? NSSize(width: 1100, height: 700) : NSSize(width: 400, height: 520)
-            window.contentMaxSize = authenticated
+            guard context.coordinator.applied != target else { return }
+            context.coordinator.applied = target
+            let content = target.authenticated
+                ? NSSize(width: 1711, height: 912)
+                : NSSize(width: 440, height: target.compactHeight)
+            window.contentMinSize = target.authenticated ? NSSize(width: 1100, height: 700) : NSSize(width: 400, height: 360)
+            window.contentMaxSize = target.authenticated
                 ? NSSize(width: 10_000, height: 10_000)
-                : NSSize(width: 520, height: 680)
+                : NSSize(width: 480, height: 640)
             var next = window.frameRect(forContentRect: NSRect(origin: .zero, size: content))
             let current = window.frame
             next.origin.x = current.midX - next.width / 2
@@ -292,8 +302,13 @@ private struct HubWindowSize: NSViewRepresentable {
 
     func makeCoordinator() -> Coordinator { Coordinator() }
 
+    struct Target: Equatable {
+        var authenticated: Bool
+        var compactHeight: CGFloat
+    }
+
     final class Coordinator {
-        var applied: Bool?
+        var applied: Target?
     }
 }
 
