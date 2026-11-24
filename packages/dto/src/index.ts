@@ -244,3 +244,6 @@ export type {
 
 export { contractSchemas, contractSchema, parseContract } from './registry.js';
 export type { ContractSchemaName } from './registry.js';
+
+export { artifactDownloadTicketSchema } from './artifact-download.js';
+export type { ArtifactDownloadTicket } from './artifact-download.js';

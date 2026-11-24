@@ -41,6 +41,7 @@ public enum ContractDecoder {
         case "DeviceSubscription": _ = try decoder.decode(ValueBox<DeviceSubscription>.self, from: data)
         case "AgentProfile": _ = try decoder.decode(ValueBox<AgentProfile>.self, from: data)
         case "Artifact": _ = try decoder.decode(ValueBox<Artifact>.self, from: data)
+        case "ArtifactDownloadTicket": _ = try decoder.decode(ValueBox<ArtifactDownloadTicket>.self, from: data)
         case "DeploymentPlan": _ = try decoder.decode(ValueBox<DeploymentPlan>.self, from: data)
         case "BeginDeploymentRequest": _ = try decoder.decode(ValueBox<BeginDeploymentRequest>.self, from: data)
         case "BeginDeploymentResponse": _ = try decoder.decode(ValueBox<BeginDeploymentResponse>.self, from: data)

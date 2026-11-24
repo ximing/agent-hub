@@ -1,0 +1,12 @@
+{
+  "name": "artifact-download-ticket",
+  "schema": "ArtifactDownloadTicket",
+  "expect": "accept",
+  "value": {
+    "artifactId": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+    "revisionId": "33333333-3333-4333-8333-333333333333",
+    "url": "https://objects.test/exact.bundle?signature=test",
+    "digest": "5891b5b522d5df086d0ff0b110fbd9d21bb4fc7163af34d08286a2e846f6be03",
+    "expiresAt": "2030-01-01T01:00:00.000Z"
+  }
+}

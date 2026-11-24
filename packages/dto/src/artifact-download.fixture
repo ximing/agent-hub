@@ -1,0 +1,29 @@
+{
+  "ticket": {
+    "artifactId": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+    "revisionId": "33333333-3333-4333-8333-333333333333",
+    "url": "https://objects.test/exact.bundle?signature=test",
+    "digest": "5891b5b522d5df086d0ff0b110fbd9d21bb4fc7163af34d08286a2e846f6be03",
+    "expiresAt": "2030-01-01T01:00:00.000Z"
+  },
+  "payloads": [
+    {
+      "name": "file",
+      "rawJSON": "{\"layout\": \"file\", \"text\": \"hello\\n\"}",
+      "digest": "5891b5b522d5df086d0ff0b110fbd9d21bb4fc7163af34d08286a2e846f6be03",
+      "wireDigest": "0698461f16eca52e96db8daec2628fbe3de9af8784af50b3571ff8872a29f1a3"
+    },
+    {
+      "name": "unicode-tree",
+      "rawJSON": "{\"layout\": \"tree\", \"files\": {\"😀.txt\": \"non BMP\", \"é.txt\": \"combining\", \"中.txt\": \"中文\"}}",
+      "digest": "9d314465ea94c7410cc9499ad1ffd2371c4cb8719d5fa97e7943ec64a8005778",
+      "wireDigest": "7699089ed865deb7b4365993ad070f7234de1da04c0f5aaaa5c164a15cd3a88a"
+    },
+    {
+      "name": "equivalent-paths",
+      "rawJSON": "{\"layout\": \"tree\", \"files\": {\"é.txt\": \"composed\", \"é.txt\": \"decomposed\", \"😀.txt\": \"non BMP\", \".txt\": \"private\"}}",
+      "digest": "ebcad876bd80019ba6e9a42584089e178925b6e85def0f1c291712f2d157908c",
+      "wireDigest": "588a893f8876566834d1adacdf9cb5db172a398bf9ed0b0d5f47d2ad5833e046"
+    }
+  ]
+}

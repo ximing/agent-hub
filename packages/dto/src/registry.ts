@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { artifactDownloadTicketSchema } from './artifact-download.js';
 import {
   beginDeploymentRequestSchema,
   beginDeploymentResponseSchema,
@@ -76,6 +77,7 @@ export const contractSchemas = {
   DeviceSubscription: deviceSubscriptionSchema,
   AgentProfile: agentProfileSchema,
   Artifact: artifactSchema,
+  ArtifactDownloadTicket: artifactDownloadTicketSchema,
   DeploymentPlan: deploymentPlanSchema,
   BeginDeploymentRequest: beginDeploymentRequestSchema,
   BeginDeploymentResponse: beginDeploymentResponseSchema,
