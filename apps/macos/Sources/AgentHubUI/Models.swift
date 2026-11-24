@@ -1372,8 +1372,9 @@ public final class DeployModel {
     public private(set) var serverMessage = ""
     public private(set) var planAttempted = false
     public private(set) var beginAttempted = false
-    public let localGateCode = "PRECONDITION_FAILED"
-    public let localGateMessage = CompilerGate.productRefusal
+    /// Standing label for the open skill profiles. A refused request still uses `serverCode`.
+    public let localGateTitle = "技能已开放"
+    public let localGateMessage = "命令、提示词和规则仍关闭。调试沙盒里的写入不是本机 Agent 目录里的安装。"
 
     public private(set) var installed = false
     public private(set) var statusTitle = "未安装"

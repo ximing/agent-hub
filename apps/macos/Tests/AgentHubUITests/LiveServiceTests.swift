@@ -101,7 +101,7 @@ final class LiveServiceTests: XCTestCase {
         await model.deploy.attempt()
         XCTAssertFalse(model.deploy.installed)
         XCTAssertEqual(model.deploy.statusTitle, "未安装")
-        XCTAssertEqual(model.deploy.localGateCode, "PRECONDITION_FAILED")
+        XCTAssertEqual(model.deploy.localGateTitle, "技能已开放")
         let serverCode = try XCTUnwrap(model.deploy.serverCode)
         XCTAssertFalse(serverCode.isEmpty)
         print("LIVE kinds=\(counts.joined(separator: ",")) asset=\(assetID) deploy=\(serverCode) begin=\(model.deploy.beginAttempted) installed=\(model.deploy.installed)")

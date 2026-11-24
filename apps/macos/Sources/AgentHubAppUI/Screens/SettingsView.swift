@@ -236,11 +236,9 @@ struct SettingsView: View {
                     systemImage: "checkmark.circle"
                 )
             }
-            LabeledContent("本地门禁") {
-                Text(model.deploy.localGateCode)
-                    .font(.body.monospaced())
-                    .foregroundStyle(palette.warning)
-                    .textSelection(.enabled)
+            LabeledContent("仍关闭") {
+                Text("命令、提示词、规则")
+                    .foregroundStyle(palette.text)
             }
             Text(model.deploy.localGateMessage)
                 .settingsSupportingText()

@@ -500,7 +500,7 @@ struct MainView: View {
         List {
             Section("当前本地结果") {
                 LabeledContent("状态", value: model.deploy.statusTitle)
-                LabeledContent("门禁", value: model.deploy.localGateCode)
+                LabeledContent("门禁", value: model.deploy.localGateTitle)
                 if !model.deploy.serverMessage.isEmpty {
                     Text(model.deploy.serverMessage)
                         .font(.caption)
@@ -516,9 +516,9 @@ struct MainView: View {
                 }
             }
             Section {
-                Text("技能落盘已在编译门开放。命令、提示词和规则仍关闭。调试目录写入不等于本机 Agent 目录里的安装。")
+                Text(model.deploy.localGateMessage)
                     .font(.caption)
-                    .foregroundStyle(palette.warning)
+                    .foregroundStyle(palette.secondaryText)
             }
         }
         .navigationTitle("部署与同步")
@@ -891,7 +891,7 @@ struct MainView: View {
             inspectorTitle("部署摘要")
             inspectorSection("执行边界") {
                 InspectorFact(title: "本地状态", value: model.deploy.statusTitle)
-                InspectorFact(title: "门禁", value: model.deploy.localGateCode, monospaced: true)
+                InspectorFact(title: "门禁", value: model.deploy.localGateTitle)
                 InspectorFact(title: "运行状态", value: "未验证")
                 if !model.deploy.sandboxPath.isEmpty {
                     InspectorFact(title: "调试路径", value: model.deploy.sandboxPath, monospaced: true)
@@ -899,7 +899,7 @@ struct MainView: View {
             }
             Text(model.deploy.localGateMessage)
                 .font(.caption)
-                .foregroundStyle(palette.warning)
+                .foregroundStyle(palette.secondaryText)
                 .fixedSize(horizontal: false, vertical: true)
             Button("打开部署配置…") {
                 shell.presentsDeployment = true

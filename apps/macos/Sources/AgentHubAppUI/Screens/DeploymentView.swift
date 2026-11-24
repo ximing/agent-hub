@@ -54,8 +54,8 @@ struct DeploymentView: View {
     private var deploymentBoundary: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(alignment: .top, spacing: 10) {
-                Image(systemName: "lock.fill")
-                    .foregroundStyle(palette.warning)
+                Image(systemName: "checkmark.circle.fill")
+                    .foregroundStyle(palette.success)
                     .accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 3) {
                     HStack(spacing: 8) {
@@ -63,11 +63,11 @@ struct DeploymentView: View {
                             .font(.headline)
                             .foregroundStyle(palette.text)
                         HubBadge(
-                            title: model.deploy.localGateCode,
-                            tone: .warning,
-                            systemImage: "exclamationmark.triangle.fill"
+                            title: model.deploy.localGateTitle,
+                            tone: .success,
+                            systemImage: "checkmark.circle"
                         )
-                        HubBadge(title: "运行验证：Not verified", tone: .neutral)
+                        HubBadge(title: "运行验证：尚未验证", tone: .neutral)
                     }
                     Text(model.deploy.localGateMessage)
                         .font(.caption)
@@ -103,7 +103,7 @@ struct DeploymentView: View {
         }
         .padding(.horizontal, 20)
         .padding(.vertical, 12)
-        .background(palette.warningSurface)
+        .background(palette.infoSurface)
         .accessibilityElement(children: .contain)
     }
 
@@ -544,10 +544,9 @@ struct DeploymentView: View {
                                 detail: debugSandboxRoot
                             )
                             DeploymentCheckRow(
-                                title: "真实 Agent 配置不可用",
-                                passed: false,
-                                detail: "\(model.deploy.localGateCode)：\(model.deploy.localGateMessage)",
-                                unavailableIsExpected: true
+                                title: "此确认不写真实 Agent 配置",
+                                passed: true,
+                                detail: "确认后的写入只进入调试沙盒。\(model.deploy.localGateMessage)"
                             )
                         }
                         .frame(maxWidth: .infinity, alignment: .leading)
@@ -561,8 +560,8 @@ struct DeploymentView: View {
 
                     GroupBox("持续安全边界") {
                         VStack(alignment: .leading, spacing: 6) {
-                            Text("正式门：\(model.deploy.localGateCode) · 已关闭")
-                                .foregroundStyle(palette.warning)
+                            Text("技能编译门已开放。此确认只写入调试沙盒。")
+                                .foregroundStyle(palette.text)
                             Text("沙盒：\(debugSandboxRoot)")
                                 .font(.caption.monospaced())
                                 .foregroundStyle(palette.text)
