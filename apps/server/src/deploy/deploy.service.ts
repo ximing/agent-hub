@@ -131,6 +131,22 @@ export async function createProject(userId: string, input: ProjectRequest): Prom
   });
 }
 
+export async function listProjects(
+  userId: string,
+  window: { offset: number; limit: number },
+): Promise<{ items: Project[]; nextCursor: string | null }> {
+  const rows = await db
+    .select()
+    .from(projects)
+    .where(eq(projects.userId, userId))
+    .orderBy(desc(projects.updatedAt), desc(projects.id))
+    .offset(window.offset)
+    .limit(window.limit + 1);
+  const page = rows.slice(0, window.limit).map((row) => toProject(row));
+  const nextCursor = rows.length > window.limit ? String(window.offset + window.limit) : null;
+  return { items: page, nextCursor };
+}
+
 export async function putDeviceProject(userId: string, id: string, input: DeviceProjectRequest): Promise<DeviceProject> {
   const device = await getOwnedDevice(userId, input.deviceId);
   if (!device) throw notFound('Device not found.');

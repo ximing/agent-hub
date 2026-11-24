@@ -6,8 +6,9 @@
 #   docker compose -f docker-compose.prod.yml pull
 #   docker compose -f docker-compose.prod.yml up -d
 #
+# GitHub Actions publishes this image on main as ghcr.io/ximing/agent-hub-server:stable.
 # migrate runs to completion before the API and worker start. All three services
-# must use the same tag or digest. CI does not push this image.
+# must use the same tag or digest.
 
 name: agent-hub
 

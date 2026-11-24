@@ -9,6 +9,7 @@ import {
   desiredStateSchema,
   deviceProjectSchema,
   deviceSubscriptionSchema,
+  projectPageSchema,
   projectSchema,
   syncPageSchema,
 } from '@agent-hub/dto';
@@ -17,8 +18,8 @@ import type { ZodType } from 'zod';
 import { requireAuth } from '../auth/authenticate.js';
 import { getPrincipal } from '../auth/principal.js';
 import { AppError } from '../errors.js';
-import { parseBody } from '../http/parse.js';
-import { idParamSchema } from '../http/schemas.js';
+import { pageWindow, parseBody } from '../http/parse.js';
+import { idParamSchema, pageQuerySchema } from '../http/schemas.js';
 import { sendDto } from '../http/send.js';
 import { hasUnknownKeys } from '../revisions/content.js';
 import { readIdempotencyKey } from '../uploads/idempotency.js';
@@ -27,6 +28,7 @@ import {
   createBinding,
   createDeploymentPlan,
   createProject,
+  listProjects,
   executionProfilesForPlan,
   getBinding,
   getDeploymentPlan,
@@ -55,6 +57,11 @@ const deviceProfileParams = idParamSchema.extend({ profileId: idParamSchema.shap
 
 export function registerDeployRoutes(app: FastifyInstance): void {
   const pat = requireAuth('pat');
+
+  app.get('/api/v1/projects', { preHandler: pat }, async (request, reply) => {
+    const query = parseBody(pageQuerySchema, request.query);
+    sendDto(reply, 200, projectPageSchema, await listProjects(getPrincipal(request).userId, pageWindow(query)));
+  });
 
   app.post('/api/v1/projects', { preHandler: pat }, async (request, reply) => {
     const body = parseRequest(createProjectRequestSchema, request.body);

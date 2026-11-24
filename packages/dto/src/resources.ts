@@ -159,6 +159,9 @@ export const projectSchema = z.object({
 });
 export type Project = z.infer<typeof projectSchema>;
 
+export const projectPageSchema = pageSchema(projectSchema);
+export type ProjectPage = z.infer<typeof projectPageSchema>;
+
 export const deviceProjectSchema = z.object({
   id: idSchema,
   deviceId: idSchema,

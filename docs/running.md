@@ -1,6 +1,6 @@
 # 运行
 
-本文说明本地 API、生产 Compose 和 macOS 开发进程怎么启动。当前没有签名证书，没有公证，也没有可分发的 DMG。`swift run` 出来的进程不是已签名应用，不能把它说成已签名或已公证。
+本文说明本地 API、生产 Compose 和 macOS 应用怎么启动。应用没有 Developer ID，也没有公证。交给用户时，引导对方在 Finder 或「系统设置 → 隐私与安全性」里打开这一份应用。不要把这次运行说成已签名或已公证。
 
 ## 本地 API
 
@@ -35,7 +35,7 @@ Compose 里只有三个服务，不内置 Postgres、MinIO 或其他存储。数
 
 API 容器监听 3040，并映射到主机 3040。不要改成 3020 或 13006。迁移任务退出成功后才启动 API 和 worker。镜像工作目录是 `/app/apps/server`，里面有 dto、compiler、server 的构建产物和 `drizzle` 迁移 SQL，没有 macOS 应用。
 
-本文件不在用户的生产机器上执行 pull 或 up，CI 也不推镜像。镜像尚未发布时，下面的构建只在当前构建机验证 Dockerfile：
+推送到 `main` 时，GitHub Actions 构建 `linux/amd64` 镜像并推到 `ghcr.io/ximing/agent-hub-server`，默认分支同时打上 `stable`。生产机只拉取这个镜像，不在服务器上用源码构建。下面的命令只在本机检查 Dockerfile，不代替发布：
 
 ```bash
 docker build -f apps/server/Dockerfile -t agent-hub-server:local .
@@ -51,4 +51,4 @@ docker build -f apps/server/Dockerfile -t agent-hub-server:local .
 swift run --package-path apps/macos
 ```
 
-默认 API 是 `http://127.0.0.1:3040`，可用 `AGENT_HUB_BASE_URL` 覆盖。这只启动未签名的开发进程。没有 Developer ID，没有 Hardened Runtime 公证，没有登录项 helper 发行包，也没有公证过的 DMG。不要把这次开发运行记成签名或公证已通过。
+默认 API 是 `http://127.0.0.1:3040`，可用 `AGENT_HUB_BASE_URL` 覆盖。`swift run` 和 `archive --unsigned` 都是未公证应用。macOS 拦截时，按住 Control 点应用并选择「打开」，或在「系统设置 → 隐私与安全性」里点「仍要打开」。不要把这次运行记成已签名或已公证。
