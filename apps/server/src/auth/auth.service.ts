@@ -16,7 +16,7 @@ import { config } from '../config.js';
 import { db } from '../db/index.js';
 import { isUniqueViolation } from '../db/pg-error.js';
 import { accessTokens, sessions, users, type AccessTokenRow, type UserRow } from '../db/schema.js';
-import { getOwnedDevice, listDevices, setDeviceCredential } from '../devices/device.service.js';
+import { clearDeviceCredential, getOwnedDevice, listDevices, setDeviceCredential } from '../devices/device.service.js';
 import { AppError, notFound } from '../errors.js';
 import { toIso } from '../http/parse.js';
 import type { LoginResponse } from '../http/schemas.js';
@@ -77,6 +77,13 @@ export async function issueAccessToken(
   if (input.deviceId !== null) {
     const device = await getOwnedDevice(userId, input.deviceId);
     if (!device) throw notFound('Device not found.');
+    if (device.credentialId) {
+      try {
+        await revokeAccessToken(userId, device.credentialId);
+      } catch (error) {
+        if (!(error instanceof AppError) || error.status !== 404) throw error;
+      }
+    }
   }
   const token = generateSecret(ACCESS_TOKEN_PREFIX);
   const preview = previewAccessToken(token);
@@ -96,6 +103,15 @@ export async function issueAccessToken(
     accessToken: toAccessToken(row),
     token,
   });
+}
+
+export async function revokeDeviceCredential(userId: string, deviceId: string): Promise<RevokeAccessTokenResponse> {
+  const device = await getOwnedDevice(userId, deviceId);
+  if (!device) throw notFound('Device not found.');
+  if (!device.credentialId) throw notFound('Device has no credential.');
+  const revoked = await revokeAccessToken(userId, device.credentialId);
+  await clearDeviceCredential(userId, deviceId);
+  return revoked;
 }
 
 export async function revokeAccessToken(userId: string, id: string): Promise<RevokeAccessTokenResponse> {

@@ -39,6 +39,13 @@ export async function setDeviceCredential(userId: string, deviceId: string, cred
     .where(and(eq(devices.id, deviceId), eq(devices.userId, userId)));
 }
 
+export async function clearDeviceCredential(userId: string, deviceId: string): Promise<void> {
+  await db
+    .update(devices)
+    .set({ credentialId: null })
+    .where(and(eq(devices.id, deviceId), eq(devices.userId, userId)));
+}
+
 export function toDevice(row: DeviceRow): Device {
   return deviceSchema.parse({
     id: row.id,
