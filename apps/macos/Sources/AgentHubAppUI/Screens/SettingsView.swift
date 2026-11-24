@@ -64,6 +64,13 @@ struct SettingsView: View {
 
     @ViewBuilder
     private var generalContent: some View {
+        Section("打开应用") {
+            Text("这份应用没有 Developer ID，也没有 Apple 公证。macOS 第一次拦截时，在 Finder 里按住 Control 点应用，选择「打开」，再点「打开」。")
+                .settingsSupportingText()
+            Text("若系统仍拦截，打开「系统设置 → 隐私与安全性」，在页面下方点「仍要打开」。这只表示你信任这一份应用。")
+                .settingsSupportingText()
+        }
+
         Section("外观") {
             LabeledContent("应用外观") {
                 HubRadioGroup(title: "应用外观", selection: $appearance,

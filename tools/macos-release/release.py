@@ -16,6 +16,13 @@ ROOT = Path(__file__).resolve().parents[2]
 PROJECT = ROOT / "apps/macos/AgentHub.xcodeproj"
 SCHEME = "AgentHubMac"
 BUNDLE_ID = "com.ximing.agenthub"
+# Handing out an unsigned app is allowed. These steps are the distribution method.
+# They do not claim Developer ID, notarization, or Gatekeeper acceptance.
+USER_TRUST_STEPS = (
+    "在 Finder 里按住 Control 点 AgentHub.app，选择「打开」，再点「打开」。",
+    "若系统仍拦截，打开「系统设置 → 隐私与安全性」，在页面下方点「仍要打开」。",
+    "这只表示你信任这一份应用。它没有 Developer ID，也没有 Apple 公证。",
+)
 MACH_MAGIC = {bytes.fromhex(s) for s in (
     "feedface", "cefaedfe", "feedfacf", "cffaedfe", "cafebabe", "bebafeca", "cafebabf", "bfbafeca")}
 
@@ -178,6 +185,16 @@ def signature_info(app, output):
             "entitlement_keys": sorted(entitlements)}, team.group(1) if team else None, entitlements
 
 
+def user_trust_record():
+    return {
+        "distribution": "user-trust",
+        "user_trust": True,
+        "developer_id": False,
+        "notarized": False,
+        "trust_steps": list(USER_TRUST_STEPS),
+    }
+
+
 def require_developer_id(signature, actual_team, expected_team, entitlements):
     require(signature["kind"] == "developer-id", f"Developer ID required; found {signature['kind']}")
     require(signature["strict_deep_verify_exit"] == 0, "strict/deep signature/resource verification failed")
@@ -236,6 +253,8 @@ def inspect_app(app, output, *, stage="local", team=None, version=None, build=No
         "gatekeeper": {"exit": assessment.returncode, "accepted": assessment.returncode == 0,
                        "source": source.group(1) if source else None},
         "stage": stage, "distributable": False}
+    if stage == "local":
+        result.update(user_trust_record())
     try:
         if stage in ("signed", "distribution"):
             require_developer_id(signature, actual_team, team, entitlements)
@@ -278,7 +297,7 @@ def archive(args, output):
     result = inspect_app(archive_app(destination), output, stage="signed" if args.signed else "local", team=team,
                          version=args.version, build=args.build, architectures=slices)
     result["archive"] = str(destination)
-    result["status"] = "SIGNED_NOT_NOTARIZED" if args.signed else "UNSIGNED_LOCAL_VALIDATION_ONLY"
+    result["status"] = "SIGNED_NOT_NOTARIZED" if args.signed else "USER_TRUST_READY"
     return result
 
 
@@ -332,7 +351,7 @@ def main(argv=None):
             sub.add_argument("--require-signing", action="store_true")
         if name == "archive":
             mode = sub.add_mutually_exclusive_group(required=True)
-            mode.add_argument("--unsigned", action="store_true", help="local engineering validation; NEVER distributable")
+            mode.add_argument("--unsigned", action="store_true", help="build an app the user trusts in System Settings; not notarized")
             mode.add_argument("--signed", action="store_true")
             sub.add_argument("--version", required=True)
             sub.add_argument("--build", required=True)

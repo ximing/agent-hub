@@ -67,7 +67,7 @@ GUI 从 Finder 启动时不能假定有 shell 的 PATH 或 CODEX_HOME 等环境�
 
 发现上下文还包括 CWD、仓库根、`--add-dir`、信任与插件状态，不能仅按产品版本推断有效文件。路径根分别建模：Codex 的 `CODEX_HOME` 控制用户 config.toml/旧 skills，标准全局技能仍为用户 `HOME/.agents/skills`；Claude 使用有效 `CLAUDE_CONFIG_DIR`。启动指令仅只读盘点，不是部署目标。不以一个 `agentHome` 拼接全部路径。
 
-macOS 分发建议 Developer ID + Hardened Runtime + 公证的 DMG，首版不以 Mac App Store 沙盒为前提。若以后采用 App Sandbox，需要用户目录授权和 security-scoped bookmarks；文件访问仍可能受 POSIX/TCC 限制。默认不要求 Full Disk Access，也不尝试绕过权限。[Apple 文件访问](https://developer.apple.com/documentation/security/accessing-files-from-the-macos-app-sandbox)、[公证要求](https://developer.apple.com/documentation/security/notarizing-macos-software-before-distribution)
+macOS 首版直接交付未公证的 `AgentHub.app`。用户在 Finder 里按住 Control 点「打开」，或到「系统设置 → 隐私与安全性」点「仍要打开」。这不要求 Developer ID，也不把应用标成已公证。以后若有 Developer ID，可以再走 Hardened Runtime、公证和 DMG；那是另一条发行路径。首版不以 Mac App Store 沙盒为前提。若以后采用 App Sandbox，需要用户目录授权和 security-scoped bookmarks；文件访问仍可能受 POSIX/TCC 限制。默认不要求 Full Disk Access，也不尝试绕过权限。
 
 后台组件由用户在设置中开启；可使用 `SMAppService` 管理 bundle 内 helper，展示系统注册状态。关闭后台时，服务器计划保持待执行，GUI/CLI下次在线再处理。[SMAppService](https://developer.apple.com/documentation/servicemanagement/smappservice)
 

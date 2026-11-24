@@ -18,7 +18,7 @@ python3 -m unittest discover -s tools/macos-release -p 'test_*.py' -v
 
 `preflight` 校验 Debug/Release build settings、Release Archive scheme、薄入口与共享 Commands/Settings 的静态入口，以及有效签名身份的**聚合数量**。它不打开业务界面，不恢复/写用户配置，不调用公证上传；`LOCAL_PREFLIGHT_ONLY` 不表示签名可用。`--require-signing` 另检查调用者显式选择的 Developer ID 身份。
 
-`archive --unsigned` 实际传入 `CODE_SIGNING_ALLOWED=NO`，使用独立 `DerivedData`、`SourcePackages` 与 `AgentHub.xcarchive`。默认请求 `arm64 x86_64`；可显式选单切片，但只根据 `lipo -archs` 实际结果报告架构。Archive 成功后检查实际 Info、每个 Mach-O 切片最低系统、AppUI 两种本地化资源、嵌套可执行代码清单、签名类型与 Gatekeeper 返回值。`UNSIGNED_LOCAL_VALIDATION_ONLY` **不可发行**；链接器可能生成 ad hoc 签名，它也不能用于 Developer ID 导出、公证或发行验收。本地检查中 codesign/spctl 非零会如实记录于 `inspection.json` / `result.json`，不把这种负证据伪装成发行通过。
+`archive --unsigned` 实际传入 `CODE_SIGNING_ALLOWED=NO`，使用独立 `DerivedData`、`SourcePackages` 与 `AgentHub.xcarchive`。默认请求 `arm64 x86_64`；可显式选单切片，但只根据 `lipo -archs` 实际结果报告架构。Archive 成功后检查实际 Info、每个 Mach-O 切片最低系统、AppUI 两种本地化资源、嵌套可执行代码清单、签名类型与 Gatekeeper 返回值。成功时状态是 `USER_TRUST_READY`：这份应用可以交给用户，由对方在 Finder 或「系统设置 → 隐私与安全性」里打开。`distributable` 仍表示 Gatekeeper 接受，未公证时保持 false。链接器可能生成 ad hoc 签名，它不能用于 Developer ID 导出或公证。本地检查中 codesign/spctl 非零会如实记录于 `inspection.json` / `result.json`，不把这种负证据伪装成公证通过。
 
 所有主要外部命令与原始构建结果保留在输出日志，`configuration.json`、`result.json` 为机器可读证据；失败返回非零并写 `failure.json`。单次发行目录中 `SourcePackages` 使用禁用自动版本解析/更新的 Xcode 选项；缺少锁定依赖或环境失败应由调用者修复后换目录重跑，不修改依赖来绕过门禁。
 
@@ -70,6 +70,6 @@ tools/macos-release/release.py verify --stage distribution \
   --team-env AGENT_HUB_RELEASE_TEAM --output /tmp/agenthub-distribution-check-002
 ```
 
-只有 Developer ID 验签、对应 Team、`stapler validate`、`spctl --assess --type execute` 全通过的 `distribution` 阶段才报告 `distributable=true`。公证 Accepted、Archive 成功、签名验证通过都不能单独替代这一结论。上传失败/拒绝保留 JSON/日志；不自动重传、改签、覆盖旧 app 或发布 appcast。
+只有 Developer ID 验签、对应 Team、`stapler validate`、`spctl --assess --type execute` 全通过的 `distribution` 阶段才报告 `distributable=true`。这条标志只表示 Gatekeeper 接受。未公证的 `USER_TRUST_READY` 应用仍然可以交付，由用户自己信任后打开。公证 Accepted、Archive 成功、签名验证通过都不能单独把 `distributable` 改成 true。上传失败/拒绝保留 JSON/日志；不自动重传、改签、覆盖旧 app 或发布 appcast。
 
 仍需真实验收：两版 Developer ID Release 同 Team/稳定 designated requirement 与 bundle ID 下升级保身份、RR-13 凭据重启/隔离、Finder/Commands/Settings 交互、macOS 14 原生运行及真实 Intel 运行。交叉编译出 x86_64 切片不等于 Intel 运行通过。锁屏时等待原生验收条件，不尝试解锁。G-09 完整验收还包括 RR-16 更新签名、RR-17 Helper/注册真实状态、并发锁和恢复，这些不由本发行脚本放行。

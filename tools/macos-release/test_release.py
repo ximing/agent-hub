@@ -61,6 +61,14 @@ class ReleaseGateTests(unittest.TestCase):
                                          "--output", str(Path(parent) / "export")]), 1)
             run.assert_not_called()
 
+    def test_user_trust_distribution_is_not_gatekeeper_acceptance(self):
+        record = release.user_trust_record()
+        self.assertTrue(record["user_trust"])
+        self.assertFalse(record["developer_id"])
+        self.assertFalse(record["notarized"])
+        self.assertEqual(record["distribution"], "user-trust")
+        self.assertIn("仍要打开", "\n".join(record["trust_steps"]))
+
     def test_adhoc_never_satisfies_developer_id_even_if_verify_succeeds(self):
         signature = {"kind": "adhoc", "strict_deep_verify_exit": 0, "hardened_runtime": True,
                      "secure_timestamp": True, "resource_seal": True}
