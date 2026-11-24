@@ -1,0 +1,136 @@
+<p align="center">
+  <img src="assets/branding/agenthub-icon.png" alt="Agent Hub Icon" width="96" height="96" />
+</p>
+
+<h1 align="center">Agent Hub</h1>
+
+<p align="center">
+  Your personal multi-Mac AI agent asset hub: organize Commands, Skills, Prompts, and Rules in one place and sync them cleanly to the coding CLIs you use.
+</p>
+
+<p align="center">
+  <a href="README.md">简体中文</a> | <strong>English</strong>
+</p>
+
+---
+
+## Introduction
+
+If you use Claude Code, Codex, Grok Build, or Antigravity across multiple Macs and projects, your favorite commands, skill bundles, prompts, and rules quickly scatter across different directories and formats—editing one means forgetting another, and setting up a second Mac means doing it all over again.
+
+**Agent Hub** brings everything into one self-hosted personal hub. Organize and edit assets in a native **macOS app**, or let your AI agents manage them through the **`agent-hub` CLI & management Skill**, then bind assets globally or per project to the CLIs you use.
+
+### What You Can Manage
+
+| Asset Kind | What It Solves | How It Works |
+| --- | --- | --- |
+| **Command** | Turn repeatable workflows into slash commands you trigger on demand | Deployed as native CLI commands that only run when you explicitly invoke them—never triggered autonomously by the model |
+| **Skill** | Keep multi-file skill bundles (`SKILL.md`, scripts, references, resources) intact | Preserves directory layout and executable permissions in each tool's native skill folder |
+| **Prompt** | Save, search, and reuse prompt templates | Fill in `{{variable}}` fields and copy in one click inside the app; optionally bind to native template slots (like Codex `/presets`) |
+| **Rule** | Share coding guidelines scoped to specific folders or file types | Activates automatically via each CLI's native path-based rule support without touching your global startup instructions |
+
+### Supported Target CLIs
+
+Version 1 focuses on four AI coding **CLIs**:
+
+| Capability | Claude Code CLI | Codex CLI | Grok Build CLI | Antigravity (`agy`) CLI |
+| --- | --- | --- | --- | --- |
+| Custom `/name` Commands | Supported (`.claude/commands/*.md`) | Arbitrary named files unsupported | Supported (`.grok/commands/*.md`) | Standalone commands unverified |
+| User-invoked Prompt Templates | Native command | Supported via `/presets` (slots `0–9`) | Native command | Unverified |
+| Skills | Supported | Supported | Supported | Supported |
+| Path-Triggered Rules | Supported (`paths` rules) | Unsupported | Unsupported | Documented `glob` (CLI unverified) |
+
+See [Compatibility Matrix](docs/compatibility.md) for full details and exact directory paths.
+
+---
+
+## Philosophy
+
+### 1. Write Once, Sync Cleanly — Never Force Fake Compatibility
+Every CLI has different native capabilities. Agent Hub only deploys an asset where a tool genuinely supports it natively. It will never disguise a Skill as a Command, or stuff conditional Rules into `CLAUDE.md` / `AGENTS.md` / `GEMINI.md` as always-on prompts just to tick a checkbox. When a tool doesn't support something, Agent Hub tells you plainly instead of polluting your workspace with hacks.
+
+### 2. Sync Across Macs, Keep Each Mac Light
+Your assets and version history live in your own cloud hub, so signing in on another Mac gives you immediate access to everything. Your local machines don't carry a bloated offline library—only the files your CLIs actually read in the folders you choose. And if you go offline, everything already installed keeps working normally.
+
+### 3. Hands Off What Isn't Managed
+Your handwritten guidelines and manual tweaks always come first. Agent Hub never silently overwrites files you edited, and never hijacks existing project instruction files. If something changed locally, it stops and lets you decide. When you unbind an asset, it cleans up only what it placed and restores your original setup.
+
+### 4. Click When You Want, Delegate to Your Agent When You Prefer
+Use the native macOS app whenever you want to browse, edit, fill prompt variables, or map projects visually. When you're already in a terminal or chat session, hand the built-in management Skill to your AI agent so it can search, create, and organize assets through the CLI—both share the exact same live data.
+
+---
+
+## How to Use
+
+> [!NOTE]
+> **Current Availability**:
+> - Asset management, version history, Prompt variable filling/copying, project bindings, and deployment plan previews are ready to use.
+> - To protect your real local configs until full runtime acceptance passes across all four CLIs, **formal file deployment is gated off by default** (`deploy apply` safely stops with `PRECONDITION_FAILED` without touching your local agent folders).
+> - Local macOS builds are currently **unnotarized**. On first launch, Control-click the app in Finder and select **Open**, or allow it in **System Settings → Privacy & Security → Open Anyway**.
+
+### Step 1: Start Your Personal Server
+
+Deploy with the prebuilt Docker image and [`docker-compose.prod.yml`](docker-compose.prod.yml), connected to your PostgreSQL database and private S3 storage:
+
+```bash
+cp .env.production.example .env
+# Edit .env with your PostgreSQL and S3 settings
+docker compose -f docker-compose.prod.yml pull
+docker compose -f docker-compose.prod.yml up -d
+```
+
+Database migrations run automatically before the API and background worker start. Create your initial account on first setup—see [Running Guide](docs/running.md) for details.
+
+### Step 2: Manage Assets in the macOS App
+
+1. Open `AgentHub.app` (to run from source, see the [Development Guide](docs/development.en.md)).
+2. Enter your server address in Settings and sign in—your device token is stored securely in the macOS Keychain.
+3. Start organizing:
+   - **Manage assets**: Create, search, favorite, and edit all four asset kinds, import multi-file Skill packages from disk or GitHub, and keep full version history on every save.
+   - **Use Prompts quickly**: Pick any Prompt, fill in its variables, and copy with one click.
+   - **Bind globally or per project**: Map local project folders, choose target CLIs and whether to pin a version or follow latest, and preview target paths and impact before applying.
+
+### Step 3: Manage via CLI or Management Skill
+
+Give [`skills/agent-hub/SKILL.md`](skills/agent-hub/SKILL.md) to your AI agent, or run `agent-hub` directly in your terminal:
+
+```bash
+# Provide your personal access token via environment variable (never commit tokens or put them in a Skill)
+export AGENT_HUB_TOKEN="<your-pat>"
+
+# View available commands
+agent-hub --help
+
+# Search assets (add --json for scripts or agents)
+agent-hub assets search --kind skill --q review --json
+
+# Create a new asset
+agent-hub assets create --kind prompt --slug ah-review --title "Code Review" --json
+
+# Bind and preview a deployment plan
+agent-hub bindings add ... --generation 0 --json
+agent-hub deploy plan ... --json > plan.json
+
+# Apply a plan (currently stops safely with PRECONDITION_FAILED while the gate is closed)
+agent-hub deploy apply --plan-file plan.json --json
+```
+
+See [`skills/agent-hub/SKILL.md`](skills/agent-hub/SKILL.md) for full CLI conventions.
+
+---
+
+## Development & More Documentation
+
+If you want to run from source, explore the architecture and repository structure, run tests, or build Docker / macOS releases, head over to the dedicated developer guide:
+
+- **[Development Guide (`docs/development.en.md`)](docs/development.en.md)** — Architecture, repo layout, local dev setup, test suites, Docker builds, and macOS packaging/notarization
+
+Additional documentation (primarily maintained in Chinese):
+
+- [Product Requirements (PRD)](docs/prd.md)
+- [CLI Compatibility Matrix](docs/compatibility.md)
+- [Architecture Specification](docs/architecture.md)
+- [Deployment Protocol](docs/deployment-protocol.md)
+- [Running & Operations Guide](docs/running.md)
+- [macOS Release Guide](tools/macos-release/README.md)
+- [Documentation Index](docs/README.md)
