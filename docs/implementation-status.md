@@ -1,10 +1,20 @@
 # Agent Hub 实现台账
 
+## 当前读法
+
+更新：2026-11-24。应用、服务端、编译器、Swift CLI 与 macOS 应用已在仓库中。T00–T12 在下方任务表记为 DONE。表内测试次数是各次标完成时的复验记录。后来的集成结果见 [macOS 复用交付](implementation/macos-reuse-result.md) 与 [RR 实施台账](implementation/macos-reuse-status.md)。
+
+正式 `DeploymentCore.apply` 仍拒绝落盘。Sparkle（RR-16）与 Helper/通知（RR-17）未实施。真实钥匙串、macOS 14、签名与公证尚未验收。GUI Keychain 适配、本机当前 PAT 吊销、Skill 包导入与上传已在代码中。其他设备的 PAT 列表和完整恢复中心仍未接入。
+
+「仓库起点」「冻结布局」「本批派发边界」是 2026-11-22 首批派发规则。当时 `apps/server`、`packages/compiler`、`swift/AgentHubCore`、`swift/AgentHubCLI`、`apps/macos`、`skills/agent-hub` 尚未创建。这些段落不表示当前仓库只有 `docs/`。
+
+## 2026-11-22 首批记录
+
 更新：2026-11-22。主 Agent 维护本文件。Worker 只改自己的文件范围，不改本台账。
 
 仓库起点：无提交，仅有 `docs/` 调研与方案。无 `AGENTS.md`，无 `.codegraph/`。未覆盖用户修改。未连接 Inwit 生产，未改真实 Agent 配置。
 
-## 冻结布局
+## 冻结布局（2026-11-22 历史派发规则）
 
 | 路径 | Owner | 说明 |
 |---|---|---|
@@ -83,6 +93,8 @@ T01 已通过主 Agent 复测和独立审查。下游按下面的形状使用，
 
 ## 任务
 
+下表的测试次数是各任务标 DONE 时的复验记录。后来的集成计数见 [复用交付](implementation/macos-reuse-result.md)。
+
 | ID | 状态 | 依赖 | 验收 | 证据 |
 |---|---|---|---|---|
 | T00 | DONE | 无 | 台账、布局、版本和词汇已写入本文件；未覆盖已有文档 | 本文件与根工程文件 |
@@ -102,7 +114,7 @@ T01 已通过主 Agent 复测和独立审查。下游按下面的形状使用，
 
 DONE 只在主 Agent 审查 diff、运行检查，并在相关实现者之外安排独立审查后更新。Worker 声称完成不会直接标 DONE。
 
-## 本批派发边界
+## 本批派发边界（2026-11-22 历史派发规则）
 
 - T01 用 `fnm exec --using=22.22.1`。只改上表 T01 路径。只读参考 `~/project/mygithub/inwit/packages/dto`，不修改 Inwit。
 - T02 使用临时 HOME 和临时仓库。开始前记录真实配置目录清单，结束后比对。发现写到临时树之外立即停止该客户端并记污染路径。不改真实个人 Agent 配置。
@@ -117,4 +129,4 @@ DONE 只在主 Agent 审查 diff、运行检查，并在相关实现者之外安
 - 资产列表新增刷新按钮与 Command-R、搜索清除；详情可直接收藏／取消收藏及复制原始正文。收藏只 PATCH favorite，失败保留已有列表状态。
 - 本地状态页可导出 JSON 诊断，只含版本、状态、数量和活动 action/outcome/errorCode，不导出密码、token、正文、路径或活动错误原文。
 - 验证：`swift test --package-path apps/macos` 共 60 项，59 通过、1 个 opt-in live 集成测试跳过。新增地址验证与收藏成功／失败测试。原生实测摘要和默认类型重启保存、无效地址禁用保存、收藏筛选、搜索清除和诊断导出；导出 JSON 已解析并核查字段。
-- 剩余独立能力：Keychain 会话恢复、PAT 列表／吊销、后台 Helper 与通知、导入上传发布、从历史版本新建草稿、完整恢复中心。现有正式部署门禁仍适用。
+- 当时列出的剩余能力，到 2026-11-24 的对应事实：GUI Keychain 适配、本机当前 PAT 吊销、Skill 包导入与上传已在代码中。正式 apply 仍关闭。Sparkle（RR-16）与 Helper/通知（RR-17）未实施。真实钥匙串、macOS 14、签名公证尚未验收。其他设备的 PAT 列表与完整恢复中心仍未接入。上面的 60 项测试计数是 2026-11-23 的记录。

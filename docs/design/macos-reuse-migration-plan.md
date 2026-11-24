@@ -1,8 +1,8 @@
 # macOS 组件复用实施计划与盘点处置映射
 
-日期：2026-11-23。状态：计划，所有RR任务均为未开始。主方案：[架构、接口与选型](macos-reuse-architecture.md)。来源：[64项深入盘点](../research/macos-reuse-deep-audit.md)。
+计划原文保留。执行结果见 [交付汇总](../implementation/macos-reuse-result.md)，过程见 [实施台账](../implementation/macos-reuse-status.md)。RR-16（Sparkle）与 RR-17（Helper/通知）仍未实施。下文「所有 RR 任务均为未开始」是方案编写时的状态。
 
-实施已于2026-11-23启动；上文状态是方案编写时快照，当前任务进度、Worker和验证证据以[复用实施台账](../implementation/macos-reuse-status.md)为准。
+日期：2026-11-23。状态：计划，所有RR任务均为未开始。主方案：[架构、接口与选型](macos-reuse-architecture.md)。来源：[64项深入盘点](../research/macos-reuse-deep-audit.md)。
 
 ## 1. 实施规则与交付批次
 

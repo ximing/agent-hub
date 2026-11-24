@@ -31,7 +31,7 @@ List 没有初选时不由应用自动挑选第一项。行不再包 Button，�
 
 显式 `assetListSelection` binding 的 getter 只向 List 投影当前可见的选中 ID；setter 通过 `proposeAssetSelection` 在提交前校验新 ID 仍可见且确实变化。List 给出的 nil（取消行高亮、筛选隐藏或加载期间）不创建新草稿、不清除业务 ID。切回全部时可恢复当前项高亮；请求完成后的缺失 ID 仍由 AssetBrowserModel 原有刷新策略清除。稳定的 Asset ID 用作 row tag，分页追加不以行索引替换选择。
 
-RR-12 应在 `proposeAssetSelection` 的赋值之前接入草稿保存／放弃／取消；本次未实现 coordinator、未读取或修改 dirty 状态。新建草稿和其他业务路由保留原有入口。搜索焦点快捷键、Command-R 与现有命令入口保持；实际原生快捷键验收见下文。
+RR-12 已在 `proposeAssetSelection` 赋值之前接入草稿保存、放弃与取消。协调器见 `apps/macos/Sources/AgentHubUI/DraftTransitionCoordinator.swift`，验证记录见 [RR-12](../implementation/validation/rr12.md)。新建草稿和其他业务路由保留原有入口。搜索焦点快捷键、Command-R 与现有命令入口保持；实际原生快捷键验收见下文。
 
 ## 页面使用
 

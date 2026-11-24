@@ -1,5 +1,7 @@
 # macOS 基础 UI 与设置组件盘点
 
+时点说明：这是 2026-11-23 的盘点快照。下文行号和「未实施」对应当时的树。服务端与 RR 交付已落地，见 [交付汇总](../implementation/macos-reuse-result.md)。Sparkle（RR-16）与 Helper/通知（RR-17）仍未做。
+
 实施后路径说明：RR-15A 已将视图移至 `AgentHubAppUI`，下列源码链接已同步到当前目录；能力描述与行号仍为盘点时快照，当前实现以[实施台账](../implementation/macos-reuse-status.md)为准。
 
 核查日：2026-11-23。范围：现有工作区中的 SwiftUI/AppKit 界面；只读盘点与官方资料核查，未安装库、未改代码、未编译候选或运行 UI 验收。文中人日为单人实施及局部回归的粗估，不是排期承诺。

@@ -1,8 +1,10 @@
 # Skill 包创建与预览
 
-状态：需求已冻结。实现按下面三个模块分给 SubAgent。主 Agent 负责集成、审查和验收。没跑过的能力不能标完成。
+状态：需求约束仍有效。文中「现在还没有」的缺口已经过时。实现见 `swift/AgentHubCore/Sources/AgentHubCore/SkillPackage.swift`（`SkillPackageEditor`、`GitHubSkillImporter`）、`apps/macos/Sources/AgentHubAppUI/Screens/SkillPackageEditorView.swift`、`apps/macos/Sources/AgentHubAppUI/Screens/ImportView.swift` 的上传，以及 `packages/compiler/src/yaml.ts` 对 folded YAML（`description: >`）的解析。下文保留当时的需求，不改写成代码说明书。
 
 ## 问题
+
+以下描述是写需求时的缺口，保留原文以便对照范围。
 
 PRD 要求 Skill 是多文件包：导入时保留支持文件、相对路径和可执行位，不能收成一个富文本字段。DTO 的 `skill` content 已经是 `files[]`，编译器也会把每个文件发到 `.agents/skills/<slug>/`。
 

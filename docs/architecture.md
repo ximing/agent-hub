@@ -1,10 +1,12 @@
 # Agent Hub 技术方案评审稿
 
-2026-11-23 客户端细化：[macOS组件复用与基础设施收敛方案](design/macos-reuse-architecture.md)及[配套实施计划](design/macos-reuse-migration-plan.md)。该方案承接当前实现和盘点，补充客户端接口与渐进迁移；下文保留原总体架构评审稿，不将新增方案视为功能已完成或部署已开放。
+状态：2026-11-22 架构契约。应用、服务端与 CLI 已在仓库中。正式部署门禁保持关闭。macOS 复用的执行结果见 [交付汇总](implementation/macos-reuse-result.md)。Sparkle（RR-16）与 Helper/通知（RR-17）未实施。下文保留总体架构。
 
-日期：2026-11-22。本文为拟议实现，未创建应用或部署服务。服务端按用户指定的本地 Inwit 基建调整；源码核查和差异见 [Inwit 基建参考](research/inwit-server-baseline.md)。需求见 [PRD](prd.md)，客户端事实见 [兼容矩阵](compatibility.md)。
+2026-11-23 客户端方案：[macOS组件复用与基础设施收敛方案](design/macos-reuse-architecture.md)及[配套实施计划](design/macos-reuse-migration-plan.md)。方案编写时标为待实施，结果以上面的交付汇总为准。
 
-评审 R1–R6 已落实为文档契约，细节以 [部署协议](deployment-protocol.md) 为准；仅表示方案已修正，运行验收仍待执行。[开发任务](development-tasks.md) 定义实施依赖与交付要求。
+日期：2026-11-22。服务端按用户指定的本地 Inwit 基建调整；源码核查和差异见 [Inwit 基建参考](research/inwit-server-baseline.md)。需求见 [PRD](prd.md)，客户端事实见 [兼容矩阵](compatibility.md)。
+
+评审 R1–R6 已落实为文档契约，细节以 [部署协议](deployment-protocol.md) 为准。运行验收仍待执行。[开发任务](development-tasks.md) 是任务定义，完成记录见 [实现台账](implementation-status.md)。
 
 ## 1. 总体决策
 
@@ -242,7 +244,7 @@ CLI 示例契约：`assets search|get|create|update`、`bindings add|remove`、`
 
 GUI、CLI、helper 共用 Swift core 并使用同一跨进程锁；凭据通过同开发者签名的 Keychain 访问策略或独立 PAT 登录接入，不能把 Token 放进 SKILL.md。首版优先 HTTP/CLI，MCP 后续复用同一 API，不再建立另一套管理逻辑。
 
-鉴权采用 Inwit 的 Bearer PAT 模式，并针对多 Mac 裁剪：个人账户通过服务端初始化命令建立；密码登录（Argon2id 校验）获得短期 Bearer 会话，再签发本机专属 PAT，写入 Keychain。服务端仅保存 hash/preview，明文仅签发时返回；撤销设备同时撤销该凭据。CLI/helper 使用本机凭据，远端 Agent 单独签发。不复用 Inwit 账户数据库、JWT 密钥或 PAT；OIDC 可后续接同一 provider 的独立 client，首版不依赖 OAuth device flow。
+鉴权采用 Inwit 的 Bearer PAT 模式，并针对多 Mac 裁剪：个人账户通过服务端初始化命令建立；密码登录（Argon2id 校验）获得短期 Bearer 会话，再签发本机专属 PAT，写入 Keychain。服务端仅保存 hash/preview，明文仅签发时返回；撤销设备同时撤销该凭据。CLI/helper 使用本机凭据，远端 Agent 单独签发。不复用 Inwit 账户数据库、JWT 密钥或 PAT。Mac 的「使用统一账号登录」走本服务的授权码 + PKCE：Keycloak client 为 `agent-hub`，audience 为 `agent-hub-api`，与 Inwit 和 `super-agent-native` 分开。服务端换票后用一次性 code 把 Hub 会话交回 `agenthub://`。运行时按 `(issuer, sub)` 找到或新建 Hub 账户，不按显示名并进已有密码账户。首版不依赖 OAuth device flow。
 
 运行于云端的 Agent 使用独立可撤销 PAT/服务凭据调用资产 API，仅生成部署意图。Mac 在线且对应绑定已授权才落盘；远程 Agent 不能透过 API 指定任意本机路径或执行任意 shell。
 

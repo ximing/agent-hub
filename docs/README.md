@@ -1,14 +1,23 @@
-# Agent Hub 调研与方案评审
+# Agent Hub 文档
 
-2026-11-24 macOS复用工程与本机自动集成检查完成：[交付汇总](implementation/macos-reuse-result.md)、[RR实施台账](implementation/macos-reuse-status.md)、[最终验证](implementation/validation/final-integration.md)。由主Agent调度Worker并复核汇总；原生/macOS14/真实Keychain验收与签名发行仍待条件满足，Sparkle和Helper按方案保持未实施。
+## 现行阅读
 
-2026-11-23 技术方案：[macOS组件复用与基础设施收敛](design/macos-reuse-architecture.md)，配套[实施任务与64项处置映射](design/macos-reuse-migration-plan.md)。方案编写时尚未实施，当前结果以上方交付记录为准；正式部署门禁保持关闭。
+- [运行说明](running.md)
+- [开发指南](development.md)（[English](development.en.md)）
+- [实现台账](implementation-status.md)
+- [macOS 复用交付](implementation/macos-reuse-result.md)、[RR 实施台账](implementation/macos-reuse-status.md)、[最终验证](implementation/validation/final-integration.md)
 
-2026-11-23 补充：[macOS 成熟能力与库组件深入盘点](research/macos-reuse-deep-audit.md)，含64条源码映射和网络、格式/文件、基础设施、界面遗漏四份深入报告；前序 [组件盘点](research/macos-component-reuse.md) 包含基础 UI、编辑与差异、系统集成三份专项报告。两轮均只做调研，未实施组件迁移。下文保留 2026-11-22 方案评审时的历史状态；当前实现进度见 [实现台账](implementation-status.md)。
+应用、服务端与 CLI 已在仓库中。正式 `deploy apply` 仍关闭。真实钥匙串、macOS 14 与签名公证尚未验收。Sparkle（RR-16）和 Helper/通知（RR-17）未实施。
 
-日期：2026-11-22。状态：文档评审稿，尚未开始应用实现或服务部署。
+续作先读 [开发交接](development-handoff-prompt.md)。产品边界见 [PRD](prd.md)、[技术方案](architecture.md)、[部署协议](deployment-protocol.md)。
 
-已修正三方评审发现的 R1–R6，接下来可按 [开发任务](development-tasks.md) 实施。新主 Agent 可直接使用 [开发交接 Prompt](development-handoff-prompt.md)，先读需求与协议，再派发 SubAgent 开发；本轮没有启动应用实现。
+## 历史评审（2026-11-22）
+
+以下保留方案评审时的结论和阅读顺序。文中「不直接实现应用」描述的是当时。
+
+2026-11-23 的方案与盘点仍可查阅：[macOS 复用技术方案](design/macos-reuse-architecture.md)、[实施计划](design/macos-reuse-migration-plan.md)、[深入盘点](research/macos-reuse-deep-audit.md)、[组件盘点](research/macos-component-reuse.md)。这些正文是编写时的快照，结果见上一节的交付记录。
+
+已修正三方评审发现的 R1–R6。任务定义见 [开发任务](development-tasks.md)。
 
 ## 结论
 
@@ -63,7 +72,7 @@ Rules 方面，Claude `paths` 有官方文件访问触发契约；Codex 与 Grok
 |---|---|
 | 服务端技术 | 按 Inwit：Node 22、Fastify 5、Drizzle/pg、PostgreSQL、Zod、AWS SDK v3；PG worker 执行编译 |
 | 生产部署 | GHCR 同镜像运行 migrate/server/worker，Compose + 外部 PG/S3 + 入口反代；独立业务资源 |
-| 登录 | 密码登录后签发每设备独立 PAT，Keychain 保存；OIDC 后续接入 |
+| 登录 | 密码登录后签发每设备独立 PAT，Keychain 保存。Mac 可用统一账号登录，Keycloak client 与 Inwit 分开 |
 | macOS 发行 | 最低 macOS 14，签名公证 DMG；可选登录 helper |
 | 更新策略 | 首次绑定固定 revision；用户可开启跟随最新，超出已接受能力范围时暂停自动更新 |
 | 离线范围 | 已安装资产继续可用；不建设完整离线编辑与业务缓存 |

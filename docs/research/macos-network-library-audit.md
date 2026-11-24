@@ -1,5 +1,7 @@
 # macOS 网络、API 与下载链路深度复用盘点
 
+时点说明：这是 2026-11-23 的盘点快照。下文行号和「未实施」对应当时的树。服务端与 RR 交付已落地，见 [交付汇总](../implementation/macos-reuse-result.md)。Sparkle（RR-16）与 Helper/通知（RR-17）仍未做。
+
 实施后路径说明：RR-15A 已将视图移至 `AgentHubAppUI`，下列源码链接已同步到当前目录；能力描述与行号仍为盘点时快照，当前实现以[实施台账](../implementation/macos-reuse-status.md)为准。
 
 核查日期：2026-11-23。基于当前工作区源码与上游官方资料。范围包含 Mac App 与共用 Swift Core 的网络入口，服务端仅用于核对上传/下载契约；未修改代码、安装依赖、访问真实业务服务或运行候选 POC。

@@ -1,5 +1,7 @@
 # macOS 成熟能力与库组件深入盘点
 
+时点说明：这是 2026-11-23 的盘点快照。下文行号和「未实施」对应当时的树。服务端与 RR 交付已落地，见 [交付汇总](../implementation/macos-reuse-result.md)。Sparkle（RR-16）与 Helper/通知（RR-17）仍未做。
+
 核查日期：2026-11-23。状态：调研与迁移建议，未实施。本文承接[首轮组件汇总](macos-component-reuse.md)，把范围从界面扩展到整个 Swift 客户端及其共享 Core、Contract、CLI 和文件后端。
 
 后续设计：[组件复用技术方案](../design/macos-reuse-architecture.md)与[实施任务/64项处置映射](../design/macos-reuse-migration-plan.md)。技术方案补充核实了artifact内容摘要与传输字节摘要的区别、精确artifact身份票据、tree路径UTF-16排序及客户端/服务端大小限制差异；实现以该方案的明确边界为准，本文保留盘点快照。

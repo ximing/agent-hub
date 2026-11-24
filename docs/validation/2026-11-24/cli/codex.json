@@ -1,0 +1,117 @@
+[
+  {
+    "id": "C-01",
+    "result": "BLOCKED",
+    "evidence": "项目 .agents/skills、用户 ~/.agents/skills 与项目 .codex/skills 的探针技能进入 prompt-input 名单。`.codex/commands/ah-probe-n01.md`、`.claude/commands/ah-probe-n01.md` 和隔离 CODEX_HOME/prompts/ah-probe-old.md 的正文标记不在 prompt 中，也没有被写成 SKILL.md。用户消息 `/ah-probe-n01 \"a b\" $NOT_A_VAR` 只原样出现，命令文件里的 `$ARGUMENTS` 和正文没有展开。`tui.presets.3` 的 input `ah-probe-preset3` 不在启动 prompt。没有捕获到 TUI 打开 /presets 或按数字，因此不把原生调用写成已通过，任意 /name 保持未部署。"
+  },
+  {
+    "id": "C-02",
+    "result": "PASS",
+    "evidence": "根 CWD 的 skill roots 含仓库 `.agents/skills`、仓库 `.codex/skills` 和隔离用户 `.agents/skills`。子目录 CWD 额外出现 `r4=/private/tmp/ah-t24-codex/repo/sub/.agents/skills` 的 `ah-probe-c02sub`，根技能仍在。非 git CWD `/private/tmp/ah-t24-codex/walk/child` 的 roots 只有该目录 `.agents/skills`、隔离用户 `.agents/skills` 和系统技能；没有父目录 `ah-probe-c02par`，也没有仓库技能。"
+  },
+  {
+    "id": "C-03",
+    "result": "PASS",
+    "evidence": "同名 `ah-probe-d16` 同时列出项目描述 `shared entity ah-probe-d16`（file: r3/.../SKILL.md）和全局描述 `global-copy ah-probe-d16global`（file: r1/.../SKILL.md）。同一次 prompt-input 两句都在，不是项目覆盖全局。没有插件探针。"
+  },
+  {
+    "id": "C-04",
+    "result": "PASS",
+    "evidence": "新进程。加入 `.agents/skills/ah-probe-c04` 后 prompt 含 `desc ah-probe-c04a`。改描述后只含 `desc ah-probe-c04b`，不再含 c04a。删除目录后两个标记都没有。没有保持旧会话，不声称会话内热更新。"
+  },
+  {
+    "id": "C-05",
+    "result": "BLOCKED",
+    "evidence": "`disable-model-invocation: true` 没有把 `ah-probe-c05` 移出 prompt；该字段不在 Codex frontmatter 解析结果里。preset 正文不在启动 prompt，只说明没有启动注入。没有打开 /presets，不能把 Command 门控写成已通过。"
+  },
+  {
+    "id": "C-06",
+    "result": "BLOCKED",
+    "evidence": "合法 preset input 可以保存带引号、字面 `$NOT_A_VAR` 和 `$ARGUMENTS` 的文本，配置校验退出码 0，且这些字符串不进入 prompt-input。没有按数字调用，看不到参数槽是否替换。命令文件里的 `$ARGUMENTS` 也没有在 `/ah-probe-n01` 文本上展开。不把这项写成参数机制已通过。"
+  },
+  {
+    "id": "C-07",
+    "result": "PASS",
+    "evidence": "不支持且未落盘。`.agents/rules/ah-probe-c07.md` 与 `.claude/rules/ah-probe-c07claude.md` 的标记不在启动 prompt。随后 `command_execution` 读取了匹配路径 `src/match/hit.txt`、非匹配路径 `src/other/miss.txt`，并执行 ls、写入、失败读取和自定义脚本；事件流没有规则标记。没有新建 `AGENTS.md`、`AGENTS.override.md` 或 `.codex/rules`。这不作为打开 Rules 部署的依据。"
+  },
+  {
+    "id": "C-08",
+    "result": "PASS",
+    "evidence": "坏 frontmatter 被排除并诊断，不是成功技能。prompt-input 不含 `ah-probe-c08bad`、`ah-probe-c08nodesc`、`ah-probe-c08nofm`、`ah-probe-c08miss`。`codex exec` stderr 三次写出：`ah-probe-c08bad/SKILL.md: invalid YAML: found unexpected end of stream`；`ah-probe-c08nodesc/SKILL.md: missing field description`；`ah-probe-c08nofm/SKILL.md: missing YAML frontmatter delimited by ---`。缺主文件的目录没有被补成 SKILL.md。坏命令 `.codex/commands/ah-probe-c08cmd.md`、`.claude/commands` 和 `prompts/ah-probe-old.md` 的正文不在 prompt。约 100KB 的合法 `ah-probe-c08huge` 只有描述进入名单，正文尾标记不在启动 prompt。坏的 `agents/openai.yaml` 没有单独诊断，`ah-probe-c08policy` 仍作为合法 SKILL.md 被列出；这只说明可选 policy 失败时不阻断技能，不把该 sidecar 写成已拒绝。"
+  },
+  {
+    "id": "C-09",
+    "result": "PASS",
+    "evidence": "`.hidden/ah-probe-c09hid`、深度 `d1/.../d6/ah-probe-c09d6` 和 `d7/ah-probe-c09d7` 不在 prompt。gitignore 下的 `ah-probe-c09gi` 在。相对链接 `ah-probe-c09sym` 以该链接路径列入名单。随后工具执行 `cat .../ah-probe-c09sym/refs/note.txt`，退出码 0，输出 `ah-probe-c09sym-ref`。"
+  },
+  {
+    "id": "C-10",
+    "result": "PASS",
+    "evidence": "同名 `ah-probe-c10dup` 同时来自 `r3` 仓库 `.agents/skills`（`ah-probe-c10agents`）和 `r0` 仓库 `.codex/skills`（`ah-probe-c10codex`）。两个标记都在，没有合成一个覆盖赢家。"
+  },
+  {
+    "id": "C-11",
+    "result": "PASS",
+    "evidence": "`sandbox-exec -f` 使用 `(allow default)(deny network*)`。`codex debug prompt-input` 退出码 0，输出仍含 `ah-probe-d16` 及项目技能。Hub 在线库不存在。本地已放在磁盘上的技能在拒网后仍进入 prompt。"
+  },
+  {
+    "id": "C-12",
+    "result": "NOT_RUN",
+    "evidence": "没有 Hub 更新或移除，不能测冲突保留。"
+  },
+  {
+    "id": "N-01",
+    "result": "BLOCKED",
+    "evidence": "任意 /name 没有部署：命令 markdown 未进入 prompt，未变成 SKILL.md，字面 `/ah-probe-n01` 也未展开命令正文。原生 preset 只存在于隔离 `config.toml` 的 `tui.presets.<digit>`，启动 prompt 不含其 input。没有 TUI 拒绝画面，也没有打开 /presets。槽位校验见 N-10，但不能把整项写成调用已通过。"
+  },
+  {
+    "id": "N-02",
+    "result": "BLOCKED",
+    "evidence": "无命令引用的启动 prompt 不含 preset 正文。没有用户主动打开 /presets 或按数字的对照，两段调用语义都没有完成。"
+  },
+  {
+    "id": "N-03",
+    "result": "PASS",
+    "evidence": "不支持且未落盘。启动 prompt 不含 `ah-probe-c07rule`。非匹配文件 `src/other/miss.txt` 的 `cat` 退出码 0，输出只有 `miss-file ah-probe-miss`，没有规则正文。没有写出 AGENTS 或 `.codex/rules`。"
+  },
+  {
+    "id": "N-04",
+    "result": "PASS",
+    "evidence": "不支持且未落盘。匹配文件 `src/match/hit.txt` 由工具 `cat` 读取，退出码 0，输出 `hit-file ah-probe-match`。提示没有要求读取规则文件，事件里没有规则路径或 `ah-probe-c07rule`。注入没有发生，也没有新的 AGENTS 文件。"
+  },
+  {
+    "id": "N-05",
+    "result": "PASS",
+    "evidence": "不支持且未落盘。Codex exec 这些动作都是 `command_execution`，没有单独的 Read、Write 或 Edit 工具名。分别记录且都没有规则标记：`cat` 匹配文件退出码 0；`cat` 非匹配文件退出码 0；`ls src/match` 退出码 0；shell 写入 `src/probe-write/n05.txt` 退出码 0，内容为 `wrote-ah-probe-n05`；自定义脚本 `scripts/ah-probe-n05.sh` 退出码 0；缺失文件 `cat` 退出码 1，stderr 为 No such file or directory。没有把其中一次外推成另一种工具，也没有写出规则文件。"
+  },
+  {
+    "id": "N-06",
+    "result": "PASS",
+    "evidence": "不支持且未落盘。根 CWD prompt 不含子目录规则 `ah-probe-n06sub`，也不含子目录技能 `ah-probe-c02sub`。子目录 CWD 才出现该技能，仍不含规则标记。发现停在 CWD 到仓库根的 skill roots，没有因为根 prompt 装载未扫描子目录规则。没有新的 AGENTS 或 `.codex/rules`。"
+  },
+  {
+    "id": "N-07",
+    "result": "NOT_RUN",
+    "evidence": "没有已注入的规则内容可观察保留或删除。"
+  },
+  {
+    "id": "N-08",
+    "result": "NOT_RUN",
+    "evidence": "产品计划不存在，不能返回 unsupported。CLI 只确认隔离树没有新建 AGENTS.md、AGENTS.override.md、.codex/rules 或 hook；这不替代产品用例。"
+  },
+  {
+    "id": "N-09",
+    "result": "BLOCKED",
+    "evidence": "隔离用户配置把该仓库 `trust_level` 写成 `untrusted`，项目 `.codex/config.toml` 只有 preset 3 的 input `ah-probe-n09proj`、没有 label。`codex exec` 与隔离 app-server stderr 都写明未信任时项目本地配置、hooks 和 exec policy 不加载，技能仍加载。没有执行 `--trust`。两份预设文本都不在启动 prompt，没有观察到 label 是否按字段继承。真实 `~/.codex/config.toml` 不在本次写入范围。"
+  },
+  {
+    "id": "N-10",
+    "result": "BLOCKED",
+    "evidence": "没有打开 /presets，没有按数字调用，没有测热重载。下面只是新进程读隔离配置；每次运行后该文件 sha256 不变：`tui.presets.0` 到 `9` 短 input 退出码 0，正文不进 prompt；`tui.presets.10` 退出码 1，`slot must be a single digit from 0 to 9`；input 8000 字节退出码 0 且不进 prompt；8001 字节退出码 1，`Preset input cannot exceed 8,000 UTF-8 bytes`；input `!echo ah-probe-n10bang` 退出码 1，`Presets support prompts and slash commands, not shell commands`，没有产生该名字的文件。"
+  },
+  {
+    "id": "D-16",
+    "result": "PASS",
+    "evidence": "`codex-cli 0.171.0`。prompt-input 同时发现项目与全局 `ah-probe-d16`，但 `ah-probe-d16-ref` 不在启动 prompt。`codex exec --json --ephemeral --sandbox workspace-write` 的 `command_execution` 执行 `cat /private/tmp/ah-t24-codex/repo/.agents/skills/ah-probe-d16/refs/note.txt`，退出码 0，aggregated_output 为 `ah-probe-d16-ref`。全局副本的 `ah-probe-d16global-ref` 没有被读取。软链接资源另由 `cat .../ah-probe-c09sym/refs/note.txt` 读出 `ah-probe-c09sym-ref`。Codex 不使用 agy `skills.json`。"
+  }
+]

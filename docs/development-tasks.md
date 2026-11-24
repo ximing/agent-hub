@@ -1,6 +1,6 @@
 # 开发任务与 SubAgent 分工
 
-状态：尚未实现，全部任务初始为 TODO。本文给新主 Agent 使用；主 Agent 读取文档、细化派发、审查集成和维护状态，SubAgent 承担模块实现。不要把本文任务存在当作已经完成开发。
+状态：任务定义。T00–T12 的完成记录在 [实现台账](implementation-status.md)，首批均已记为 DONE。本文里的 TODO，以及「目录可能尚不存在」，是 2026-11-22 派发时的写法。
 
 ## 1. 阅读与契约
 
@@ -8,7 +8,7 @@
 
 用户最新明确指令优先。产品需求和部署协议是实现约束；research 是支持证据，历史评审报告保留旧行号与问题背景，修正状态以报告末尾映射表为准。发现真正矛盾先由主 Agent 定位并修正文档，不由不同 worker 各自选择解释。
 
-建议结构：`apps/server`、`packages/dto`、`packages/compiler`、`apps/macos`（Swift App/Packages/CLI/helper）、`skills/agent-hub`、`tests/fixtures`、`docs/validation`。当前目录可能尚不存在，T00 后冻结真实布局，避免各 worker 自建一套项目结构。
+建议结构：`apps/server`、`packages/dto`、`packages/compiler`、`apps/macos`（Swift App/Packages/CLI/helper）、`skills/agent-hub`、`tests/fixtures`、`docs/validation`。这些目录已在仓库中。本节保留当初的任务划分，避免各 worker 自建一套项目结构。
 
 ## 2. 任务依赖与完成条件
 

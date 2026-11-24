@@ -1,5 +1,7 @@
 # Inwit 服务端基建参考与 Agent Hub 选型
 
+时点说明：这是 2026-11-22 的选型快照。下文「采用 / 尚未实现」对应当时的设计决定。服务端已按该选型落地，见 [实现台账](../implementation-status.md)。本文行号仍对应当时的 Inwit 工作树。
+
 核查日期：2026-11-22。参考本地 `~/project/mygithub/inwit`，读取时 HEAD 为 `c483aacabc280190915ac469b83a8177cb8cd500`；以下事实以本次工作树源码为准，不代表已核验线上部署。通过 CodeGraph 定位并阅读实现，同时检查 package manifests、Dockerfile、Compose 与发布 workflow。未读取实际 `.env`、部署凭据文件，未连接生产服务，未修改 Inwit。
 
 本文件中的 Inwit 源码链接以两个仓库位于同级目录为前提。标记“采用”表示 Agent Hub 的设计决定，尚未实现。

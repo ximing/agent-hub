@@ -1,8 +1,8 @@
 # Agent Hub 产品需求评审稿
 
-状态：待用户评审；日期：2026-11-22。本轮只交付调研、需求和技术方案，不开始应用实现。
+状态：2026-11-22 需求契约。macOS 应用、服务端与 CLI 已在仓库中。正式 `deploy apply` 仍关闭，四端运行验收未完成。下文是产品边界。
 
-本轮已按评审 R1–R6 修正需求与部署契约；开发执行入口为 [任务清单](development-tasks.md)，详细约束见 [部署协议](deployment-protocol.md)。文档修正不代表应用或运行验收已经完成。
+本轮已按评审 R1–R6 修正需求与部署契约。任务定义见 [任务清单](development-tasks.md)，完成记录见 [实现台账](implementation-status.md)，详细约束见 [部署协议](deployment-protocol.md)。文档修正不代表运行验收已经完成。
 
 ## 1. 产品目标与已确认边界
 
@@ -173,4 +173,4 @@ Skill 可以是多文件包。导入时保留支持文件、相对路径及可�
 - 默认固定 revision 还是跟随最新；建议首次绑定默认固定，用户主动开启自动更新。
 - 共享目录导致的跨客户端可见性是否接受；第一版建议如实展示，拒绝不能实现的严格隔离。
 - 首版按四款 CLI 冻结能力；Antigravity App/IDE 后续如需支持再单独核查，不与 CLI 合并认证。
-- 登录方案按 Inwit 收敛为个人账户密码登录后签发本机独立 PAT；首版不依赖 OAuth device flow，OIDC 登录后续可扩展。
+- 登录方案按 Inwit 收敛为个人账户密码登录后签发本机独立 PAT；Mac 另提供统一账号登录，使用独立 Keycloak client。首版不依赖 OAuth device flow。

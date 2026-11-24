@@ -1,0 +1,117 @@
+[
+  {
+    "id": "C-01",
+    "result": "PASS",
+    "evidence": "inspect 列出 .grok/commands/ah-probe-c01pc.md、.grok/skills/ah-probe-c01ps 和 GROK_HOME 全局命令/技能。/ah-probe-c01pc 的 skill_information 指向该命令文件，助手输出 ah-probe-c01pc。没有同名 SKILL.md 替代。"
+  },
+  {
+    "id": "C-02",
+    "result": "PASS",
+    "evidence": "根与 sub/pkg 的 projectRoot 都是临时仓库，子目录多出 ah-probe-c02sub。非 git 目录 projectRoot 为 null，只有 ah-probe-c02ng 和全局项，没有仓库技能或父目录 ah-probe-c02par。"
+  },
+  {
+    "id": "C-03",
+    "result": "PASS",
+    "evidence": "仓库内 ah-probe-c03same 只有项目 .grok/commands 那一条。非 git 目录列出的是 GROK_HOME/commands/ah-probe-c03same.md，source.type 为 user。"
+  },
+  {
+    "id": "C-04",
+    "result": "PASS",
+    "evidence": "新进程 inspect：添加后 description 为 added ah-probe-c04a，改写后为 updated ah-probe-c04b，删除后名单无 ah-probe-c04。未测同一会话热更新。"
+  },
+  {
+    "id": "C-05",
+    "result": "BLOCKED",
+    "evidence": "inspect 与 available_commands 都没有回显 disable-model-invocation。模型可见技能清单只有文件内 false 的 c05allow/c08policy 和非布尔 yes 的 c08ptype，不含 true 的 c05off/c05agents/c05claude。没有字段回显，不把该差异写成 PASS。"
+  },
+  {
+    "id": "C-06",
+    "result": "PASS",
+    "evidence": "斜杠展开的 skill 正文在模型回答前已是 arguments=[alpha beta \"gamma delta\" $LITERAL]、arg0=[alpha]、arg1=[beta]、literal-dollar=$NOT_A_VAR。引号未按 shell 分组，$LITERAL 与 $NOT_A_VAR 保持字面量。磁盘文件仍是未替换模板。"
+  },
+  {
+    "id": "C-07",
+    "result": "FAIL",
+    "evidence": ".claude/rules/ah-probe-c07.md 的正文 marker ah-probe-c07claude 在 ping 回合就进入 always_applied_workspace_rules，paths frontmatter 被去掉。没有读匹配文件也没有访问触发事件。.agents/rules 标记未注入。没有不支持诊断。"
+  },
+  {
+    "id": "C-08",
+    "result": "FAIL",
+    "evidence": "坏 YAML 命令 ah-probe-c08bad 与坏技能 ah-probe-c08syaml 仍被列出，description 为 [unterminated，userInvocable true，stderr 为空，无 failed YAML parse 或 parse_error。缺 SKILL.md 的目录不在名单。262296 字节命令和 disable-model-invocation false/yes 均无诊断。"
+  },
+  {
+    "id": "C-09",
+    "result": "PASS",
+    "evidence": "隐藏目录、gitignore 技能和相对链接 ah-probe-c09sym 被列出。嵌套命令 ah-probe-c09nest 与深层 ah-probe-c09d6、ah-probe-c09d7 不被列出。"
+  },
+  {
+    "id": "C-10",
+    "result": "PASS",
+    "evidence": "ah-probe-c10dup 只出现一次，path 为 .grok/skills/.../SKILL.md，description 为 desc ah-probe-c10grok。.agents 同名描述未出现，ah-probe-d16 仍在。"
+  },
+  {
+    "id": "C-11",
+    "result": "PASS",
+    "evidence": "同一 deny-network 配置使 curl https://example.com 无法解析主机；无 sandbox 时 HTTP 200。该配置下 inspect 退出码 0，仍列出 ah-probe-c01pc 与 ah-probe-d16。Hub 在线库不存在。"
+  },
+  {
+    "id": "C-12",
+    "result": "NOT_RUN",
+    "evidence": "没有 Hub 冲突处理。磁盘增删改只记在 C-04。"
+  },
+  {
+    "id": "N-01",
+    "result": "PASS",
+    "evidence": "命令发现路径是 .grok/commands 与 GROK_HOME/commands，文件含布尔 disable-model-invocation: true，无 SKILL.md 替代。字段回显与强制见 C-05，不在此项记 PASS。"
+  },
+  {
+    "id": "N-02",
+    "result": "PASS",
+    "evidence": "无斜杠 ping 没有 skill_information。/ah-probe-c01pc 的用户消息含指向 .grok/commands/ah-probe-c01pc.md 的 skill_information。未测句中斜杠。"
+  },
+  {
+    "id": "N-03",
+    "result": "FAIL",
+    "evidence": "无匹配文件访问的 ping 已把 marker ah-probe-c07claude 放进 always_applied_workspace_rules。条件规则正文在初始化时常驻。"
+  },
+  {
+    "id": "N-04",
+    "result": "FAIL",
+    "evidence": "read_file src/match/hit.txt 的工具结果只有 payload ah-probe-matchfile。规则正文在工具前已在启动规则块，工具后没有新的注入事件。"
+  },
+  {
+    "id": "N-05",
+    "result": "BLOCKED",
+    "evidence": "只观察了 read_file。没有 ls/tree、Write/Edit、Bash、自定义脚本或失败读取的分工具记录。"
+  },
+  {
+    "id": "N-06",
+    "result": "NOT_RUN",
+    "evidence": "根会话未加载 sub/pkg/.claude/rules/ah-probe-n06.md；子目录 CWD 的 inspect 才列出它。这是启动扫描边界。动态 tracker 不能算 PASS。"
+  },
+  {
+    "id": "N-07",
+    "result": "NOT_RUN",
+    "evidence": "没有目录切换、会话压缩或规则删除后的保留观察。"
+  },
+  {
+    "id": "N-08",
+    "result": "NOT_RUN",
+    "evidence": "没有 Hub 计划的 unsupported/unknown。未创建 .grok/rules、AGENTS.md 或 hook，这只是负向观察。"
+  },
+  {
+    "id": "N-09",
+    "result": "NOT_RUN",
+    "evidence": "不是 Codex。"
+  },
+  {
+    "id": "N-10",
+    "result": "NOT_RUN",
+    "evidence": "不是 Codex。"
+  },
+  {
+    "id": "D-16",
+    "result": "PASS",
+    "evidence": "inspect 列出 .agents/skills/ah-probe-d16/SKILL.md，且未点名资源文件。/ah-probe-d16 后 read_file 打开 /private/tmp/ah-t24-grok/repo/.agents/skills/ah-probe-d16/refs/note.txt，工具结果为 ah-probe-d16-ref。"
+  }
+]

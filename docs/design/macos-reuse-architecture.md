@@ -1,5 +1,7 @@
 # macOS 成熟组件复用与基础设施收敛技术方案
 
+计划原文保留。执行结果见 [交付汇总](../implementation/macos-reuse-result.md)。RR-16（Sparkle）与 RR-17（Helper/通知）仍未实施。下文「待实施」和「接口尚未存在」是 2026-11-23 方案编写时的状态。
+
 日期：2026-11-23。状态：待实施技术方案。依据：[深入盘点](../research/macos-reuse-deep-audit.md)及其四份专项、[首轮组件报告](../research/macos-component-reuse.md)。配套：[实施任务与64项映射](macos-reuse-migration-plan.md)。
 
 ## 1. 目标与本次决策

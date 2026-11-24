@@ -1,6 +1,6 @@
 # 部署协议与评审修正
 
-状态：开发契约，尚未实现或通过运行验收。本文细化 [技术方案](architecture.md)，对应 [评审报告](reviews/2026-11-22-architecture-review.md) R1–R6；不得将文档修正记录当成测试通过。
+状态：开发契约。协议在服务端与 Swift 中已有对应实现。产品入口 `DeploymentCore.apply` 仍拒绝落盘并返回 `PRECONDITION_FAILED`。四端运行验收未完成。本文细化 [技术方案](architecture.md)，对应 [评审报告](reviews/2026-11-22-architecture-review.md) R1–R6；文档修正记录不是测试通过。
 
 ## 1. 按物理目标聚合期望状态（R1）
 

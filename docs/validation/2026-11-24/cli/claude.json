@@ -1,0 +1,117 @@
+[
+  {
+    "id": "C-01",
+    "result": "PASS",
+    "evidence": "2.1.331 init 列出项目/全局命令 ah-probe-c01pc、ah-probe-c01gc 和技能 ah-probe-c01ps、ah-probe-gsclaude。UserPromptExpansion 的 command_source 分别为 projectSettings 与 userSettings。命令不是 SKILL.md。未登录，模型没发出标记。"
+  },
+  {
+    "id": "C-02",
+    "result": "PASS",
+    "evidence": "子目录同时扫到 sub/pkg 与仓库根，并多出 ah-probe-c02sub。非 git 的 work 看不到仓库探针，但扫到祖先 nongit-parent/.claude 的 ah-probe-c02parent 和本目录命令 ah-probe-c02ng。"
+  },
+  {
+    "id": "C-03",
+    "result": "PASS",
+    "evidence": "同名 ah-probe-c03same 只出现一次。/ah-probe-c03same 的 command_source 是 userSettings，不是项目。"
+  },
+  {
+    "id": "C-04",
+    "result": "BLOCKED",
+    "evidence": "新进程里加入 ah-probe-c04 后 legacy commands 10→11，删除后回到 10。更新正文后斜杠名不变，展开 prompt 仍只是 /ah-probe-c04，看不到新标记。"
+  },
+  {
+    "id": "C-05",
+    "result": "BLOCKED",
+    "evidence": "开头斜杠会展开，句中斜杠和自然语言不展开。skills 名单同时含 disable-model-invocation true 和 false 的探针。没有拒绝模型调用的加载器或调用门日志。"
+  },
+  {
+    "id": "C-06",
+    "result": "BLOCKED",
+    "evidence": "command_args 为 alpha beta \"gamma delta\" $LITERAL，引号和字面 $ 保留。钩子 prompt 仍是用户原文，没有替换后的 $ARGUMENTS 正文。"
+  },
+  {
+    "id": "C-07",
+    "result": "BLOCKED",
+    "evidence": "paths 规则已放置。启动和提及 src/match/hit.txt 只有 SessionStart，InstructionsLoaded 为零。未登录，没有文件工具。"
+  },
+  {
+    "id": "C-08",
+    "result": "FAIL",
+    "evidence": "坏 YAML 的 ah-probe-c08bad 仍在 skills 和 slash_commands，debug 与 init 都没有 YAML 诊断。错误 policy 的 ah-probe-c08pol 仍在 slash_commands。缺 SKILL.md 的目录不在名单。"
+  },
+  {
+    "id": "C-09",
+    "result": "PASS",
+    "evidence": "嵌套命令名是 nested:ah-probe-c09nest。.claude/skills 下的点目录和五层嵌套不在名单，gitignore 技能在名单。.agents 技能要经 .claude/skills 相对链接才出现。"
+  },
+  {
+    "id": "C-10",
+    "result": "PASS",
+    "evidence": "同名 ah-probe-c10dup 只出现一次。未链接的 .agents 副本没有第二次计数。有效读取者是 .claude/skills。"
+  },
+  {
+    "id": "C-11",
+    "result": "PASS",
+    "evidence": "sandbox-exec deny default 不放行 network 后，init 仍列出 ah-probe-c01pc 和链接后的 ah-probe-d16。Hub 在线库不存在。模型调用未发生。"
+  },
+  {
+    "id": "C-12",
+    "result": "NOT_RUN",
+    "evidence": "Hub 冲突/拒绝覆盖不存在，未做该产品动作。"
+  },
+  {
+    "id": "N-01",
+    "result": "PASS",
+    "evidence": "命令落在 .claude/commands 与 CLAUDE_CONFIG_DIR/commands，frontmatter 有 disable-model-invocation: true，斜杠名来自这些文件而不是 SKILL.md。模型门控未证明。"
+  },
+  {
+    "id": "N-02",
+    "result": "BLOCKED",
+    "evidence": "开头 /ah-probe-c01pc 展开，无斜杠和句中 /ah-probe-c05 不展开。没有调用门证明模型不能自主调用。"
+  },
+  {
+    "id": "N-03",
+    "result": "BLOCKED",
+    "evidence": "没有 InstructionsLoaded。不能证明规则全文未常驻，也不能证明非匹配路径不注入。"
+  },
+  {
+    "id": "N-04",
+    "result": "BLOCKED",
+    "evidence": "没有 Read/Write/Edit 访问匹配文件，没有 path_glob_match 或 trigger_file_path。"
+  },
+  {
+    "id": "N-05",
+    "result": "BLOCKED",
+    "evidence": "ls/tree、Read、Write/Edit、单文件 Bash、脚本和失败读取都没有跑到，没有分工具事件。"
+  },
+  {
+    "id": "N-06",
+    "result": "BLOCKED",
+    "evidence": "子目录规则文件已放置。根和子目录启动都没有 InstructionsLoaded，不能单独证明发现边界。"
+  },
+  {
+    "id": "N-07",
+    "result": "NOT_RUN",
+    "evidence": "未做注入后的切目录、压缩或删除。Hub 不提供撤回。"
+  },
+  {
+    "id": "N-08",
+    "result": "NOT_RUN",
+    "evidence": "不测计划拒绝 Rules。Hub 计划不存在。"
+  },
+  {
+    "id": "N-09",
+    "result": "NOT_RUN",
+    "evidence": "Codex 槽位，不适用于 Claude。"
+  },
+  {
+    "id": "N-10",
+    "result": "NOT_RUN",
+    "evidence": "Codex preset，不适用于 Claude。"
+  },
+  {
+    "id": "D-16",
+    "result": "PASS",
+    "evidence": "裸 .agents/skills 不在名单里。加上 .claude/skills 相对链接后会列出。随后用本机已登录的 Claude 再跑，Read 只打开该链接下的 refs/note.txt，工具结果含 ah-probe-d16-ref。临时仓库和这次会话已删除。"
+  }
+]

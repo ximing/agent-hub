@@ -1,5 +1,7 @@
 # macOS 界面与系统交互：未充分复用能力的深入盘点
 
+时点说明：这是 2026-11-23 的盘点快照。下文行号和「未实施」对应当时的树。服务端与 RR 交付已落地，见 [交付汇总](../implementation/macos-reuse-result.md)。Sparkle（RR-16）与 Helper/通知（RR-17）仍未做。
+
 核查日：2026-11-23。范围：`apps/macos/Sources/AgentHubApp` 的 15 个 Swift 文件，结合 UI model 定点阅读。方法为符号检索、调用位置检查和关键实现阅读，不是逐行正确性审计。只交付文档，未运行应用、替换控件或安装依赖。
 
 ## 1. 判断方式

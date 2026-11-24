@@ -1,0 +1,117 @@
+[
+  {
+    "id": "C-01",
+    "result": "BLOCKED",
+    "evidence": "两次 agy --print /skills 在认证超时退出，num_turns=0。日志没有项目或全局 Command、Skill、Rule、Prompt 名单。"
+  },
+  {
+    "id": "C-02",
+    "result": "NOT_RUN",
+    "evidence": "本轮没有分别从仓库根、子目录和非 git 目录比较发现边界。唯一一次启动停在登录。"
+  },
+  {
+    "id": "C-03",
+    "result": "NOT_RUN",
+    "evidence": "同名全局与项目谁生效没有名单。本轮未单测。"
+  },
+  {
+    "id": "C-04",
+    "result": "NOT_RUN",
+    "evidence": "没有成功的列表，未做新增、修改、删除对照。"
+  },
+  {
+    "id": "C-05",
+    "result": "BLOCKED",
+    "evidence": "没有斜杠展开事件，也没有模型调用门控。/skills 停在 Print mode: auth timed out。"
+  },
+  {
+    "id": "C-06",
+    "result": "NOT_RUN",
+    "evidence": "没有参数展开。"
+  },
+  {
+    "id": "C-07",
+    "result": "BLOCKED",
+    "evidence": "ah-probe-c07、ah-probe-c07star 与全局 ah-probe-c07g 已放在磁盘。匹配文件 src/match/hit.txt 未被打开。日志没有 glob 激活或未注入记录。"
+  },
+  {
+    "id": "C-08",
+    "result": "BLOCKED",
+    "evidence": "坏 YAML、缺 SKILL.md、约 100KB 技能、非法 disable-model-invocation、非法 trigger 和约 30KB 规则已放好。认证前日志没有解析、跳过、截断或超限诊断。"
+  },
+  {
+    "id": "C-09",
+    "result": "NOT_RUN",
+    "evidence": "没有发现名单，未观察隐藏目录、gitignore、符号链接或深层包边界。"
+  },
+  {
+    "id": "C-10",
+    "result": "NOT_RUN",
+    "evidence": "没有读取者名单。"
+  },
+  {
+    "id": "C-11",
+    "result": "NOT_RUN",
+    "evidence": "没有对 agy 做拒网。认证失败不是断网成功。"
+  },
+  {
+    "id": "C-12",
+    "result": "NOT_RUN",
+    "evidence": "Hub 冲突逻辑不存在。按本轮要求保持 NOT_RUN。"
+  },
+  {
+    "id": "N-01",
+    "result": "BLOCKED",
+    "evidence": "独立 Command 未核实。workflows、.agents/commands、config/workflows 和 .gemini/commands 四份无 SKILL.md 候选都没有出现在日志里。不用 Skill 的 /name 填这个缺口，不标 PASS。"
+  },
+  {
+    "id": "N-02",
+    "result": "BLOCKED",
+    "evidence": "显式 /skills 与普通回合都没有越过登录，不能区分用户调用和自主调用。"
+  },
+  {
+    "id": "N-03",
+    "result": "BLOCKED",
+    "evidence": "没有启动上下文。不能证明 glob 规则未常驻，也没有非匹配文件访问。"
+  },
+  {
+    "id": "N-04",
+    "result": "BLOCKED",
+    "evidence": "没有匹配文件的工具访问，没有 harness 自动注入证据。"
+  },
+  {
+    "id": "N-05",
+    "result": "NOT_RUN",
+    "evidence": "没有按 ls、Read、Write、Bash 分别记录触发。"
+  },
+  {
+    "id": "N-06",
+    "result": "NOT_RUN",
+    "evidence": "子目录规则 sub/pkg/.agents/rules/ah-probe-n06sub.md 已放置，但没有从根和子目录对照启动。不把未观察写成发现边界已验证。"
+  },
+  {
+    "id": "N-07",
+    "result": "NOT_RUN",
+    "evidence": "没有已注入会话。按本轮要求保持 NOT_RUN。"
+  },
+  {
+    "id": "N-08",
+    "result": "NOT_RUN",
+    "evidence": "产品计划不存在。没有新建 GEMINI.md 或 AGENTS.md。按本轮要求保持 NOT_RUN。"
+  },
+  {
+    "id": "N-09",
+    "result": "NOT_RUN",
+    "evidence": "不是 Codex。"
+  },
+  {
+    "id": "N-10",
+    "result": "NOT_RUN",
+    "evidence": "不是 Codex。"
+  },
+  {
+    "id": "D-16",
+    "result": "PASS",
+    "evidence": "agy 1.5.16 已登录。项目 .agents/skills/ah-probe-d16 的 refs/note.txt 被 read_file 打开。另一次运行里，新建的 ~/.gemini/config/skills.json 只指向 /tmp/ah-agy-global/ext，空仓库没有该技能，read_file 打开了 ah-probe-d16g 的 refs/note.txt。新建的 skills.json、临时目录和两次会话库已删。"
+  }
+]
