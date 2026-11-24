@@ -28,7 +28,7 @@ export function compileFixture(request: CompileRequest): CompileResult {
   return result(request, [], guarded.files);
 }
 
-function compileShape(
+export function compileShape(
   request: CompileRequest,
   support: SupportStatus,
 ): { ok: true; files: readonly CompiledFile[] } | { ok: false; diagnostics: readonly Diagnostic[] } {
@@ -433,7 +433,7 @@ function readSkillFile(
   };
 }
 
-function guardFiles(
+export function guardFiles(
   files: readonly CompiledFile[],
   assetKind: string,
 ): { ok: true; files: readonly CompiledFile[] } | { ok: false; diagnostic: Diagnostic } {

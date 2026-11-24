@@ -6,6 +6,7 @@ import { utf8ByteLength } from '@agent-hub/dto';
 import { describe, expect, it } from 'vitest';
 import {
   CAPABILITY_EVIDENCE,
+  compileDeployment,
   compileFixture,
   compileForDeployment,
   compilerDeployableProfiles,
@@ -13,6 +14,7 @@ import {
   type CompileRequest,
   type CompileResult,
   type CompiledFile,
+  type DeploymentDecision,
 } from './index.js';
 import { sha256Utf8 } from './hash.js';
 import { parseFrontmatterDocument } from './yaml.js';
@@ -127,40 +129,49 @@ function skillRequest(product: string, files: unknown = skillFiles()): CompileRe
 }
 
 describe('capability gate', () => {
-  it('keeps every product and asset kind closed', () => {
+  it('opens only the four skill profiles', () => {
     expect(CAPABILITY_EVIDENCE.pass + CAPABILITY_EVIDENCE.fail + CAPABILITY_EVIDENCE.blocked + CAPABILITY_EVIDENCE.notRun).toBe(
       CAPABILITY_EVIDENCE.cells,
     );
-    expect(CAPABILITY_EVIDENCE).toEqual({ date: '2026-11-22', cells: 92, pass: 17, fail: 2, blocked: 49, notRun: 24 });
+    expect(CAPABILITY_EVIDENCE).toEqual({ date: '2026-11-24', cells: 92, pass: 33, fail: 5, blocked: 26, notRun: 28 });
     const open: string[] = [];
     for (const product of products) {
       for (const kind of kinds) {
         const decision = deploymentEnabled(product, kind);
-        expect(decision.enabled).toBe(false);
         expect(decision.reason.length).toBeGreaterThan(0);
+        expect(decision.enabled).toBe(kind === 'skill');
         if (decision.enabled) open.push(`${product}:${kind}`);
       }
     }
-    expect(open).toEqual([]);
-    expect(compilerDeployableProfiles).toEqual([]);
+    expect(open).toEqual(['claude:skill', 'grok:skill', 'codex:skill', 'antigravity:skill']);
+    expect(compilerDeployableProfiles).toEqual(open);
   });
 
-  it('does not treat discovery runtimeVerified as deployment', () => {
+  it('records the skill resource reads that opened deployment', () => {
     for (const product of ['claude', 'codex', 'grok'] as const) {
       const decision = deploymentEnabled(product, 'skill');
       expect(decision.runtimeVerified).toBe(true);
-      expect(decision.enabled).toBe(false);
-      expect(decision.reason).toContain('D-16');
-      expect(decision.reason).toContain('resource file was not opened');
+      expect(decision.enabled).toBe(true);
+      expect(decision.reason).toContain('shared .agents/skills is open for skill deployment');
     }
-    expect(deploymentEnabled('antigravity', 'skill').runtimeVerified).toBe(false);
+    expect(deploymentEnabled('claude', 'skill').reason).toContain('opened refs/note.txt through a .claude/skills link');
+    expect(deploymentEnabled('codex', 'skill').reason).toContain('opened the shared skill resource');
+    expect(deploymentEnabled('grok', 'skill').reason).toContain('opened the shared skill resource');
+    expect(deploymentEnabled('antigravity', 'skill').runtimeVerified).toBe(true);
+    expect(deploymentEnabled('antigravity', 'skill').enabled).toBe(true);
     expect(deploymentEnabled('codex', 'command').runtimeVerified).toBe(false);
+    expect(deploymentEnabled('codex', 'command').enabled).toBe(false);
     expect(deploymentEnabled('codex', 'rule').runtimeVerified).toBe(false);
     expect(deploymentEnabled('claude', 'command').reason).toContain('C-08');
     expect(deploymentEnabled('grok', 'command').reason).toContain('C-08');
     for (const kind of kinds) {
-      expect(deploymentEnabled('antigravity', kind).runtimeVerified).toBe(false);
+      if (kind === 'skill') {
+        expect(deploymentEnabled('antigravity', kind).enabled).toBe(true);
+        expect(deploymentEnabled('antigravity', kind).runtimeVerified).toBe(true);
+        continue;
+      }
       expect(deploymentEnabled('antigravity', kind).enabled).toBe(false);
+      expect(deploymentEnabled('antigravity', kind).runtimeVerified).toBe(false);
     }
   });
 
@@ -178,8 +189,8 @@ describe('capability gate', () => {
 });
 
 describe('compileForDeployment', () => {
-  it('returns an empty tree for every closed, unsupported, or unknown profile', () => {
-    const samples = [
+  it('emits skill packages and an empty tree for every closed profile', () => {
+    const closed = [
       commandRequest('claude'),
       commandRequest('grok'),
       commandRequest('codex', 'user', {
@@ -191,10 +202,6 @@ describe('compileForDeployment', () => {
       ruleRequest('codex'),
       ruleRequest('grok'),
       ruleRequest('antigravity'),
-      skillRequest('claude'),
-      skillRequest('codex'),
-      skillRequest('grok'),
-      skillRequest('antigravity'),
       ...products.map((product) => ({
         product,
         assetKind: 'prompt',
@@ -203,7 +210,7 @@ describe('compileForDeployment', () => {
         content: { kind: 'prompt', description: null, body: 'Copy me', variables: [] },
       })),
     ];
-    for (const request of samples) {
+    for (const request of closed) {
       const first = compileForDeployment(request);
       expect(compileForDeployment(request)).toEqual(first);
       expect(first.purpose).toBe('deployment');
@@ -212,9 +219,20 @@ describe('compileForDeployment', () => {
       expect(first.files).toEqual([]);
       expect(first.diagnostics.length).toBeGreaterThan(0);
     }
+    for (const product of products) {
+      const request = skillRequest(product);
+      const deployed = compileForDeployment(request);
+      expect(compileForDeployment(request)).toEqual(deployed);
+      expect(deployed.purpose).toBe('deployment');
+      expect(deployed.gateEnabled).toBe(true);
+      expect(deployed.deployable).toBe(true);
+      expect(deployed.diagnostics).toEqual([]);
+      expect(deployed.files).toEqual(compileFixture(request).files);
+      expect(deployed.files.some((file) => file.packagePath.includes('.claude') || file.packagePath.endsWith('skills.json'))).toBe(false);
+    }
   });
 
-  it('does not emit fixture bytes or substitute files', () => {
+  it('does not emit fixture bytes or substitute files for closed profiles', () => {
     const command = commandRequest('claude');
     const deployedCommand = compileForDeployment(command);
     const shapedCommand = compileFixture(command);
@@ -224,8 +242,12 @@ describe('compileForDeployment', () => {
 
     const skill = skillRequest('claude');
     const deployedSkill = compileForDeployment(skill);
-    expect(deployedSkill.files).toEqual([]);
-    expect(deployedSkill.diagnostics.some((item) => item.message.includes('D-16'))).toBe(true);
+    expect(deployedSkill.files.map((file) => file.packagePath)).toEqual([
+      '.agents/skills/ah-review/SKILL.md',
+      '.agents/skills/ah-review/refs/note.txt',
+      '.agents/skills/ah-review/scripts/run.sh',
+    ]);
+    expect(deployedSkill.diagnostics.some((item) => item.message.includes('Deployment is disabled'))).toBe(false);
     expect(compileFixture(skill).files.length).toBe(3);
 
     const codexRule = compileForDeployment(ruleRequest('codex'));
@@ -240,6 +262,93 @@ describe('compileForDeployment', () => {
     const agyRule = compileForDeployment(ruleRequest('antigravity'));
     expect(agyRule.files).toEqual([]);
     expect(agyRule.diagnostics.some((item) => item.message.includes('GEMINI.md'))).toBe(true);
+  });
+});
+
+describe('compileDeployment', () => {
+  function openDecision(product: string, assetKind: string, support: DeploymentDecision['support']): DeploymentDecision {
+    return {
+      product,
+      assetKind,
+      enabled: true,
+      support,
+      runtimeVerified: false,
+      profileVersion: null,
+      reason: 'synthetic open gate',
+    };
+  }
+
+  it('emits shaped skill bytes when a synthetic native decision is open', () => {
+    const request = skillRequest('claude');
+    const deployed = compileDeployment(request, openDecision('claude', 'skill', 'native'));
+    expect(deployed.purpose).toBe('deployment');
+    expect(deployed.gateEnabled).toBe(true);
+    expect(deployed.diagnostics).toEqual([]);
+    expect(deployed.files.length).toBeGreaterThan(0);
+    expect(deployed.files).toEqual(compileFixture(request).files);
+    expect(deployed.deployable).toBe(true);
+    expect(deploymentEnabled('claude', 'skill').enabled).toBe(true);
+    expect(compileForDeployment(request).files).toEqual(deployed.files);
+  });
+
+  it('does not write AGENTS.md when an open codex rule stays unsupported', () => {
+    const deployed = compileDeployment(ruleRequest('codex'), openDecision('codex', 'rule', 'unsupported'));
+    expect(deployed.purpose).toBe('deployment');
+    expect(deployed.gateEnabled).toBe(true);
+    expect(deployed.deployable).toBe(false);
+    expect(deployed.files).toEqual([]);
+    expect(deployed.diagnostics.some((item) => item.message.includes('AGENTS.md'))).toBe(true);
+    expect(deployed.diagnostics.some((item) => item.message.includes('Deployment is disabled'))).toBe(false);
+  });
+
+  it('still refuses broken YAML, a missing skill file, a bad policy, and prompts', () => {
+    const skillDecision = openDecision('claude', 'skill', 'native');
+    const files = skillFiles();
+    const brokenText = '---\ndescription: [unterminated\ndisable-model-invocation: true\n---\n\nmarker\n';
+    const broken = files.map((file) =>
+      file.relativePath === 'SKILL.md'
+        ? {
+            ...file,
+            text: brokenText,
+            byteLength: utf8ByteLength(brokenText),
+            digest: createHash('sha256').update(brokenText, 'utf8').digest('hex'),
+          }
+        : file,
+    );
+    const badYaml = compileDeployment(skillRequest('claude', broken), skillDecision);
+    expect(badYaml.files).toEqual([]);
+    expect(badYaml.deployable).toBe(false);
+    expect(badYaml.diagnostics[0]?.message).toContain('C-08');
+
+    const missing = compileDeployment(
+      skillRequest(
+        'claude',
+        files.filter((file) => file.relativePath !== 'SKILL.md'),
+      ),
+      skillDecision,
+    );
+    expect(missing.files).toEqual([]);
+    expect(missing.deployable).toBe(false);
+
+    const policy = compileDeployment(
+      commandRequest('claude', 'project', { invocation: 'model', disableModelInvocation: false }),
+      openDecision('claude', 'command', 'native'),
+    );
+    expect(policy.files).toEqual([]);
+    expect(policy.deployable).toBe(false);
+
+    const prompt = compileDeployment(
+      {
+        product: 'claude',
+        assetKind: 'prompt',
+        scope: 'user',
+        slug: 'ah-review',
+        content: { kind: 'prompt', description: null, body: 'Copy me', variables: [] },
+      },
+      openDecision('claude', 'prompt', 'native'),
+    );
+    expect(prompt.files).toEqual([]);
+    expect(prompt.deployable).toBe(false);
   });
 });
 
@@ -485,11 +594,11 @@ describe('compileFixture prompts and rules', () => {
 });
 
 describe('compileFixture skills', () => {
-  it('locks the shared package file list and still refuses deployment', () => {
+  it('locks the shared package file list without emitting a link or manifest', () => {
     for (const product of products) {
       const result = twice(skillRequest(product));
       expect(result.deployable).toBe(false);
-      expect(result.gateEnabled).toBe(false);
+      expect(result.gateEnabled).toBe(true);
       expect(result.files.map((file) => file.packagePath)).toEqual([
         '.agents/skills/ah-review/SKILL.md',
         '.agents/skills/ah-review/refs/note.txt',
@@ -518,7 +627,7 @@ describe('compileFixture skills', () => {
       'ah-review/refs/note.txt',
       'ah-review/scripts/run.sh',
     ]);
-    expect(compileForDeployment(skillRequest('grok')).files).toEqual([]);
+    expect(compileForDeployment(skillRequest('grok')).files).toEqual(compileFixture(skillRequest('grok')).files);
   });
 
   it('refuses broken YAML and a digest mismatch with no files', () => {
@@ -581,7 +690,10 @@ describe('compileFixture skills', () => {
     const shaped = twice(request);
     expect(shaped.files.map((file) => file.text)).toEqual([text]);
     expect(shaped.deployable).toBe(false);
-    expect(compileForDeployment(request).files).toEqual([]);
+    const deployed = compileForDeployment(request);
+    expect(deployed.deployable).toBe(true);
+    expect(deployed.files.map((file) => file.text)).toEqual([text]);
+    expect(deployed.files[0]?.packagePath).toBe('.agents/skills/inwit/SKILL.md');
   });
 });
 

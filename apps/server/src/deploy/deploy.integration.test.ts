@@ -260,20 +260,43 @@ describe('deployment sync', () => {
     expect(finalObserved.rows.every((row) => row.observed_revision_id === second.id)).toBe(true);
   });
 
-  it('HTTP begin rejects a closed profile with PRECONDITION_FAILED and stores no attempt', async () => {
+  it('HTTP begin accepts a skill profile and still stores no attempt for a closed profile', async () => {
     const world = await setup('gate');
     const first = await addSkillRevision(world.token, world.assetId, null, 'v1');
     await markCompiled(world.userId, first.id, D1);
     const alpha = await bind(world, 'followLatest', null);
     await subscribe(world, alpha.id);
     const plan = await planFor(world);
-    const response = await send(world.token, 'POST', `/api/v1/deployment-plans/${plan.id}/begin`, beginBody(plan), {
-      'idempotency-key': 'gate-begin',
+    const stored = await pool.query<{ execution_profiles: { product: string; assetKind: string }[] }>(
+      'select execution_profiles from deployment_plans where id = $1',
+      [plan.id],
+    );
+    const skillProfiles = stored.rows[0]?.execution_profiles ?? [];
+    expect(skillProfiles.every((profile) => profile.assetKind === 'skill')).toBe(true);
+    expect(skillProfiles.map((profile) => profile.product).sort()).toEqual(['antigravity', 'codex', 'grok']);
+
+    await pool.query('update deployment_plans set execution_profiles = $1::jsonb where id = $2', [
+      JSON.stringify([{ product: 'claude', assetKind: 'command' }]),
+      plan.id,
+    ]);
+    const closed = await send(world.token, 'POST', `/api/v1/deployment-plans/${plan.id}/begin`, beginBody(plan), {
+      'idempotency-key': 'gate-begin-closed',
     });
-    expect(response.statusCode).toBe(409);
-    expect(httpErrorBodySchema.parse(response.json()).error.code).toBe('PRECONDITION_FAILED');
+    expect(closed.statusCode).toBe(409);
+    expect(httpErrorBodySchema.parse(closed.json()).error.code).toBe('PRECONDITION_FAILED');
+    const none = await pool.query('select id from deployment_attempts where user_id = $1', [world.userId]);
+    expect(none.rows).toHaveLength(0);
+
+    await pool.query('update deployment_plans set execution_profiles = $1::jsonb where id = $2', [
+      JSON.stringify(skillProfiles),
+      plan.id,
+    ]);
+    const opened = await send(world.token, 'POST', `/api/v1/deployment-plans/${plan.id}/begin`, beginBody(plan), {
+      'idempotency-key': 'gate-begin-skill',
+    });
+    expect(opened.statusCode, JSON.stringify(opened.json())).toBe(200);
     const attempts = await pool.query('select id from deployment_attempts where user_id = $1', [world.userId]);
-    expect(attempts.rows).toHaveLength(0);
+    expect(attempts.rows).toHaveLength(1);
   });
 
   it('returns CROSS_READER_SEMANTIC_GAP when skill bytes match but userOnly does not', async () => {

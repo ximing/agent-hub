@@ -42,7 +42,7 @@ export interface CompileResult {
   readonly adapterVersion: '2026-11-22';
   /** Mirrors `deploymentEnabled`. Fixture files do not turn this on. */
   readonly gateEnabled: boolean;
-  /** True only for a deployment result the gate allowed. Currently impossible. */
+  /** True only for an enabled native or native_limited deployment that produced files and no diagnostics. */
   readonly deployable: boolean;
   readonly files: readonly CompiledFile[];
   readonly diagnostics: readonly Diagnostic[];

@@ -1,5 +1,6 @@
 import { deploymentEnabled } from './gate.js';
-import type { CompileRequest, CompileResult, Diagnostic } from './types.js';
+import { compileShape, guardFiles } from './shape.js';
+import type { CompileRequest, CompileResult, DeploymentDecision, Diagnostic } from './types.js';
 
 export { CAPABILITY_EVIDENCE, compilerDeployableProfiles, deploymentEnabled } from './gate.js';
 export { compileFixture } from './shape.js';
@@ -7,12 +8,27 @@ export type { CompiledFile, CompileRequest, CompileResult, DeploymentDecision, D
 
 const ADAPTER_VERSION = '2026-11-22' as const;
 
-/**
- * Deployment entry. The fixture shaper is intentionally not called.
- * Closed, unsupported, and unknown profiles produce an empty tree.
- */
+/** Deployment entry. Skill profiles emit the shared package. Every other profile stays an empty tree. */
 export function compileForDeployment(request: CompileRequest): CompileResult {
-  const decision = deploymentEnabled(request.product, request.assetKind);
+  return compileDeployment(request, deploymentEnabled(request.product, request.assetKind));
+}
+
+/**
+ * Closed decisions keep the original empty-tree diagnostics.
+ * An open native or native_limited decision reuses shaped bytes. Unsupported and unknown stay empty.
+ */
+export function compileDeployment(request: CompileRequest, decision: DeploymentDecision): CompileResult {
+  if (!decision.enabled || decision.support === 'unsupported' || decision.support === 'unknown') {
+    return refusedDeployment(decision);
+  }
+  const built = compileShape(request, decision.support);
+  if (!built.ok) return deploymentResult(true, built.diagnostics, []);
+  const guarded = guardFiles(built.files, request.assetKind);
+  if (!guarded.ok) return deploymentResult(true, [guarded.diagnostic], []);
+  return deploymentResult(true, [], guarded.files);
+}
+
+function refusedDeployment(decision: DeploymentDecision): CompileResult {
   const diagnostics: Diagnostic[] = [];
   if (!decision.enabled) {
     diagnostics.push({
@@ -41,12 +57,20 @@ export function compileForDeployment(request: CompileRequest): CompileResult {
       message: 'No deployable profile is open. Fixture bytes are not a deployment.',
     });
   }
+  return deploymentResult(decision.enabled, diagnostics, []);
+}
+
+function deploymentResult(
+  gateEnabled: boolean,
+  diagnostics: readonly Diagnostic[],
+  files: CompileResult['files'],
+): CompileResult {
   return {
     purpose: 'deployment',
     adapterVersion: ADAPTER_VERSION,
-    gateEnabled: decision.enabled,
-    deployable: false,
-    files: [],
+    gateEnabled,
+    deployable: gateEnabled && diagnostics.length === 0 && files.length > 0,
+    files: diagnostics.length === 0 ? files : [],
     diagnostics,
   };
 }
