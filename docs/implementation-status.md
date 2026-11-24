@@ -15,12 +15,12 @@
 | `swift/AgentHubContract/**` | T01 | Swift Codable 与 fixture 测试。不放部署逻辑。 |
 | `docs/validation/2026-11-22/cli/**`、`tests/fixtures/cli-probes/**` | T02 | 隔离 POC 证据与探针模板。 |
 | `swift/FileBackend/**`、`docs/validation/2026-11-22/file-primitives.md` | T03 | 文件身份、保全、恢复原语与 POC 证据。 |
-| `apps/server/**`、`infra/**` | T04 起，迁移编号单一 owner | 本批禁止创建。 |
+| `apps/server/**` | T04 起，迁移编号单一 owner | 本批禁止创建。 |
 | `packages/compiler/**` | T06 | 本批禁止创建。 |
 | `swift/AgentHubCore/**`、`swift/AgentHubCLI/**`、`apps/macos/**`、`skills/agent-hub/**` | T08–T11 | 本批禁止创建。 |
 | `docs/implementation-status.md` | 主 Agent | Worker 不得改。 |
 
-建议但尚未创建的后续目录：`apps/server`、`packages/compiler`、`swift/AgentHubCore`、`swift/AgentHubCLI`、`apps/macos`、`skills/agent-hub`、`infra`。未到所属任务不得抢建。
+建议但尚未创建的后续目录：`apps/server`、`packages/compiler`、`swift/AgentHubCore`、`swift/AgentHubCLI`、`apps/macos`、`skills/agent-hub`。未到所属任务不得抢建。
 
 ## 版本策略
 
@@ -108,3 +108,13 @@ DONE 只在主 Agent 审查 diff、运行检查，并在相关实现者之外安
 - T02 使用临时 HOME 和临时仓库。开始前记录真实配置目录清单，结束后比对。发现写到临时树之外立即停止该客户端并记污染路径。不改真实个人 Agent 配置。
 - T03 只在临时目录和 `swift/FileBackend` 试验。不碰用户 Agent 配置。
 - 三方都不部署生产，不使用 Inwit 数据库或对象存储。
+
+
+## 2026-11-23 原生基础功能补齐
+
+- 设置支持持久化的跟随系统／浅色／深色、列表摘要开关、启动资源类型。主窗口保存侧栏／检查器显示状态，显示名跨启动保留。
+- 服务地址可编辑、校验、保存及恢复默认值；保存地址优先于环境变量，重启生效。进程内连接地址固定，避免将当前会话凭据发往新地址。
+- 资产列表新增刷新按钮与 Command-R、搜索清除；详情可直接收藏／取消收藏及复制原始正文。收藏只 PATCH favorite，失败保留已有列表状态。
+- 本地状态页可导出 JSON 诊断，只含版本、状态、数量和活动 action/outcome/errorCode，不导出密码、token、正文、路径或活动错误原文。
+- 验证：`swift test --package-path apps/macos` 共 60 项，59 通过、1 个 opt-in live 集成测试跳过。新增地址验证与收藏成功／失败测试。原生实测摘要和默认类型重启保存、无效地址禁用保存、收藏筛选、搜索清除和诊断导出；导出 JSON 已解析并核查字段。
+- 剩余独立能力：Keychain 会话恢复、PAT 列表／吊销、后台 Helper 与通知、导入上传发布、从历史版本新建草稿、完整恢复中心。现有正式部署门禁仍适用。

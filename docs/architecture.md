@@ -1,5 +1,7 @@
 # Agent Hub 技术方案评审稿
 
+2026-11-23 客户端细化：[macOS组件复用与基础设施收敛方案](design/macos-reuse-architecture.md)及[配套实施计划](design/macos-reuse-migration-plan.md)。该方案承接当前实现和盘点，补充客户端接口与渐进迁移；下文保留原总体架构评审稿，不将新增方案视为功能已完成或部署已开放。
+
 日期：2026-11-22。本文为拟议实现，未创建应用或部署服务。服务端按用户指定的本地 Inwit 基建调整；源码核查和差异见 [Inwit 基建参考](research/inwit-server-baseline.md)。需求见 [PRD](prd.md)，客户端事实见 [兼容矩阵](compatibility.md)。
 
 评审 R1–R6 已落实为文档契约，细节以 [部署协议](deployment-protocol.md) 为准；仅表示方案已修正，运行验收仍待执行。[开发任务](development-tasks.md) 定义实施依赖与交付要求。

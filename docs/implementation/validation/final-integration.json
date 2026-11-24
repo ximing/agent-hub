@@ -1,0 +1,791 @@
+{
+  "schema_version": 1,
+  "date_local": "2026-11-24",
+  "timezone": "Asia/Shanghai",
+  "generated_utc": "2026-11-23T16:43:10.379097+00:00",
+  "run": "run_beaf6b836a2f",
+  "task": "task_2c59bba91718",
+  "dispatch": "ctx_cd902432f129",
+  "status": "passed_local_automated_checks",
+  "workspace_head": "4f2476d1453190049a7c732e8c59f6b25b7e923c",
+  "head_is_not_a_claim_that_workspace_changes_are_committed": true,
+  "source_tests_manifests_locks_ci_changed_by_this_worker": false,
+  "source_snapshot": {
+    "files": 279,
+    "changed_paths": [],
+    "scope": "Git-listed cached and non-ignored untracked files under swift/, packages/, apps/server/src/, apps/macos/Sources/, apps/macos/Tests/, .github/, plus package.json/Package.swift/Package.resolved/pnpm-lock.yaml; deleted baseline entries absent in both snapshots remain untouched",
+    "before": "/tmp/agent-hub-final-integration-4EIiNq/source-snapshot-before.json",
+    "after": "/tmp/agent-hub-final-integration-4EIiNq/source-snapshot-delivery.json"
+  },
+  "environment": {
+    "os": "macOS 15.6 (24G84)",
+    "architecture": "arm64",
+    "swift": "6.2.1",
+    "xcode": "26.1.1 (17B100)",
+    "node": "22.22.1",
+    "pnpm": "10.30.3",
+    "docker_daemon": "28.4.0",
+    "postgres": "16.16",
+    "AGENT_HUB_LIVE": "0",
+    "node_command_prefix": "fnm exec --using=22.22.1",
+    "node_test_overrides": {
+      "AGENT_HUB_LIVE": "0",
+      "NO_COLOR": "1",
+      "CI": "1",
+      "NODE_ENV": "test",
+      "HOST": "127.0.0.1",
+      "PORT": "3040",
+      "LOG_LEVEL": "info",
+      "PG_HOST": "127.0.0.1",
+      "PG_PORT": "9",
+      "PG_USER": "agent_hub_test_user",
+      "PG_PASSWORD": "final-integration-test-only",
+      "PG_DATABASE": "agent_hub_test",
+      "PG_SSL": "false",
+      "PGGSSENCMODE": "disable",
+      "PGSSLMODE": "disable",
+      "SESSION_TTL_SECONDS": "900",
+      "LOCAL_DEBUG": "false",
+      "ATTACHMENT_S3_ENDPOINT": "http://127.0.0.1:9",
+      "ATTACHMENT_S3_REGION": "ci",
+      "ATTACHMENT_S3_BUCKET": "agent-hub-test",
+      "ATTACHMENT_S3_ACCESS_KEY_ID": "ci-not-a-secret",
+      "ATTACHMENT_S3_SECRET_ACCESS_KEY": "ci-not-a-secret",
+      "ATTACHMENT_S3_FORCE_PATH_STYLE": "true",
+      "NODE_OPTIONS": "--require=/tmp/agent-hub-final-integration-4EIiNq/block-repository-dotenv.cjs"
+    },
+    "repository_dotenv_contents_read": false,
+    "dotenv_harness": "/tmp/agent-hub-final-integration-4EIiNq/block-repository-dotenv.cjs",
+    "dotenv_guard_behavior": "Return empty input for synchronous repository .env* reads; self-check verified; no original dotenv bytes read",
+    "clean_dependency_reinstall_executed": false
+  },
+  "totals": {
+    "swift": {
+      "total": 405,
+      "passed": 404,
+      "skipped": 1,
+      "failures": 0
+    },
+    "dto": {
+      "files": 3,
+      "total": 140,
+      "passed": 140,
+      "skipped": 0,
+      "failures": 0
+    },
+    "compiler": {
+      "files": 1,
+      "total": 20,
+      "passed": 20,
+      "skipped": 0,
+      "failures": 0
+    },
+    "server_artifact_specialties": {
+      "files": 2,
+      "total": 17,
+      "passed": 17,
+      "skipped": 0,
+      "failures": 0,
+      "included_in_server_keyless": true
+    },
+    "server_keyless": {
+      "files": 14,
+      "total": 64,
+      "passed": 64,
+      "skipped": 0,
+      "failures": 0
+    }
+  },
+  "final_checks": [
+    {
+      "name": "swift-contract",
+      "command": "swift test --package-path swift/AgentHubContract --scratch-path /tmp/agent-hub-final-integration-4EIiNq/scratch/contract --cache-path /tmp/agent-hub-final-integration-4EIiNq/cache/contract --disable-automatic-resolution --jobs 2",
+      "cwd": ".",
+      "exit": 0,
+      "started_utc": "2026-11-23T16:35:28.080288+00:00",
+      "duration_seconds": 16.756,
+      "log": "/tmp/agent-hub-final-integration-4EIiNq/swift-contract.log",
+      "counts": {
+        "total": 19,
+        "skipped": 0,
+        "failures": 0,
+        "passed": 19
+      }
+    },
+    {
+      "name": "swift-filebackend",
+      "command": "swift test --package-path swift/FileBackend --scratch-path /tmp/agent-hub-final-integration-4EIiNq/scratch/filebackend --cache-path /tmp/agent-hub-final-integration-4EIiNq/cache/filebackend --disable-automatic-resolution --jobs 2",
+      "cwd": ".",
+      "exit": 0,
+      "started_utc": "2026-11-23T16:35:28.080424+00:00",
+      "duration_seconds": 29.992,
+      "log": "/tmp/agent-hub-final-integration-4EIiNq/swift-filebackend.log",
+      "counts": {
+        "total": 25,
+        "skipped": 0,
+        "failures": 0,
+        "passed": 25
+      }
+    },
+    {
+      "name": "swift-core",
+      "command": "swift test --package-path swift/AgentHubCore --scratch-path /tmp/agent-hub-final-integration-4EIiNq/scratch/core --cache-path /tmp/agent-hub-final-integration-4EIiNq/cache/core --disable-automatic-resolution --jobs 2",
+      "cwd": ".",
+      "exit": 0,
+      "started_utc": "2026-11-23T16:35:44.837165+00:00",
+      "duration_seconds": 46.848,
+      "log": "/tmp/agent-hub-final-integration-4EIiNq/swift-core.log",
+      "counts": {
+        "total": 148,
+        "skipped": 0,
+        "failures": 0,
+        "passed": 148
+      }
+    },
+    {
+      "name": "swift-cli",
+      "command": "swift test --package-path swift/AgentHubCLI --scratch-path /tmp/agent-hub-final-integration-4EIiNq/scratch/cli --cache-path /tmp/agent-hub-final-integration-4EIiNq/cache/cli --disable-automatic-resolution --jobs 2",
+      "cwd": ".",
+      "exit": 0,
+      "started_utc": "2026-11-23T16:35:58.073079+00:00",
+      "duration_seconds": 45.063,
+      "log": "/tmp/agent-hub-final-integration-4EIiNq/swift-cli.log",
+      "counts": {
+        "total": 23,
+        "skipped": 0,
+        "failures": 0,
+        "passed": 23
+      }
+    },
+    {
+      "name": "swift-mac",
+      "command": "swift test --package-path apps/macos --scratch-path /tmp/agent-hub-final-integration-4EIiNq/scratch/mac --cache-path /tmp/agent-hub-final-integration-4EIiNq/cache/mac --disable-automatic-resolution --jobs 2",
+      "cwd": ".",
+      "exit": 0,
+      "started_utc": "2026-11-23T16:36:31.686255+00:00",
+      "duration_seconds": 51.936,
+      "log": "/tmp/agent-hub-final-integration-4EIiNq/swift-mac.log",
+      "counts": {
+        "total": 190,
+        "skipped": 1,
+        "failures": 0,
+        "passed": 189
+      }
+    },
+    {
+      "name": "dto-typecheck",
+      "command": "fnm exec --using=22.22.1 pnpm --filter @agent-hub/dto typecheck",
+      "cwd": ".",
+      "exit": 0,
+      "started_utc": "2026-11-23T16:35:28.080066+00:00",
+      "duration_seconds": 0.734,
+      "log": "/tmp/agent-hub-final-integration-4EIiNq/dto-typecheck.log"
+    },
+    {
+      "name": "dto-build",
+      "command": "fnm exec --using=22.22.1 pnpm --filter @agent-hub/dto build",
+      "cwd": ".",
+      "exit": 0,
+      "started_utc": "2026-11-23T16:35:28.815254+00:00",
+      "duration_seconds": 0.428,
+      "log": "/tmp/agent-hub-final-integration-4EIiNq/dto-build.log"
+    },
+    {
+      "name": "dto-test",
+      "command": "fnm exec --using=22.22.1 pnpm --filter @agent-hub/dto test",
+      "cwd": ".",
+      "exit": 0,
+      "started_utc": "2026-11-23T16:35:29.245627+00:00",
+      "duration_seconds": 0.645,
+      "log": "/tmp/agent-hub-final-integration-4EIiNq/dto-test.log",
+      "test_files": "Test Files  3 passed (3)",
+      "tests": "Tests  140 passed (140)"
+    },
+    {
+      "name": "compiler-typecheck",
+      "command": "fnm exec --using=22.22.1 pnpm --filter @agent-hub/compiler typecheck",
+      "cwd": ".",
+      "exit": 0,
+      "started_utc": "2026-11-23T16:35:29.890976+00:00",
+      "duration_seconds": 0.511,
+      "log": "/tmp/agent-hub-final-integration-4EIiNq/compiler-typecheck.log"
+    },
+    {
+      "name": "compiler-build",
+      "command": "fnm exec --using=22.22.1 pnpm --filter @agent-hub/compiler build",
+      "cwd": ".",
+      "exit": 0,
+      "started_utc": "2026-11-23T16:35:30.402797+00:00",
+      "duration_seconds": 0.432,
+      "log": "/tmp/agent-hub-final-integration-4EIiNq/compiler-build.log"
+    },
+    {
+      "name": "compiler-test",
+      "command": "fnm exec --using=22.22.1 pnpm --filter @agent-hub/compiler test",
+      "cwd": ".",
+      "exit": 0,
+      "started_utc": "2026-11-23T16:35:30.835424+00:00",
+      "duration_seconds": 0.644,
+      "log": "/tmp/agent-hub-final-integration-4EIiNq/compiler-test.log",
+      "test_files": "Test Files  1 passed (1)",
+      "tests": "Tests  20 passed (20)"
+    },
+    {
+      "name": "server-typecheck",
+      "command": "fnm exec --using=22.22.1 pnpm --filter @agent-hub/server typecheck",
+      "cwd": ".",
+      "exit": 0,
+      "started_utc": "2026-11-23T16:35:31.480274+00:00",
+      "duration_seconds": 1.161,
+      "log": "/tmp/agent-hub-final-integration-4EIiNq/server-typecheck.log"
+    },
+    {
+      "name": "server-artifact-specialties-retry",
+      "command": "fnm exec --using=22.22.1 pnpm --filter @agent-hub/server exec vitest run src/revisions/artifact.test.ts src/revisions/artifact.repository.test.ts",
+      "cwd": ".",
+      "exit": 0,
+      "started_utc": "2026-11-23T16:39:17.838445+00:00",
+      "duration_seconds": 1.341,
+      "log": "/tmp/agent-hub-final-integration-4EIiNq/server-artifact-specialties-retry.log",
+      "test_files": "Test Files  2 passed (2)",
+      "tests": "Tests  17 passed (17)"
+    },
+    {
+      "name": "server-keyless-pg-retry",
+      "command": "fnm exec --using=22.22.1 pnpm exec vitest run src/assets/asset-logic.test.ts src/auth/token-logic.test.ts src/db/guard.test.ts src/deploy/deploy.integration.test.ts src/deploy/plan-logic.test.ts src/index.test.ts src/jobs/queue-logic.test.ts src/revisions/artifact.repository.test.ts src/revisions/artifact.test.ts src/revisions/canonical.test.ts src/revisions/content.test.ts src/storage/keys.test.ts src/test/api.integration.test.ts src/uploads/bundle.test.ts",
+      "cwd": "apps/server",
+      "exit": 0,
+      "started_utc": "2026-11-23T16:39:20.814128+00:00",
+      "duration_seconds": 6.989,
+      "log": "/tmp/agent-hub-final-integration-4EIiNq/server-keyless-pg-retry.log",
+      "test_files": "Test Files  14 passed (14)",
+      "tests": "Tests  64 passed (64)"
+    },
+    {
+      "name": "postgres-cleanup-retry",
+      "command": "docker rm --force --volumes agent-hub-final-7c5b75dae04940",
+      "cwd": ".",
+      "exit": 0,
+      "started_utc": "2026-11-23T16:39:27.853675+00:00",
+      "duration_seconds": 0.194,
+      "log": "/tmp/agent-hub-final-integration-4EIiNq/postgres-cleanup-retry.log"
+    },
+    {
+      "name": "postgres-absence-retry",
+      "command": "docker ps -a --filter 'name=^/agent-hub-final-7c5b75dae04940$' --format '{{.Names}}'",
+      "cwd": ".",
+      "exit": 0,
+      "started_utc": "2026-11-23T16:39:28.048351+00:00",
+      "duration_seconds": 0.02,
+      "log": "/tmp/agent-hub-final-integration-4EIiNq/postgres-absence-retry.log"
+    }
+  ],
+  "attempt_history": [
+    {
+      "name": "dto-typecheck",
+      "command": "fnm exec --using=22.22.1 pnpm --filter @agent-hub/dto typecheck",
+      "cwd": ".",
+      "exit": 0,
+      "started_utc": "2026-11-23T16:35:28.080066+00:00",
+      "duration_seconds": 0.734,
+      "log": "/tmp/agent-hub-final-integration-4EIiNq/dto-typecheck.log"
+    },
+    {
+      "name": "dto-build",
+      "command": "fnm exec --using=22.22.1 pnpm --filter @agent-hub/dto build",
+      "cwd": ".",
+      "exit": 0,
+      "started_utc": "2026-11-23T16:35:28.815254+00:00",
+      "duration_seconds": 0.428,
+      "log": "/tmp/agent-hub-final-integration-4EIiNq/dto-build.log"
+    },
+    {
+      "name": "dto-test",
+      "command": "fnm exec --using=22.22.1 pnpm --filter @agent-hub/dto test",
+      "cwd": ".",
+      "exit": 0,
+      "started_utc": "2026-11-23T16:35:29.245627+00:00",
+      "duration_seconds": 0.645,
+      "log": "/tmp/agent-hub-final-integration-4EIiNq/dto-test.log",
+      "test_files": "Test Files  3 passed (3)",
+      "tests": "Tests  140 passed (140)"
+    },
+    {
+      "name": "compiler-typecheck",
+      "command": "fnm exec --using=22.22.1 pnpm --filter @agent-hub/compiler typecheck",
+      "cwd": ".",
+      "exit": 0,
+      "started_utc": "2026-11-23T16:35:29.890976+00:00",
+      "duration_seconds": 0.511,
+      "log": "/tmp/agent-hub-final-integration-4EIiNq/compiler-typecheck.log"
+    },
+    {
+      "name": "compiler-build",
+      "command": "fnm exec --using=22.22.1 pnpm --filter @agent-hub/compiler build",
+      "cwd": ".",
+      "exit": 0,
+      "started_utc": "2026-11-23T16:35:30.402797+00:00",
+      "duration_seconds": 0.432,
+      "log": "/tmp/agent-hub-final-integration-4EIiNq/compiler-build.log"
+    },
+    {
+      "name": "compiler-test",
+      "command": "fnm exec --using=22.22.1 pnpm --filter @agent-hub/compiler test",
+      "cwd": ".",
+      "exit": 0,
+      "started_utc": "2026-11-23T16:35:30.835424+00:00",
+      "duration_seconds": 0.644,
+      "log": "/tmp/agent-hub-final-integration-4EIiNq/compiler-test.log",
+      "test_files": "Test Files  1 passed (1)",
+      "tests": "Tests  20 passed (20)"
+    },
+    {
+      "name": "server-typecheck",
+      "command": "fnm exec --using=22.22.1 pnpm --filter @agent-hub/server typecheck",
+      "cwd": ".",
+      "exit": 0,
+      "started_utc": "2026-11-23T16:35:31.480274+00:00",
+      "duration_seconds": 1.161,
+      "log": "/tmp/agent-hub-final-integration-4EIiNq/server-typecheck.log"
+    },
+    {
+      "name": "server-artifact-specialties",
+      "command": "fnm exec --using=22.22.1 pnpm --filter @agent-hub/server exec vitest run src/revisions/artifact.test.ts src/revisions/artifact.repository.test.ts",
+      "cwd": ".",
+      "exit": 1,
+      "started_utc": "2026-11-23T16:35:32.641835+00:00",
+      "duration_seconds": 0.434,
+      "log": "/tmp/agent-hub-final-integration-4EIiNq/server-artifact-specialties.log"
+    },
+    {
+      "name": "swift-contract",
+      "command": "swift test --package-path swift/AgentHubContract --scratch-path /tmp/agent-hub-final-integration-4EIiNq/scratch/contract --cache-path /tmp/agent-hub-final-integration-4EIiNq/cache/contract --disable-automatic-resolution --jobs 2",
+      "cwd": ".",
+      "exit": 0,
+      "started_utc": "2026-11-23T16:35:28.080288+00:00",
+      "duration_seconds": 16.756,
+      "log": "/tmp/agent-hub-final-integration-4EIiNq/swift-contract.log",
+      "counts": {
+        "total": 19,
+        "skipped": 0,
+        "failures": 0,
+        "passed": 19
+      }
+    },
+    {
+      "name": "swift-filebackend",
+      "command": "swift test --package-path swift/FileBackend --scratch-path /tmp/agent-hub-final-integration-4EIiNq/scratch/filebackend --cache-path /tmp/agent-hub-final-integration-4EIiNq/cache/filebackend --disable-automatic-resolution --jobs 2",
+      "cwd": ".",
+      "exit": 0,
+      "started_utc": "2026-11-23T16:35:28.080424+00:00",
+      "duration_seconds": 29.992,
+      "log": "/tmp/agent-hub-final-integration-4EIiNq/swift-filebackend.log",
+      "counts": {
+        "total": 25,
+        "skipped": 0,
+        "failures": 0,
+        "passed": 25
+      }
+    },
+    {
+      "name": "swift-core",
+      "command": "swift test --package-path swift/AgentHubCore --scratch-path /tmp/agent-hub-final-integration-4EIiNq/scratch/core --cache-path /tmp/agent-hub-final-integration-4EIiNq/cache/core --disable-automatic-resolution --jobs 2",
+      "cwd": ".",
+      "exit": 0,
+      "started_utc": "2026-11-23T16:35:44.837165+00:00",
+      "duration_seconds": 46.848,
+      "log": "/tmp/agent-hub-final-integration-4EIiNq/swift-core.log",
+      "counts": {
+        "total": 148,
+        "skipped": 0,
+        "failures": 0,
+        "passed": 148
+      }
+    },
+    {
+      "name": "swift-cli",
+      "command": "swift test --package-path swift/AgentHubCLI --scratch-path /tmp/agent-hub-final-integration-4EIiNq/scratch/cli --cache-path /tmp/agent-hub-final-integration-4EIiNq/cache/cli --disable-automatic-resolution --jobs 2",
+      "cwd": ".",
+      "exit": 0,
+      "started_utc": "2026-11-23T16:35:58.073079+00:00",
+      "duration_seconds": 45.063,
+      "log": "/tmp/agent-hub-final-integration-4EIiNq/swift-cli.log",
+      "counts": {
+        "total": 23,
+        "skipped": 0,
+        "failures": 0,
+        "passed": 23
+      }
+    },
+    {
+      "name": "swift-mac",
+      "command": "swift test --package-path apps/macos --scratch-path /tmp/agent-hub-final-integration-4EIiNq/scratch/mac --cache-path /tmp/agent-hub-final-integration-4EIiNq/cache/mac --disable-automatic-resolution --jobs 2",
+      "cwd": ".",
+      "exit": 0,
+      "started_utc": "2026-11-23T16:36:31.686255+00:00",
+      "duration_seconds": 51.936,
+      "log": "/tmp/agent-hub-final-integration-4EIiNq/swift-mac.log",
+      "counts": {
+        "total": 190,
+        "skipped": 1,
+        "failures": 0,
+        "passed": 189
+      }
+    },
+    {
+      "name": "docker-daemon",
+      "command": "docker info --format '{{.ServerVersion}}'",
+      "cwd": ".",
+      "exit": 0,
+      "started_utc": "2026-11-23T16:37:23.624356+00:00",
+      "duration_seconds": 0.259,
+      "log": "/tmp/agent-hub-final-integration-4EIiNq/docker-daemon.log"
+    },
+    {
+      "name": "postgres-create",
+      "command": "docker run -d --name agent-hub-final-c2959b135ce143 --publish 127.0.0.1::5432 -e POSTGRES_USER=agent_hub_test_user -e POSTGRES_PASSWORD=final-integration-test-only -e POSTGRES_DB=agent_hub_test postgres:16-alpine",
+      "cwd": ".",
+      "exit": 0,
+      "started_utc": "2026-11-23T16:37:23.883728+00:00",
+      "duration_seconds": 0.312,
+      "log": "/tmp/agent-hub-final-integration-4EIiNq/postgres-create.log"
+    },
+    {
+      "name": "postgres-query",
+      "command": "fnm exec --using=22.22.1 node --input-type=module -e 'import { createRequire } from '\"'\"'node:module'\"'\"'; import path from '\"'\"'node:path'\"'\"'; const pg = createRequire(path.join(process.cwd(), '\"'\"'package.json'\"'\"'))('\"'\"'pg'\"'\"'); const client = new pg.Client({host:process.env.PG_HOST,port:Number(process.env.PG_PORT),user:process.env.PG_USER,password:process.env.PG_PASSWORD,database:process.env.PG_DATABASE,ssl:false}); try {await client.connect(); await client.query('\"'\"'select 1'\"'\"'); console.log('\"'\"'ephemeral PostgreSQL select 1 succeeded'\"'\"');} finally {await client.end();}'",
+      "cwd": "apps/server",
+      "exit": 1,
+      "started_utc": "2026-11-23T16:37:25.309984+00:00",
+      "duration_seconds": 0.137,
+      "log": "/tmp/agent-hub-final-integration-4EIiNq/postgres-query.log"
+    },
+    {
+      "name": "postgres-cleanup",
+      "command": "docker rm --force --volumes agent-hub-final-c2959b135ce143",
+      "cwd": ".",
+      "exit": 0,
+      "started_utc": "2026-11-23T16:37:25.447760+00:00",
+      "duration_seconds": 0.195,
+      "log": "/tmp/agent-hub-final-integration-4EIiNq/postgres-cleanup.log"
+    },
+    {
+      "name": "postgres-absence",
+      "command": "docker ps -a --filter 'name=^/agent-hub-final-c2959b135ce143$' --format '{{.Names}}'",
+      "cwd": ".",
+      "exit": 0,
+      "started_utc": "2026-11-23T16:37:25.643866+00:00",
+      "duration_seconds": 0.024,
+      "log": "/tmp/agent-hub-final-integration-4EIiNq/postgres-absence.log"
+    },
+    {
+      "name": "server-artifact-specialties-retry",
+      "command": "fnm exec --using=22.22.1 pnpm --filter @agent-hub/server exec vitest run src/revisions/artifact.test.ts src/revisions/artifact.repository.test.ts",
+      "cwd": ".",
+      "exit": 0,
+      "started_utc": "2026-11-23T16:39:17.838445+00:00",
+      "duration_seconds": 1.341,
+      "log": "/tmp/agent-hub-final-integration-4EIiNq/server-artifact-specialties-retry.log",
+      "test_files": "Test Files  2 passed (2)",
+      "tests": "Tests  17 passed (17)"
+    },
+    {
+      "name": "docker-daemon-retry",
+      "command": "docker info --format '{{.ServerVersion}}'",
+      "cwd": ".",
+      "exit": 0,
+      "started_utc": "2026-11-23T16:39:19.180726+00:00",
+      "duration_seconds": 0.193,
+      "log": "/tmp/agent-hub-final-integration-4EIiNq/docker-daemon-retry.log"
+    },
+    {
+      "name": "postgres-create-retry",
+      "command": "docker run -d --name agent-hub-final-7c5b75dae04940 --publish 127.0.0.1::5432 -e POSTGRES_USER=agent_hub_test_user -e POSTGRES_PASSWORD=final-integration-test-only -e POSTGRES_DB=agent_hub_test postgres:16-alpine",
+      "cwd": ".",
+      "exit": 0,
+      "started_utc": "2026-11-23T16:39:19.374552+00:00",
+      "duration_seconds": 0.19,
+      "log": "/tmp/agent-hub-final-integration-4EIiNq/postgres-create-retry.log"
+    },
+    {
+      "name": "postgres-query-retry",
+      "command": "fnm exec --using=22.22.1 node --input-type=module -e 'import { createRequire } from '\"'\"'node:module'\"'\"'; import path from '\"'\"'node:path'\"'\"'; const pg = createRequire(path.join(process.cwd(), '\"'\"'package.json'\"'\"'))('\"'\"'pg'\"'\"'); const client = new pg.Client({host:process.env.PG_HOST,port:Number(process.env.PG_PORT),user:process.env.PG_USER,password:process.env.PG_PASSWORD,database:process.env.PG_DATABASE,ssl:false}); try {await client.connect(); await client.query('\"'\"'select 1'\"'\"'); console.log('\"'\"'ephemeral PostgreSQL select 1 succeeded'\"'\"');} finally {await client.end();}'",
+      "cwd": "apps/server",
+      "exit": 0,
+      "started_utc": "2026-11-23T16:39:20.740968+00:00",
+      "duration_seconds": 0.071,
+      "log": "/tmp/agent-hub-final-integration-4EIiNq/postgres-query-retry.log"
+    },
+    {
+      "name": "server-keyless-pg-retry",
+      "command": "fnm exec --using=22.22.1 pnpm exec vitest run src/assets/asset-logic.test.ts src/auth/token-logic.test.ts src/db/guard.test.ts src/deploy/deploy.integration.test.ts src/deploy/plan-logic.test.ts src/index.test.ts src/jobs/queue-logic.test.ts src/revisions/artifact.repository.test.ts src/revisions/artifact.test.ts src/revisions/canonical.test.ts src/revisions/content.test.ts src/storage/keys.test.ts src/test/api.integration.test.ts src/uploads/bundle.test.ts",
+      "cwd": "apps/server",
+      "exit": 0,
+      "started_utc": "2026-11-23T16:39:20.814128+00:00",
+      "duration_seconds": 6.989,
+      "log": "/tmp/agent-hub-final-integration-4EIiNq/server-keyless-pg-retry.log",
+      "test_files": "Test Files  14 passed (14)",
+      "tests": "Tests  64 passed (64)"
+    },
+    {
+      "name": "postgres-container-log-retry",
+      "command": "docker logs agent-hub-final-7c5b75dae04940",
+      "cwd": ".",
+      "exit": 0,
+      "started_utc": "2026-11-23T16:39:27.804648+00:00",
+      "duration_seconds": 0.048,
+      "log": "/tmp/agent-hub-final-integration-4EIiNq/postgres-container-log-retry.log"
+    },
+    {
+      "name": "postgres-cleanup-retry",
+      "command": "docker rm --force --volumes agent-hub-final-7c5b75dae04940",
+      "cwd": ".",
+      "exit": 0,
+      "started_utc": "2026-11-23T16:39:27.853675+00:00",
+      "duration_seconds": 0.194,
+      "log": "/tmp/agent-hub-final-integration-4EIiNq/postgres-cleanup-retry.log"
+    },
+    {
+      "name": "postgres-absence-retry",
+      "command": "docker ps -a --filter 'name=^/agent-hub-final-7c5b75dae04940$' --format '{{.Names}}'",
+      "cwd": ".",
+      "exit": 0,
+      "started_utc": "2026-11-23T16:39:28.048351+00:00",
+      "duration_seconds": 0.02,
+      "log": "/tmp/agent-hub-final-integration-4EIiNq/postgres-absence-retry.log"
+    }
+  ],
+  "ephemeral_postgres": {
+    "image": "postgres:16-alpine",
+    "database": "agent_hub_test",
+    "user": "agent_hub_test_user",
+    "initial_container": "agent-hub-final-c2959b135ce143",
+    "initial_loopback": "127.0.0.1:32768",
+    "final_container": "agent-hub-final-7c5b75dae04940",
+    "final_loopback": "127.0.0.1:32769",
+    "initial_cleanup_exit": 0,
+    "final_cleanup_exit": 0,
+    "both_absence_verified": true,
+    "only_owned_containers_and_anonymous_volumes_removed": true,
+    "real_host_query_passed_before_tests": true,
+    "env_dotenv_inheritance": false,
+    "selected_files": [
+      "src/assets/asset-logic.test.ts",
+      "src/auth/token-logic.test.ts",
+      "src/db/guard.test.ts",
+      "src/deploy/deploy.integration.test.ts",
+      "src/deploy/plan-logic.test.ts",
+      "src/index.test.ts",
+      "src/jobs/queue-logic.test.ts",
+      "src/revisions/artifact.repository.test.ts",
+      "src/revisions/artifact.test.ts",
+      "src/revisions/canonical.test.ts",
+      "src/revisions/content.test.ts",
+      "src/storage/keys.test.ts",
+      "src/test/api.integration.test.ts",
+      "src/uploads/bundle.test.ts"
+    ],
+    "excluded_files": [
+      "src/test/upload.integration.test.ts"
+    ],
+    "s3_endpoint": "http://127.0.0.1:9",
+    "s3_bucket": "agent-hub-test",
+    "s3_real_calls": false,
+    "node_test_overrides": {
+      "AGENT_HUB_LIVE": "0",
+      "NO_COLOR": "1",
+      "CI": "1",
+      "NODE_ENV": "test",
+      "HOST": "127.0.0.1",
+      "PORT": "3040",
+      "LOG_LEVEL": "info",
+      "PG_HOST": "127.0.0.1",
+      "PG_PORT": "32769",
+      "PG_USER": "agent_hub_test_user",
+      "PG_PASSWORD": "final-integration-test-only",
+      "PG_DATABASE": "agent_hub_test",
+      "PG_SSL": "false",
+      "PGGSSENCMODE": "disable",
+      "PGSSLMODE": "disable",
+      "SESSION_TTL_SECONDS": "900",
+      "LOCAL_DEBUG": "false",
+      "ATTACHMENT_S3_ENDPOINT": "http://127.0.0.1:9",
+      "ATTACHMENT_S3_REGION": "ci",
+      "ATTACHMENT_S3_BUCKET": "agent-hub-test",
+      "ATTACHMENT_S3_ACCESS_KEY_ID": "ci-not-a-secret",
+      "ATTACHMENT_S3_SECRET_ACCESS_KEY": "ci-not-a-secret",
+      "ATTACHMENT_S3_FORCE_PATH_STYLE": "true",
+      "NODE_OPTIONS": "--require=/tmp/agent-hub-final-integration-4EIiNq/block-repository-dotenv.cjs"
+    }
+  },
+  "resolved_initial_failures": [
+    {
+      "check": "discovery",
+      "exit_codes": [
+        1,
+        2
+      ],
+      "reason": "Absent setup path / unmatched shell globs; zero tests",
+      "source_change": false
+    },
+    {
+      "check": "dotenv-preload-selfcheck",
+      "exit": 1,
+      "reason": "fs import appended to comment",
+      "resolution": "Only /tmp preload corrected; final empty-input self-check passed",
+      "source_change": false
+    },
+    {
+      "check": "server-artifact-specialties",
+      "exit": 1,
+      "tests_run": 0,
+      "reason": "Vite startup did not catch dotenv guard ENOENT",
+      "resolution": "Only /tmp guard returns empty input; specialty retry exit 0 / 17 passed",
+      "source_change": false
+    },
+    {
+      "check": "postgres-query",
+      "exit": 1,
+      "tests_run": 0,
+      "reason": "Connection terminated unexpectedly after Unix-socket readiness; initialization switch suspected",
+      "resolution": "Owned container removed; new unique container uses TCP readiness; select-1 and 64 keyless tests passed",
+      "source_change": false
+    },
+    {
+      "check": "local-document-links",
+      "missing": 14,
+      "reason": "Old AgentHubApp paths after AppUI migration",
+      "resolution": "Coordinator fixed three research documents; targeted static recheck has zero missing",
+      "owner_message": "msg_96d16db76ed5",
+      "source_change": false
+    }
+  ],
+  "not_verified": [
+    "remote CI/Actions",
+    "clean dependency reinstall",
+    "native Finder/Commands/Settings/panels/keyboard/VoiceOver/themes",
+    "native SwiftUI scheduling and close/quit flows",
+    "macOS 14 runtime",
+    "Intel native runtime",
+    "actual Keychain access and stable-signing restart",
+    "S3 upload integration",
+    "live services",
+    "production deployment",
+    "Developer ID signing/export",
+    "notarization/staple",
+    "Gatekeeper acceptance",
+    "upgrade identity preservation"
+  ],
+  "external_release_evidence": {
+    "report": "docs/implementation/validation/rr15b.md",
+    "executed_by_this_worker": false,
+    "status": "CODE_DONE / EXTERNAL_PENDING",
+    "unsigned_universal_archive_reported": true,
+    "gate_unit_tests_reported": 8,
+    "developer_id_application_count_reported": 0,
+    "codesign_verify_exit_reported": 1,
+    "gatekeeper_exit_reported": 3,
+    "rr16_rr17_entry_conditions_met": false
+  },
+  "log_directory": "/tmp/agent-hub-final-integration-4EIiNq",
+  "report": "docs/implementation/validation/final-integration.md",
+  "owner_released": true,
+  "remaining": "Native/external acceptance items remain pending; coordinator updates overall ledger",
+  "static_checks": {
+    "command": "git diff --check",
+    "tracked_exit": 0,
+    "untracked_text_files": 151,
+    "unexpected_trailing_whitespace": [],
+    "intentional_markdown_hard_breaks": [
+      {
+        "file": "docs/design/validation/2026-11-23/final-comparison-report.md",
+        "line": 3
+      },
+      {
+        "file": "docs/design/validation/2026-11-23/final-comparison-report.md",
+        "line": 4
+      },
+      {
+        "file": "docs/design/validation/2026-11-23/refined-comparison-report.md",
+        "line": 3
+      },
+      {
+        "file": "docs/design/validation/2026-11-23/refined-comparison-report.md",
+        "line": 4
+      },
+      {
+        "file": "docs/design/validation/2026-11-23/refined-native/refined-native-report.md",
+        "line": 3
+      },
+      {
+        "file": "docs/design/validation/2026-11-23/refined-native/refined-native-report.md",
+        "line": 4
+      }
+    ],
+    "conflict_markers": [],
+    "markdown_files": 40,
+    "local_link_destinations": 156,
+    "missing_local_links": [],
+    "local_links_scope": "file destination reachability only; no HTTP checks or renderer-specific fragment validation; fenced examples and inline code excluded",
+    "exclusions": [
+      "apps/macos/AgentHub.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved",
+      "apps/macos/Package.resolved",
+      "docs/design/validation/2026-11-23/refined-comparison/design-resource-library-window-1388x824.png",
+      "docs/design/validation/2026-11-23/refined-comparison/final-resource-library-design-vs-native.png",
+      "docs/design/validation/2026-11-23/refined-comparison/resource-library-before-after.png",
+      "docs/design/validation/2026-11-23/refined-comparison/resource-library-design-vs-refined.png",
+      "docs/design/validation/2026-11-23/refined-native/01-refined-login.png",
+      "docs/design/validation/2026-11-23/refined-native/02-refined-after-login-attempt.png",
+      "docs/design/validation/2026-11-23/refined-native/03-resource-library.png",
+      "docs/design/validation/2026-11-23/refined-native/04-final-login.png",
+      "docs/design/validation/2026-11-23/refined-native/05-final-resource-library.png",
+      "docs/design/validation/2026-11-23/refined-native/06-final-prompt-selected.png",
+      "docs/design/validation/2026-11-23/refined-native/07-final-interaction-verified.png",
+      "packages/dto/src/artifact-download.fixture",
+      "swift/AgentHubCLI/Package.resolved",
+      "swift/AgentHubCore/Package.resolved",
+      "tests/fixtures/contract/artifact-download-ticket.json",
+      "tests/fixtures/contract/canonical-v1.fixture",
+      "tools/reuse-poc/toml/Package.resolved",
+      "tools/reuse-poc/yaml/Package.resolved"
+    ],
+    "full_details": "/tmp/agent-hub-final-integration-4EIiNq/static-checks.json",
+    "dependency_pins": {
+      "swift/AgentHubCore/Package.resolved": {
+        "tomldecoder": {
+          "revision": "a2bbd2796fe3064e107de18cb56031052c4fa899",
+          "version": "0.4.5"
+        }
+      },
+      "swift/AgentHubCLI/Package.resolved": {
+        "swift-argument-parser": {
+          "revision": "6a52f3251125d74daf04fcbd5e6f08a75d074382",
+          "version": "1.8.2"
+        },
+        "tomldecoder": {
+          "revision": "a2bbd2796fe3064e107de18cb56031052c4fa899",
+          "version": "0.4.5"
+        }
+      },
+      "apps/macos/Package.resolved": {
+        "tomldecoder": {
+          "revision": "a2bbd2796fe3064e107de18cb56031052c4fa899",
+          "version": "0.4.5"
+        }
+      },
+      "apps/macos/AgentHub.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved": {
+        "tomldecoder": {
+          "revision": "a2bbd2796fe3064e107de18cb56031052c4fa899",
+          "version": "0.4.5"
+        }
+      }
+    },
+    "yams_production_references": [],
+    "formal_apply": {
+      "sha256": "8f149fa075b26cd45b2ea25d417ae2207797eff5054145783f5956c17b92d1a3",
+      "source": "    public func apply(plan: DeploymentPlan, context: DeploymentContext) -> DeploymentOutcome {\n        let start = ContinuousClock.now\n        recordDeployment(.started, action: .apply, context: context)\n        let notes = [CompilerGate.productRefusal] + CompilerGate.notes(for: plan)\n        let result = outcome(\n            status: \"refused\",\n            code: \"PRECONDITION_FAILED\",\n            message: notes.joined(separator: \" \")\n        )\n        recordDeployment(.refused, action: .apply, context: context,\n                         code: .server(.PRECONDITION_FAILED), start: start)\n        return result\n    }\n",
+      "refused": true,
+      "precondition_failed": true,
+      "calls_fixture": false
+    }
+  }
+}

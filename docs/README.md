@@ -1,5 +1,11 @@
 # Agent Hub 调研与方案评审
 
+2026-11-24 macOS复用工程与本机自动集成检查完成：[交付汇总](implementation/macos-reuse-result.md)、[RR实施台账](implementation/macos-reuse-status.md)、[最终验证](implementation/validation/final-integration.md)。由主Agent调度Worker并复核汇总；原生/macOS14/真实Keychain验收与签名发行仍待条件满足，Sparkle和Helper按方案保持未实施。
+
+2026-11-23 技术方案：[macOS组件复用与基础设施收敛](design/macos-reuse-architecture.md)，配套[实施任务与64项处置映射](design/macos-reuse-migration-plan.md)。方案编写时尚未实施，当前结果以上方交付记录为准；正式部署门禁保持关闭。
+
+2026-11-23 补充：[macOS 成熟能力与库组件深入盘点](research/macos-reuse-deep-audit.md)，含64条源码映射和网络、格式/文件、基础设施、界面遗漏四份深入报告；前序 [组件盘点](research/macos-component-reuse.md) 包含基础 UI、编辑与差异、系统集成三份专项报告。两轮均只做调研，未实施组件迁移。下文保留 2026-11-22 方案评审时的历史状态；当前实现进度见 [实现台账](implementation-status.md)。
+
 日期：2026-11-22。状态：文档评审稿，尚未开始应用实现或服务部署。
 
 已修正三方评审发现的 R1–R6，接下来可按 [开发任务](development-tasks.md) 实施。新主 Agent 可直接使用 [开发交接 Prompt](development-handoff-prompt.md)，先读需求与协议，再派发 SubAgent 开发；本轮没有启动应用实现。
@@ -24,6 +30,8 @@ Rules 方面，Claude `paths` 有官方文件访问触发契约；Codex 与 Grok
 | [四端兼容矩阵](compatibility.md) | 目录、原生调用、自动发现、优先级、条件规则、共享路径与重载 |
 | [产品需求 PRD](prd.md) | 四类资产、个人多 Mac、项目/全局、导入、版本、管理 Skill、范围与验收 |
 | [技术方案](architecture.md) | Swift 模块、服务端模型、S3 发布、最小状态、部署恢复、API 与发行 |
+| [macOS复用技术方案](design/macos-reuse-architecture.md) | 网络/产物身份与摘要、Core复用、CLI、diff、凭据、原生交互与依赖边界 |
+| [macOS复用实施计划](design/macos-reuse-migration-plan.md) | RR工作包、依赖和文件owner、验收/回退、64条盘点项的全部处置 |
 | [部署协议](deployment-protocol.md) | R1–R6：共享更新、意图版本、长期基线、解绑可见性、策略校验、文件竞争 |
 | [共享 Skill 布局](research/shared-skills.md) | 一份实体包与必要发现入口；通用 Skill 默认方案，按版本 POC 开放 |
 | [Inwit 服务端基建参考](research/inwit-server-baseline.md) | 已核查源码、具体技术选型、采用/裁剪边界、鉴权、PG 队列和部署 |
