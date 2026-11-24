@@ -8,7 +8,7 @@
 
 用户最新明确指令优先。产品需求和部署协议是实现约束；research 是支持证据，历史评审报告保留旧行号与问题背景，修正状态以报告末尾映射表为准。发现真正矛盾先由主 Agent 定位并修正文档，不由不同 worker 各自选择解释。
 
-建议结构：`apps/server`、`packages/dto`、`packages/compiler`、`apps/macos`（Swift App/Packages/CLI/helper）、`skills/agent-hub`、`tests/fixtures`、`infra`、`docs/validation`。当前目录可能尚不存在，T00 后冻结真实布局，避免各 worker 自建一套项目结构。
+建议结构：`apps/server`、`packages/dto`、`packages/compiler`、`apps/macos`（Swift App/Packages/CLI/helper）、`skills/agent-hub`、`tests/fixtures`、`docs/validation`。当前目录可能尚不存在，T00 后冻结真实布局，避免各 worker 自建一套项目结构。
 
 ## 2. 任务依赖与完成条件
 

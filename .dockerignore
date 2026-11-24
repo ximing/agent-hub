@@ -17,6 +17,5 @@ swift
 apps/macos
 skills
 tests
-infra
 *.xcuserstate
 xcuserdata
