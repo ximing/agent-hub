@@ -7,6 +7,30 @@ enum CryptoSHA256 {
     static func hex(_ data: Data) -> String {
         SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
     }
+
+    /// Hashes from the current offset to EOF without closing or rewinding the fd.
+    /// Deliberately ignores Task cancellation: commit/recover may already have
+    /// preserved or published an inode and must return their journal outcome.
+    /// The read seam permits deterministic EINTR/error tests without shared fds.
+    static func hex(
+        fd: Int32,
+        readBytes: (Int32, UnsafeMutableRawPointer?, Int) -> Int = Syscall.readBytes
+    ) throws -> String {
+        var digest = SHA256()
+        var buffer = [UInt8](repeating: 0, count: 64 * 1024)
+        while true {
+            let count = buffer.withUnsafeMutableBytes { readBytes(fd, $0.baseAddress, $0.count) }
+            if count < 0 {
+                if errno == EINTR { continue }
+                throw POSIX.io("read hash")
+            }
+            if count == 0 { break }
+            buffer.withUnsafeBytes {
+                digest.update(bufferPointer: UnsafeRawBufferPointer(rebasing: $0[..<count]))
+            }
+        }
+        return digest.finalize().map { String(format: "%02x", $0) }.joined()
+    }
 }
 
 enum Syscall {

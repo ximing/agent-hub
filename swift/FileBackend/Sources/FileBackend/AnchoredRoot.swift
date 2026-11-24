@@ -567,9 +567,10 @@ public final class AnchoredRoot: @unchecked Sendable {
     }
 
     func hashFile(_ relativePath: String) throws -> String {
+        // openFile returns a fresh fd at offset 0; hashing never reopens by path.
         let fd = try openFile(relativePath)
         defer { close(fd) }
-        return FileDigest.sha256(try readAll(fd))
+        return try CryptoSHA256.hex(fd: fd)
     }
 
     func hashTree(_ relativePath: String) throws -> [String: String] {
