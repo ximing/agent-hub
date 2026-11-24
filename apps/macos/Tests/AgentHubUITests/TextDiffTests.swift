@@ -91,4 +91,42 @@ final class TextDiffTests: XCTestCase {
         XCTAssertEqual(diff.additions, 1)
         XCTAssertEqual(diff.deletions, 1)
     }
+
+    func testCRLFIsSplitOnLFAndCarriageReturnsArePreserved() {
+        let diff = TextDiff(old: "a\r\n\r\nb\r\n", new: "a\n\r\nc\r\n")
+        XCTAssertEqual(diff.lines.filter { $0.kind != .addition }.map(\.text), ["a\r", "\r", "b\r"])
+        assertReconstruction(diff, old: "a\r\n\r\nb\r\n", new: "a\n\r\nc\r\n")
+    }
+
+    func testUnicodeCanonicalEquivalenceStillPreservesExactSourceBytes() {
+        let old = "café\n👩🏽‍💻\n中文\n"
+        let new = "cafe\u{301}\n👩🏽‍💻\n中文\n"
+        let diff = TextDiff(old: old, new: new)
+        XCTAssertEqual(diff.additions, 1)
+        XCTAssertEqual(diff.deletions, 1)
+        assertReconstruction(diff, old: old, new: new)
+    }
+
+    func testRepeatedLinePathsAreDeterministicAndReconstructBothSides() {
+        let bodies = ["", "\n", "\n\n", "a", "a\n", "a\na\n", "b\na\nb\n", "a\nb\na\n",
+                      "é\n", "e\u{301}\n", "中文\r\n\r\n", "👩🏽‍💻\na\n\n"]
+        for old in bodies {
+            for new in bodies {
+                let diff = TextDiff(old: old, new: new)
+                XCTAssertEqual(diff, TextDiff(old: old, new: new))
+                assertReconstruction(diff, old: old, new: new)
+            }
+        }
+    }
+
+    private func assertReconstruction(_ diff: TextDiff, old: String, new: String, file: StaticString = #filePath, line: UInt = #line) {
+        for (body, excluded) in [(old, TextDiff.Line.Kind.addition), (new, .deletion)] {
+            let lines = diff.lines.filter { $0.kind != excluded }
+            let rebuilt = lines.map { $0.text + ($0.hasNewline ? "\n" : "") }.joined()
+            XCTAssertEqual(Array(rebuilt.utf8), Array(body.utf8), file: file, line: line)
+            let numbers = lines.map { excluded == .addition ? $0.oldLineNumber : $0.newLineNumber }
+            XCTAssertEqual(numbers.compactMap { $0 }, Array(1..<(lines.count + 1)), file: file, line: line)
+        }
+        XCTAssertEqual(diff.lines.map(\.id), Array(diff.lines.indices), file: file, line: line)
+    }
 }

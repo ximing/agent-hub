@@ -17,20 +17,22 @@ public final class PromptUseModel {
     public private(set) var copyCount = 0
     public private(set) var copyBlocked: [String] = []
 
-    private let editor: AssetEditorModel
+    private let reader: AssetEditorModel
     private var requestID = 0
+    private let reads = ReadTaskSlot()
 
     public init(editor: AssetEditorModel) {
-        self.editor = editor
+        self.reader = editor.makeReadModel()
     }
 
     public var canCopy: Bool {
         phase == .ready && asset != nil && revision != nil
     }
 
-    /// Reloads through the shared editor so asset and Head are a matched server response.
+    /// Reloads through an independent reader so asset and Head are a matched server response.
     /// Any in-flight or previous content is cleared before loading and cannot be copied.
     public func load(assetID: String?) async {
+        cancelReads()
         let normalized = assetID?.trimmingCharacters(in: .whitespacesAndNewlines)
         let selected = normalized?.isEmpty == true ? nil : normalized
         requestID += 1
@@ -50,13 +52,32 @@ public final class PromptUseModel {
             return
         }
 
-        await editor.load(assetID: selected)
+        let read = reads.start { [reader] in
+            await reader.load(assetID: selected)
+            try Task.checkCancellation()
+        }
+        defer {
+            reads.finish(read.id)
+            if requestID == request, phase == .loading { phase = .idle }
+        }
+        do {
+            try await read.value { [weak self] in
+                guard let self, self.requestID == request, self.reads.isCurrent(read.id) else { return }
+                self.cancelReads()
+            }
+        } catch {
+            guard requestID == request else { return }
+            if let presented = HubFailureMap.presentRead(error) { fail(presented) }
+            return
+        }
         guard requestID == request, self.assetID == selected else { return }
-        if let failure = editor.failure {
+        guard reader.phase != .idle else { return }
+        if let failure = reader.failure {
             fail(failure)
             return
         }
-        guard let loadedAsset = editor.asset,
+        guard reader.lastLoadSucceeded else { return }
+        guard let loadedAsset = reader.asset,
               loadedAsset.id.raw == selected,
               loadedAsset.kind.raw == AssetKind.prompt.rawValue
         else {
@@ -64,7 +85,7 @@ public final class PromptUseModel {
             return
         }
         guard let headID = loadedAsset.headRevisionId?.raw,
-              let loadedRevision = editor.headRevision,
+              let loadedRevision = reader.headRevision,
               loadedRevision.id.raw == headID,
               loadedRevision.assetId.raw == selected,
               case let .prompt(content) = loadedRevision.content
@@ -80,6 +101,12 @@ public final class PromptUseModel {
         }
         phase = .ready
         failure = nil
+    }
+
+    public func cancelReads() {
+        requestID += 1
+        reads.cancel()
+        if phase == .loading { phase = .idle }
     }
 
     public func updateValue(name: String, value: String) {

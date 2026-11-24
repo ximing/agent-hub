@@ -3,11 +3,13 @@ import PackageDescription
 
 let package = Package(
     name: "AgentHubMac",
+    defaultLocalization: "en",
     platforms: [
         .macOS(.v14),
     ],
     products: [
         .executable(name: "AgentHub", targets: ["AgentHubApp"]),
+        .library(name: "AgentHubAppUI", targets: ["AgentHubAppUI"]),
     ],
     dependencies: [
         .package(path: "../../swift/AgentHubCore"),
@@ -19,16 +21,22 @@ let package = Package(
                 .product(name: "AgentHubCore", package: "AgentHubCore"),
             ]
         ),
-        .executableTarget(
-            name: "AgentHubApp",
+        .target(
+            name: "AgentHubAppUI",
             dependencies: [
                 "AgentHubUI",
                 .product(name: "AgentHubCore", package: "AgentHubCore"),
-            ]
+            ],
+            resources: [.process("Resources")]
+        ),
+        .executableTarget(
+            name: "AgentHubApp",
+            dependencies: ["AgentHubAppUI"]
         ),
         .testTarget(
             name: "AgentHubUITests",
-            dependencies: ["AgentHubUI", .product(name: "AgentHubCore", package: "AgentHubCore")]
+            dependencies: ["AgentHubUI", "AgentHubAppUI", .product(name: "AgentHubCore", package: "AgentHubCore")]
         ),
-    ]
+    ],
+    swiftLanguageModes: [.v6]
 )

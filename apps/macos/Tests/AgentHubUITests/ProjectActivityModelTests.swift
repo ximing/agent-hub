@@ -30,7 +30,7 @@ final class ProjectActivityModelTests: XCTestCase {
         XCTAssertFalse(app.projects.isMutating)
     }
 
-    func testConcurrentProjectResponsesOnlyApplyLatestAndDrainPendingCount() async throws {
+    func testConcurrentProjectResponsesRetainBothConfirmedWritesAndDrainPendingCount() async throws {
         let fake = FakeHub()
         let app = try await makeModelTestApp(fake: fake)
         let firstProject = try ModelTestFixtures.project(id: ModelTestIDs.project, name: "first")
@@ -55,8 +55,8 @@ final class ProjectActivityModelTests: XCTestCase {
         continuation.resume(returning: firstProject)
         let first = await oldRequest.value
 
-        XCTAssertNil(first)
-        XCTAssertEqual(app.projects.projects, [secondProject])
+        XCTAssertEqual(first, firstProject)
+        XCTAssertEqual(app.projects.projects, [secondProject, firstProject])
         XCTAssertEqual(app.projects.pendingMutations, 0)
         XCTAssertFalse(app.projects.isMutating)
     }

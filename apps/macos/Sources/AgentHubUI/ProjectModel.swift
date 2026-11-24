@@ -15,7 +15,6 @@ public final class ProjectModel {
 
     private let session: SessionModel
     private let activity: ActivityModel?
-    private var mutationID = 0
 
     public init(session: SessionModel, activity: ActivityModel? = nil) {
         self.session = session
@@ -41,7 +40,7 @@ public final class ProjectModel {
         return await mutate(action: "device.create") {
             try await api.createDevice(
                 CreateDeviceRequest(name: name),
-                idempotencyKey: SessionModel.idempotencyKey()
+                idempotencyKey: session.runtime.idempotencyKey()
             )
         } apply: { device in
             self.createdDevices.removeAll { $0.id == device.id }
@@ -59,7 +58,7 @@ public final class ProjectModel {
         return await mutate(action: "project.create") {
             try await api.createProject(
                 CreateProjectRequest(name: name, repositoryHint: hint?.isEmpty == true ? nil : hint),
-                idempotencyKey: SessionModel.idempotencyKey()
+                idempotencyKey: session.runtime.idempotencyKey()
             )
         } apply: { project in
             self.projects.removeAll { $0.id == project.id }
@@ -93,7 +92,7 @@ public final class ProjectModel {
                     localInstanceId: localInstanceID,
                     baseGeneration: baseGeneration
                 ),
-                idempotencyKey: SessionModel.idempotencyKey()
+                idempotencyKey: session.runtime.idempotencyKey()
             )
         } apply: { mapping in
             self.deviceProjects.removeAll { $0.id == mapping.id }
@@ -143,7 +142,7 @@ public final class ProjectModel {
                     runtimeVerified: runtimeVerified,
                     capabilitiesDigest: capabilitiesDigest
                 ),
-                idempotencyKey: SessionModel.idempotencyKey()
+                idempotencyKey: session.runtime.idempotencyKey()
             )
         } apply: { profile in
             self.profiles.removeAll { $0.deviceId == profile.deviceId && $0.id == profile.id }
@@ -157,19 +156,18 @@ public final class ProjectModel {
         operation: () async throws -> T,
         apply: (T) -> Void
     ) async -> T? {
-        mutationID += 1
-        let request = mutationID
+        let epoch = session.sessionEpoch
         pendingMutations += 1
         failure = nil
         defer { pendingMutations -= 1 }
         do {
             let value = try await operation()
-            guard mutationID == request else { return nil }
+            guard session.sessionEpoch == epoch else { return nil }
             apply(value)
             activity?.record(action: action, summary: "服务端已确认。", resourceID: resourceID, outcome: .succeeded)
             return value
         } catch {
-            guard mutationID == request else { return nil }
+            guard session.sessionEpoch == epoch else { return nil }
             let presented = HubFailureMap.present(error)
             failure = presented
             activity?.record(

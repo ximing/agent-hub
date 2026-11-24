@@ -17,6 +17,8 @@ public enum HubFocusTarget: Equatable, Sendable {
 public enum SessionPhase: Equatable, Sendable {
     case signedOut
     case loading
+    case readingCredential
+    case validatingMe
     case ready
     case failed
 }
@@ -33,19 +35,106 @@ public final class SessionModel {
     public private(set) var lastLoginDisplayName: String?
     public private(set) var lastLoginFieldNames: [String] = []
     public private(set) var api: (any HubAPI)?
+    public private(set) var accountID: String?
+    /// Server device id recorded for this Mac, service, and account. Nil when no installation store is configured.
+    public private(set) var thisDeviceID: String?
+    public private(set) var sessionEpoch: UInt64 = 0
+    public private(set) var persistence: CredentialPersistenceState = .memoryOnly
+    /// Called synchronously before replacing the account context. The GUI first
+    /// obtains draft transition admission; no credential is exposed here.
+    public var onSessionChange: (@MainActor () -> Void)?
 
     private let makeClient: @MainActor (String?) -> any HubAPI
+    public let runtime: RuntimeDependencies
+    private let profileRead = ReadTaskSlot()
+    private let credentials: SessionCredentialConfiguration?
+    let installationStore: LocalInstallationStore?
+    private var currentCredential: (key: CredentialKey, version: ExpectedCredentialVersion)?
+    private var didAttemptRestore = false
 
-    public init(makeClient: @escaping @MainActor (String?) -> any HubAPI) {
+    public init(
+        runtime: RuntimeDependencies = .live,
+        credentials: SessionCredentialConfiguration? = nil,
+        installationStore: LocalInstallationStore? = nil,
+        makeClient: @escaping @MainActor (String?) -> any HubAPI
+    ) {
+        self.runtime = runtime
         self.makeClient = makeClient
+        self.credentials = credentials
+        self.installationStore = installationStore
     }
 
     public var presentsSuccess: Bool {
         phase == .ready && authenticated
     }
 
+    public var isBusy: Bool { phase == .loading || phase == .readingCredential || phase == .validatingMe }
+
+    public var rememberedServiceURL: String? { credentials?.serviceURL.absoluteString }
+
+    public func restoreIfNeeded() async {
+        guard !didAttemptRestore else { return }
+        await restore()
+    }
+
+    /// A retry uses the same chosen account, never enumeration or PAT issuance.
+    public func restore() async {
+        didAttemptRestore = true
+        let epoch = beginSessionChange()
+        guard let credentials,
+              let id = credentials.preferences.lastAccountID(service: credentials.service),
+              let key = try? CredentialKey(serviceURL: credentials.serviceURL, accountID: id),
+              !credentials.preferences.isAutomaticRestoreDisabled(key) else { return }
+        phase = .readingCredential
+        await credentials.store.activateEpoch(epoch)
+        guard isCurrent(epoch) else { settleCancellation(epoch); return }
+        var readVersion: UUID?
+        do {
+            let stored = try await credentials.store.read(key)
+            try checkCurrent(epoch)
+            guard let stored else { phase = .signedOut; return }
+            readVersion = stored.credentialVersion
+            currentCredential = (key, .equals(stored.credentialVersion))
+            phase = .validatingMe
+            let client = makeClient(stored.token)
+            let profile = try await readProfile(client, epoch: epoch)
+            try checkCurrent(epoch)
+            guard profile.account.id.raw == key.accountID else {
+                credentials.preferences.disableAutomaticRestore(key)
+                fail(code: "ACCOUNT_MISMATCH", message: "凭据所属账户与选择不符，已停止自动恢复。请显式登录。")
+                return
+            }
+            if let installationStore {
+                thisDeviceID = try installationStore.deviceID(serviceURL: credentials.serviceURL.absoluteString, accountID: key.accountID)
+            }
+            persistence = .persisted
+            publish(profile, client: client)
+        } catch {
+            guard sessionEpoch == epoch else { return }
+            if HubFailureMap.isCancellation(error) || Task.isCancelled { settleCancellation(epoch); return }
+            let presented = sessionFailure(error)
+            if presented.status == 401, let readVersion {
+                // Store repeats both guards inside its serial mutation boundary.
+                do {
+                    let result = try await credentials.store.remove(key, epoch: epoch, expectedVersion: .equals(readVersion))
+                    try checkCurrent(epoch)
+                    if result == .superseded { phase = .signedOut; return }
+                } catch {
+                    guard isCurrent(epoch) else { settleCancellation(epoch); return }
+                    persistence = .cleanupIncomplete
+                }
+                guard isCurrent(epoch) else { settleCancellation(epoch); return }
+                credentials.preferences.disableAutomaticRestore(key)
+            }
+            failure = presented
+            phase = .failed
+        }
+    }
+
     /// Password is a parameter only. It is not stored on the model.
     public func signIn(displayName: String, password: String) async {
+        didAttemptRestore = true
+        let epoch = beginSessionChange()
         phase = .loading
         failure = nil
         authenticated = false
@@ -62,29 +151,191 @@ public final class SessionModel {
             )
             return
         }
+        if let credentials { await credentials.store.activateEpoch(epoch) }
+        guard isCurrent(epoch) else { settleCancellation(epoch); return }
         let request = LoginRequest(displayName: trimmedName, password: password)
         recordLoginFields(request)
         do {
             let anonymous = makeClient(nil)
             let loggedIn = try await anonymous.login(request)
+            try checkCurrent(epoch)
             let session = makeClient(loggedIn.token)
+            let key = runtime.idempotencyKey()
+            let deviceID = try await resolveThisDevice(sessionClient: session, epoch: epoch)
+            try checkCurrent(epoch)
             let issued = try await session.issueAccessToken(
-                IssueAccessTokenBody(deviceId: nil, label: "agent-hub-macos"),
-                idempotencyKey: Self.idempotencyKey()
+                IssueAccessTokenBody(deviceId: deviceID, label: "agent-hub-macos"),
+                idempotencyKey: key
             )
+            try checkCurrent(epoch)
             let pat = makeClient(issued.token)
-            let profile = try await pat.me()
-            api = pat
-            accountName = profile.account.displayName
-            devices = profile.devices
-            authenticated = true
-            phase = .ready
+            let profile = try await readProfile(pat, epoch: epoch)
+            try checkCurrent(epoch)
+            if let credentials {
+                let key = try CredentialKey(serviceURL: credentials.serviceURL, accountID: profile.account.id.raw)
+                do {
+                    let existing = try await credentials.store.read(key)
+                    try checkCurrent(epoch)
+                    let expected: ExpectedCredentialVersion = existing.map { .equals($0.credentialVersion) } ?? .absent
+                    currentCredential = (key, expected)
+                    let item = StoredCredential(token: issued.token)
+                    let saved = try await credentials.store.save(item, for: key, epoch: epoch, expectedVersion: expected)
+                    try checkCurrent(epoch)
+                    guard saved == .applied else { phase = .signedOut; return }
+                    currentCredential = (key, .equals(item.credentialVersion))
+                    persistence = .persisted
+                } catch {
+                    try checkCurrent(epoch)
+                    persistence = .notPersisted
+                    failure = PresentedFailure(code: "CREDENTIAL_NOT_SAVED", message: "本次登录可用，但凭据未持久化。请稍后显式重新登录以重试保存。", status: nil)
+                    // Preserve any previous PAT; never delete before a replacement save.
+                    if currentCredential == nil { currentCredential = (key, .absent) }
+                }
+                try checkCurrent(epoch)
+                credentials.preferences.didSignIn(key)
+            }
+            try checkCurrent(epoch)
+            publish(profile, client: pat)
         } catch {
+            guard self.sessionEpoch == epoch else { return }
             api = nil
             authenticated = false
-            phase = .failed
-            failure = HubFailureMap.present(error)
+            failure = (HubFailureMap.isCancellation(error) || Task.isCancelled) ? nil : sessionFailure(error)
+            phase = failure == nil ? .signedOut : .failed
         }
+    }
+
+    /// Invalidates in-flight session publication; credential lifecycle belongs to the session coordinator.
+    public func cancelReads() {
+        sessionEpoch += 1
+        profileRead.cancel()
+        if isBusy { phase = .signedOut }
+        if let credentials {
+            let epoch = sessionEpoch
+            Task { await credentials.store.activateEpoch(epoch) }
+        }
+    }
+
+    /// Local sign-out. This does not revoke the PAT on the server.
+    public func logout() async {
+        let old = currentCredential
+        let selected = credentials.flatMap { config in
+            config.preferences.lastAccountID(service: config.service).flatMap {
+                try? CredentialKey(serviceURL: config.serviceURL, accountID: $0)
+            }
+        }
+        let epoch = beginSessionChange()
+        didAttemptRestore = true
+        guard let credentials, let key = old?.key ?? selected else { return }
+        credentials.preferences.disableAutomaticRestore(key)
+        await credentials.store.activateEpoch(epoch)
+        guard isCurrent(epoch) else { settleCancellation(epoch); return }
+        do {
+            let expected: ExpectedCredentialVersion
+            if let old { expected = old.version }
+            else {
+                let stored = try await credentials.store.read(key)
+                try checkCurrent(epoch)
+                expected = stored.map { .equals($0.credentialVersion) } ?? .absent
+            }
+            let result = try await credentials.store.remove(key, epoch: epoch, expectedVersion: expected)
+            try checkCurrent(epoch)
+            if result == .superseded { cleanupFailed(); return }
+        } catch {
+            guard isCurrent(epoch) else { settleCancellation(epoch); return }
+            cleanupFailed()
+        }
+    }
+
+    private func beginSessionChange() -> UInt64 {
+        cancelReads()
+        onSessionChange?()
+        api = nil; authenticated = false; accountName = nil; accountID = nil
+        devices = []; thisDeviceID = nil; failure = nil; currentCredential = nil
+        persistence = .memoryOnly
+        phase = .signedOut
+        return sessionEpoch
+    }
+
+    private func isCurrent(_ epoch: UInt64) -> Bool { sessionEpoch == epoch && !Task.isCancelled }
+    private func checkCurrent(_ epoch: UInt64) throws {
+        guard isCurrent(epoch) else { throw CancellationError() }
+    }
+    private func settleCancellation(_ epoch: UInt64) {
+        guard sessionEpoch == epoch else { return }
+        phase = .signedOut; failure = nil
+    }
+    /// Reuses the device id stored for this Mac. Creates one server device when the record is missing.
+    private func resolveThisDevice(sessionClient: any HubAPI, epoch: UInt64) async throws -> String? {
+        guard let installationStore, let credentials else { return nil }
+        let profile = try await readProfile(sessionClient, epoch: epoch)
+        try checkCurrent(epoch)
+        let accountID = profile.account.id.raw
+        let serviceURL = credentials.serviceURL.absoluteString
+        if let existing = try installationStore.deviceID(serviceURL: serviceURL, accountID: accountID),
+           profile.devices.contains(where: { $0.id.raw == existing }) {
+            thisDeviceID = existing
+            return existing
+        }
+        let created = try await sessionClient.createDevice(
+            CreateDeviceRequest(name: Self.machineDeviceName()),
+            idempotencyKey: runtime.idempotencyKey()
+        )
+        try checkCurrent(epoch)
+        try installationStore.record(serviceURL: serviceURL, accountID: accountID, deviceID: created.id.raw)
+        thisDeviceID = created.id.raw
+        return created.id.raw
+    }
+
+    public func revokeThisDeviceCredential() async {
+        guard phase == .ready, let deviceID = thisDeviceID, let api else { return }
+        do {
+            _ = try await api.revokeDeviceCredential(deviceId: deviceID)
+            await logout()
+        } catch {
+            guard !HubFailureMap.isCancellation(error), !Task.isCancelled else { return }
+            failure = sessionFailure(error)
+        }
+    }
+
+    private static func machineDeviceName() -> String {
+        let host = ProcessInfo.processInfo.hostName.trimmingCharacters(in: .whitespacesAndNewlines)
+        let name = host.isEmpty ? "Mac" : host
+        return String(name.prefix(200))
+    }
+
+    private func publish(_ profile: Me, client: any HubAPI) {
+        api = client; accountID = profile.account.id.raw
+        accountName = profile.account.displayName; devices = profile.devices
+        authenticated = true; phase = .ready
+    }
+    private func readProfile(_ client: any HubAPI, epoch: UInt64) async throws -> Me {
+        let read = profileRead.start { try await client.me() }
+        defer { profileRead.finish(read.id) }
+        return try await read.value { [weak self] in
+            guard let self, self.sessionEpoch == epoch, self.profileRead.isCurrent(read.id) else { return }
+            self.cancelReads()
+        }
+    }
+    private func fail(code: String, message: String) {
+        failure = PresentedFailure(code: code, message: message, status: nil)
+        phase = .failed
+    }
+    private func cleanupFailed() {
+        persistence = .cleanupIncomplete
+        failure = PresentedFailure(code: "CREDENTIAL_CLEANUP_INCOMPLETE", message: "已本地退出，但钥匙串清理未完成。残留凭据不会自动恢复；这不是远端吊销。", status: nil)
+    }
+    private func sessionFailure(_ error: Error) -> PresentedFailure {
+        if let error = error as? CredentialStoreError {
+            switch error {
+            case .locked: return PresentedFailure(code: "KEYCHAIN_LOCKED", message: "钥匙串暂不可用。解锁后重试恢复。", status: nil)
+            case .denied: return PresentedFailure(code: "KEYCHAIN_DENIED", message: "钥匙串访问被拒绝。允许访问后重试恢复。", status: nil)
+            default: return PresentedFailure(code: "KEYCHAIN_UNAVAILABLE", message: "无法读取已保存的凭据。可重试或显式登录。", status: nil)
+            }
+        }
+        // Do not surface arbitrary server/transport descriptions that may echo a secret.
+        let mapped = HubFailureMap.present(error)
+        return PresentedFailure(code: mapped.code, message: mapped.status == 401 ? "凭据已失效，请重新登录。" : "无法验证会话，请检查服务连接后重试。", status: mapped.status)
     }
 
     func registerCreatedDevice(_ device: Device) {
@@ -106,7 +357,7 @@ public final class SessionModel {
     }
 
     public static func idempotencyKey() -> String {
-        UUID().uuidString
+        RuntimeDependencies.live.idempotencyKey()
     }
 }
 
@@ -121,8 +372,8 @@ public enum BrowserPhase: Equatable, Sendable {
 @MainActor
 @Observable
 public final class AssetBrowserModel {
-    public var kind: AssetKind = .prompt
-    public var query = ""
+    public var kind: AssetKind = .prompt { didSet { if oldValue != kind { cancelReads(); nextCursor = nil } } }
+    public var query = "" { didSet { if oldValue != query { cancelReads(); nextCursor = nil } } }
     public var selectedID: String?
     public private(set) var assets: [Asset] = []
     public private(set) var nextCursor: String?
@@ -130,9 +381,36 @@ public final class AssetBrowserModel {
     public private(set) var failure: PresentedFailure?
     public private(set) var lastQuery: AssetListQuery?
 
+    public private(set) var updatingFavoriteIDs: Set<String> = []
+
+    /// Patch only the favorite field; preserve unsaved editor drafts and other metadata.
+    @discardableResult
+    public func setFavorite(assetID: String, favorite: Bool) async -> Bool {
+        guard let api = session.api, !updatingFavoriteIDs.contains(assetID) else { return false }
+        updatingFavoriteIDs.insert(assetID)
+        defer { updatingFavoriteIDs.remove(assetID) }
+        do {
+            let updated = try await api.updateAsset(
+                id: assetID, request: UpdateAssetRequest(favorite: favorite),
+                idempotencyKey: session.runtime.idempotencyKey()
+            )
+            cancelReads()
+            if let index = assets.firstIndex(where: { $0.id.raw == assetID }) {
+                assets[index] = updated
+            }
+            failure = nil
+            return true
+        } catch {
+            failure = HubFailureMap.present(error)
+            return false
+        }
+    }
+
     private let session: SessionModel
     private let activity: ActivityModel?
     private var requestID = 0
+    private let reads = ReadTaskSlot()
+    private var pageIdentity: (kind: AssetKind, query: String)?
 
     public init(session: SessionModel, activity: ActivityModel? = nil) {
         self.session = session
@@ -154,11 +432,19 @@ public final class AssetBrowserModel {
     }
 
     public func loadMore() async {
-        guard let nextCursor else { return }
+        guard let nextCursor, pageIdentity?.kind == kind,
+              pageIdentity?.query == query.trimmingCharacters(in: .whitespacesAndNewlines) else { return }
         await fetch(cursor: nextCursor, appending: true, preservingOnFailure: false)
     }
 
+    public func cancelReads() {
+        requestID += 1
+        reads.cancel()
+        if phase == .loading { phase = assets.isEmpty ? .idle : .ready }
+    }
+
     private func fetch(cursor: String?, appending: Bool, preservingOnFailure: Bool) async {
+        reads.cancel()
         requestID += 1
         let request = requestID
         let requestedKind = kind
@@ -185,9 +471,18 @@ public final class AssetBrowserModel {
             cursor: cursor
         )
         lastQuery = listQuery
+        let read = reads.start { try await api.listAssets(listQuery) }
+        defer {
+            reads.finish(read.id)
+            if requestID == request, phase == .loading { phase = assets.isEmpty ? .idle : .ready }
+        }
         do {
-            let page = try await api.listAssets(listQuery)
+            let page = try await read.value { [weak self] in
+                guard let self, self.requestID == request, self.reads.isCurrent(read.id) else { return }
+                self.cancelReads()
+            }
             guard requestID == request, kind == requestedKind,
+                  reads.isCurrent(read.id),
                   query.trimmingCharacters(in: .whitespacesAndNewlines) == trimmed
             else { return }
             if appending {
@@ -196,6 +491,7 @@ public final class AssetBrowserModel {
                 assets = page.items
             }
             nextCursor = page.nextCursor?.raw
+            pageIdentity = (requestedKind, trimmed)
             phase = assets.isEmpty ? .empty : .ready
             if let selectedID, !assets.contains(where: { $0.id.raw == selectedID }) {
                 self.selectedID = nil
@@ -209,6 +505,10 @@ public final class AssetBrowserModel {
             guard requestID == request, kind == requestedKind,
                   query.trimmingCharacters(in: .whitespacesAndNewlines) == trimmed
             else { return }
+            if HubFailureMap.isCancellation(error) {
+                phase = assets.isEmpty ? .idle : .ready
+                return
+            }
             if !appending, !preservingOnFailure {
                 assets = []
             }
@@ -367,7 +667,7 @@ public final class PromptDraftModel {
                     favorite: false,
                     source: nil
                 ),
-                idempotencyKey: SessionModel.idempotencyKey()
+                idempotencyKey: session.runtime.idempotencyKey()
             )
             assetID = asset.id.raw
             let content = Self.promptContent(
@@ -381,7 +681,7 @@ public final class PromptDraftModel {
                     baseRevisionId: asset.headRevisionId?.raw,
                     content: content
                 ),
-                idempotencyKey: SessionModel.idempotencyKey()
+                idempotencyKey: session.runtime.idempotencyKey()
             )
             revisionSaved = true
             activity?.record(
@@ -445,6 +745,7 @@ public final class RevisionListModel {
     private let session: SessionModel?
     private let activity: ActivityModel?
     private var requestID = 0
+    private let reads = ReadTaskSlot()
 
     public var presentsSuccess: Bool {
         phase == .ready && !visible.isEmpty && failure == nil
@@ -465,7 +766,7 @@ public final class RevisionListModel {
         let normalized = assetID?.trimmingCharacters(in: .whitespacesAndNewlines)
         let selected = normalized?.isEmpty == true ? nil : normalized
         if self.assetID != selected {
-            requestID += 1
+            cancelReads()
             self.assetID = selected
             nextCursor = nil
             failure = nil
@@ -495,7 +796,7 @@ public final class RevisionListModel {
     /// A create response is only an immediate supplement; the next load replaces it with server history.
     public func record(_ revision: Revision) {
         if assetID == nil || assetID == revision.assetId.raw {
-            requestID += 1
+            cancelReads()
         }
         revisions.removeAll { $0.id.raw == revision.id.raw }
         revisions.append(revision)
@@ -509,6 +810,9 @@ public final class RevisionListModel {
     }
 
     private func fetch(cursor: String?, appending: Bool, preservingOnFailure: Bool) async {
+        reads.cancel()
+        requestID += 1
+        let request = requestID
         guard let assetID, !assetID.isEmpty else {
             phase = .failed
             failure = PresentedFailure(code: "INVALID_REQUEST", message: "先选择一个资产。", status: nil)
@@ -520,8 +824,6 @@ public final class RevisionListModel {
             failure = PresentedFailure(code: "MISSING_CREDENTIAL", message: "未登录。", status: nil)
             return
         }
-        requestID += 1
-        let request = requestID
         if !appending, !preservingOnFailure {
             removeRevisions(for: assetID)
             nextCursor = nil
@@ -530,8 +832,16 @@ public final class RevisionListModel {
         failure = nil
         let pageQuery = PageQuery(cursor: cursor)
         lastQuery = pageQuery
+        let read = reads.start { try await api.listRevisions(assetId: assetID, query: pageQuery) }
+        defer {
+            reads.finish(read.id)
+            if requestID == request, phase == .loading { phase = visible.isEmpty ? .idle : .ready }
+        }
         do {
-            let page = try await api.listRevisions(assetId: assetID, query: pageQuery)
+            let page = try await read.value { [weak self] in
+                guard let self, self.requestID == request, self.reads.isCurrent(read.id) else { return }
+                self.cancelReads()
+            }
             guard requestID == request, self.assetID == assetID else { return }
             if !appending { removeRevisions(for: assetID) }
             revisions.append(contentsOf: page.items)
@@ -545,6 +855,10 @@ public final class RevisionListModel {
             )
         } catch {
             guard requestID == request, self.assetID == assetID else { return }
+            if HubFailureMap.isCancellation(error) {
+                phase = visible.isEmpty ? .idle : .ready
+                return
+            }
             phase = preservingOnFailure && !visible.isEmpty ? .ready : .failed
             let presented = HubFailureMap.present(error)
             failure = presented
@@ -560,6 +874,12 @@ public final class RevisionListModel {
 
     private func removeRevisions(for assetID: String) {
         revisions.removeAll { $0.assetId.raw == assetID }
+    }
+
+    public func cancelReads() {
+        requestID += 1
+        reads.cancel()
+        if phase == .loading { phase = visible.isEmpty ? .idle : .ready }
     }
 }
 
@@ -583,6 +903,8 @@ public final class BindingModel {
     public private(set) var currentBinding: Binding?
     public private(set) var failure: PresentedFailure?
     public private(set) var attempted = false
+    public private(set) var subscriptionID: String?
+    public private(set) var subscriptionStatus = ""
 
     /// A binding record, subscription or deployment plan is not an install.
     public var installed: Bool { false }
@@ -592,6 +914,9 @@ public final class BindingModel {
     private let session: SessionModel
     private let activity: ActivityModel?
     private var requestID = 0
+    private let reads = ReadTaskSlot()
+    public private(set) var pendingMutations = 0
+    public private(set) var confirmedBindings: [String: Binding] = [:]
 
     public init(session: SessionModel, activity: ActivityModel? = nil) {
         self.session = session
@@ -606,8 +931,9 @@ public final class BindingModel {
 
     /// Creates only a binding. Pinned defaults to `headRevisionID`, then to a real `GET asset` Head lookup.
     public func submit(assetID: String?, headRevisionID: String?) async {
-        requestID += 1
-        let request = requestID
+        cancelReads()
+        pendingMutations += 1
+        defer { pendingMutations -= 1 }
         attempted = true
         accepted = false
         bindingID = nil
@@ -621,6 +947,10 @@ public final class BindingModel {
             fail(PresentedFailure(code: "INVALID_REQUEST", message: "先选择一个资产。", status: nil), action: "binding.create")
             return
         }
+        let requestedScope = scope
+        let requestedProjectID = projectID.trimmingCharacters(in: .whitespacesAndNewlines)
+        let requestedProduct = product
+        let requestedEntry = nativeEntry
         do {
             let selector = try await resolveSelector(
                 api: api,
@@ -628,22 +958,21 @@ public final class BindingModel {
                 headRevisionID: headRevisionID,
                 mode: revisionMode
             )
-            guard requestID == request else { return }
-            let project = projectID.trimmingCharacters(in: .whitespacesAndNewlines)
             let body = BindingCreateRequest(
                 assetId: assetID,
-                scope: scope,
-                projectId: scope == "user" ? nil : (project.isEmpty ? nil : project),
+                scope: requestedScope,
+                projectId: requestedScope == "user" ? nil : (requestedProjectID.isEmpty ? nil : requestedProjectID),
                 targets: [
-                    BindingTargetBody(product: product, surface: scope, nativeEntry: nativeEntry),
+                    BindingTargetBody(product: requestedProduct, surface: requestedScope, nativeEntry: requestedEntry),
                 ],
                 revisionSelector: selector,
                 enabled: true,
                 generation: "0",
                 requiredSemantics: nil
             )
-            let binding = try await api.createBinding(body, idempotencyKey: SessionModel.idempotencyKey())
-            guard requestID == request else { return }
+            let binding = try await api.createBinding(body, idempotencyKey: session.runtime.idempotencyKey())
+            cancelReads()
+            confirmedBindings[binding.id.raw] = binding
             accepted = true
             bindingID = binding.id.raw
             currentBinding = binding
@@ -654,9 +983,52 @@ public final class BindingModel {
                 outcome: .succeeded
             )
         } catch {
-            guard requestID == request else { return }
             accepted = false
             fail(HubFailureMap.present(error), action: "binding.create", resourceID: assetID)
+        }
+    }
+
+    /// Subscribes this Mac to the accepted binding. A subscription is not an installation.
+    public func subscribeThisDevice() async {
+        guard let api = session.api else {
+            fail(PresentedFailure(code: "MISSING_CREDENTIAL", message: "未登录。", status: nil), action: "subscription.put")
+            return
+        }
+        guard accepted, let bindingID, let binding = currentBinding else {
+            fail(PresentedFailure(code: "INVALID_REQUEST", message: "尚未创建绑定。", status: nil), action: "subscription.put")
+            return
+        }
+        guard let deviceID = session.thisDeviceID else {
+            fail(PresentedFailure(code: "PRECONDITION_FAILED", message: "本机还没有设备记录。", status: nil), action: "subscription.put")
+            return
+        }
+        pendingMutations += 1
+        defer { pendingMutations -= 1 }
+        failure = nil
+        do {
+            let subscription = try await api.putSubscription(
+                deviceId: deviceID,
+                bindingId: bindingID,
+                request: SubscriptionBody(
+                    baseGeneration: binding.generation.raw,
+                    localInstanceIds: [deviceID],
+                    enabled: true,
+                    tombstone: false
+                ),
+                idempotencyKey: session.runtime.idempotencyKey()
+            )
+            subscriptionID = subscription.id.raw
+            subscriptionStatus = "已订阅到此 Mac；这不是安装。"
+            activity?.record(
+                action: "subscription.put",
+                summary: subscriptionStatus,
+                resourceID: subscription.id.raw,
+                outcome: .succeeded
+            )
+        } catch {
+            subscriptionID = nil
+            subscriptionStatus = ""
+            fail(HubFailureMap.present(error), action: "subscription.put", resourceID: bindingID)
         }
     }
 
@@ -671,12 +1043,18 @@ public final class BindingModel {
             fail(PresentedFailure(code: "INVALID_REQUEST", message: "先提供 Binding ID。", status: nil), action: "binding.load")
             return nil
         }
-        requestID += 1
+        cancelReads()
         let request = requestID
+        let read = reads.start { try await api.binding(id: id) }
+        defer { reads.finish(read.id) }
         failure = nil
         do {
-            let binding = try await api.binding(id: id)
+            let binding = try await read.value { [weak self] in
+                guard let self, self.requestID == request, self.reads.isCurrent(read.id) else { return }
+                self.cancelReads()
+            }
             guard requestID == request else { return nil }
+            confirmedBindings[binding.id.raw] = binding
             currentBinding = binding
             bindingID = binding.id.raw
             accepted = binding.enabled
@@ -684,6 +1062,7 @@ public final class BindingModel {
             return binding
         } catch {
             guard requestID == request else { return nil }
+            if HubFailureMap.isCancellation(error) { return nil }
             fail(HubFailureMap.present(error), action: "binding.load", resourceID: id)
             return nil
         }
@@ -714,7 +1093,7 @@ public final class BindingModel {
             )
             revisionMode = mode
             pinnedRevisionID = selector.revisionId
-            return await patch(action: "binding.update") { generation in
+            return await patch(action: "binding.update", target: binding) { generation in
                 PatchBindingRequest(baseGeneration: generation, revisionSelector: selector)
             }
         } catch {
@@ -730,12 +1109,14 @@ public final class BindingModel {
             fail(saveBindingFailure(), action: "binding.delete")
             return nil
         }
-        requestID += 1
-        let request = requestID
+        cancelReads()
+        pendingMutations += 1
+        defer { pendingMutations -= 1 }
         failure = nil
         do {
-            let binding = try await api.deleteBinding(id: bindingID, idempotencyKey: SessionModel.idempotencyKey())
-            guard requestID == request else { return nil }
+            let binding = try await api.deleteBinding(id: bindingID, idempotencyKey: session.runtime.idempotencyKey())
+            cancelReads()
+            confirmedBindings[binding.id.raw] = binding
             currentBinding = binding
             accepted = false
             activity?.record(
@@ -746,7 +1127,6 @@ public final class BindingModel {
             )
             return binding
         } catch {
-            guard requestID == request else { return nil }
             fail(HubFailureMap.present(error), action: "binding.delete", resourceID: bindingID)
             return nil
         }
@@ -754,29 +1134,31 @@ public final class BindingModel {
 
     private func patch(
         action: String,
+        target: Binding? = nil,
         body: (String) -> PatchBindingRequest
     ) async -> Binding? {
-        guard let api = session.api, let binding = currentBinding else {
+        guard let api = session.api, let binding = target ?? currentBinding else {
             fail(saveBindingFailure(), action: action)
             return nil
         }
-        requestID += 1
-        let request = requestID
+        cancelReads()
+        pendingMutations += 1
+        defer { pendingMutations -= 1 }
         let generation = binding.generation.raw
         failure = nil
         do {
             let updated = try await api.patchBinding(
                 id: binding.id.raw,
                 request: body(generation),
-                idempotencyKey: SessionModel.idempotencyKey()
+                idempotencyKey: session.runtime.idempotencyKey()
             )
-            guard requestID == request else { return nil }
+            cancelReads()
+            confirmedBindings[updated.id.raw] = updated
             currentBinding = updated
             bindingID = updated.id.raw
             activity?.record(action: action, summary: "绑定已更新；未安装。", resourceID: updated.id.raw, outcome: .succeeded)
             return updated
         } catch {
-            guard requestID == request else { return nil }
             fail(HubFailureMap.present(error), action: action, resourceID: binding.id.raw)
             return nil
         }
@@ -803,6 +1185,11 @@ public final class BindingModel {
             }
             return RevisionSelectorBody(kind: "pinned", revisionId: revisionID)
         }
+    }
+
+    public func cancelReads() {
+        requestID += 1
+        reads.cancel()
     }
 
     private func saveBindingFailure() -> PresentedFailure {
@@ -845,8 +1232,10 @@ public final class DeployModel {
     public private(set) var installed = false
     public private(set) var statusTitle = "未安装"
     public private(set) var sandboxPath = ""
+    public private(set) var reviewedPlan: DeploymentPlan?
 
     private let session: SessionModel
+    private let reads = ReadTaskSlot()
 
     public init(session: SessionModel) {
         self.session = session
@@ -885,14 +1274,14 @@ public final class DeployModel {
                     rootIdentityDigest: digest,
                     discoveredReaders: []
                 ),
-                idempotencyKey: SessionModel.idempotencyKey()
+                idempotencyKey: session.runtime.idempotencyKey()
             )
             beginAttempted = true
             do {
                 let began = try await api.beginDeployment(
                     planId: plan.id.raw,
                     request: Self.beginBody(for: plan),
-                    idempotencyKey: SessionModel.idempotencyKey()
+                    idempotencyKey: session.runtime.idempotencyKey()
                 )
                 phase = .notExecuted
                 serverMessage = "begin 返回阶段 \(began.phase.raw)。本地部署执行未接通，不能当作已安装。"
@@ -902,6 +1291,119 @@ public final class DeployModel {
                 serverCode = presented.code
                 serverMessage = presented.message
             }
+        } catch {
+            let presented = HubFailureMap.present(error)
+            phase = .refused
+            serverCode = presented.code
+            serverMessage = presented.message
+        }
+    }
+
+    /// Creates a plan and stops. Begin, download, and sandbox writes stay separate.
+    public func previewPlan(asset: Asset?) async {
+        phase = .loading
+        serverCode = nil
+        serverMessage = ""
+        installed = false
+        statusTitle = "未安装"
+        planAttempted = false
+        beginAttempted = false
+        reviewedPlan = nil
+        guard let api = session.api else {
+            phase = .refused
+            serverCode = "MISSING_CREDENTIAL"
+            serverMessage = "未登录。"
+            return
+        }
+        guard let deviceID = session.thisDeviceID ?? session.devices.first?.id.raw else {
+            phase = .refused
+            serverCode = "PRECONDITION_FAILED"
+            serverMessage = "登录后没有设备。先重新登录再生成计划。"
+            return
+        }
+        let body: CreateDeploymentPlanBody
+        if let asset {
+            guard case let .known(kind) = asset.kind else {
+                phase = .refused
+                serverCode = "UNSUPPORTED"
+                serverMessage = "未知资产类型，没有安装文件。"
+                return
+            }
+            guard let target = Self.debugTarget(kind: kind, slug: asset.slug) else {
+                phase = .refused
+                serverCode = "UNSUPPORTED"
+                serverMessage = "Prompt 只复制正文，不会安装到客户端。"
+                return
+            }
+            do {
+                let sandbox = try Self.sandboxLayout()
+                sandboxPath = sandbox.projectRoot.path
+                body = CreateDeploymentPlanBody(
+                    deviceId: deviceID,
+                    localInstanceId: deviceID,
+                    targetGroupId: "debug-\(asset.slug)",
+                    logicalPath: LogicalPathBody(root: target.root, relativePath: target.relative),
+                    expectedExistingState: .absent(),
+                    localMappingGeneration: "0",
+                    rootIdentityDigest: try RootIdentity.hex(layout: sandbox),
+                    discoveredReaders: ["claude"]
+                )
+            } catch {
+                phase = .refused
+                serverCode = "INVALID_REQUEST"
+                serverMessage = "调试沙盒目录无法准备。"
+                return
+            }
+        } else {
+            body = CreateDeploymentPlanBody(
+                deviceId: deviceID,
+                localInstanceId: deviceID,
+                targetGroupId: "t09-ui-group",
+                logicalPath: LogicalPathBody(root: "agentsProjectSkills", relativePath: "ah-review"),
+                expectedExistingState: .absent(),
+                localMappingGeneration: "0",
+                rootIdentityDigest: String(repeating: "0", count: 64),
+                discoveredReaders: []
+            )
+        }
+        planAttempted = true
+        do {
+            reviewedPlan = try await api.createDeploymentPlan(body, idempotencyKey: session.runtime.idempotencyKey())
+            phase = .notExecuted
+            serverMessage = "计划已生成，尚未 Begin，也未安装。"
+        } catch {
+            let presented = HubFailureMap.present(error)
+            phase = .refused
+            serverCode = presented.code
+            serverMessage = presented.message
+        }
+    }
+
+    /// Begins only the plan from `previewPlan`. Success is not an installation.
+    public func beginReviewedPlan() async {
+        guard let plan = reviewedPlan else {
+            phase = .refused
+            serverCode = "INVALID_REQUEST"
+            serverMessage = "先生成计划，再 Begin。"
+            return
+        }
+        guard let api = session.api else {
+            phase = .refused
+            serverCode = "MISSING_CREDENTIAL"
+            serverMessage = "未登录。"
+            return
+        }
+        beginAttempted = true
+        installed = false
+        statusTitle = "未安装"
+        do {
+            let began = try await api.beginDeployment(
+                planId: plan.id.raw,
+                request: Self.beginBody(for: plan),
+                idempotencyKey: session.runtime.idempotencyKey()
+            )
+            phase = .notExecuted
+            serverMessage = "begin 返回阶段 \(began.phase.raw)。本地部署执行未接通，不能当作已安装。"
         } catch {
             let presented = HubFailureMap.present(error)
             phase = .refused
@@ -943,6 +1445,7 @@ public final class DeployModel {
             serverMessage = "Prompt 只复制正文，不会安装到客户端。"
             return
         }
+        var activeReadID: Int?
         do {
             let binding = try await api.createBinding(
                 BindingCreateRequest(
@@ -955,7 +1458,7 @@ public final class DeployModel {
                     generation: "0",
                     requiredSemantics: nil
                 ),
-                idempotencyKey: SessionModel.idempotencyKey()
+                idempotencyKey: session.runtime.idempotencyKey()
             )
             _ = try await api.putSubscription(
                 deviceId: deviceID,
@@ -966,14 +1469,26 @@ public final class DeployModel {
                     enabled: true,
                     tombstone: false
                 ),
-                idempotencyKey: SessionModel.idempotencyKey()
+                idempotencyKey: session.runtime.idempotencyKey()
             )
-            let compile = try await api.compileAsset(assetId: asset.id.raw, idempotencyKey: SessionModel.idempotencyKey())
-            let finished = try await Self.waitForJob(api, id: compile.id.raw)
+            let compile = try await api.compileAsset(assetId: asset.id.raw, idempotencyKey: session.runtime.idempotencyKey())
+            let runtime = session.runtime
+            let polling = reads.start { try await JobPolling.waitForJob(api, id: compile.id.raw, runtime: runtime) }
+            activeReadID = polling.id
+            let finished: Job
+            do {
+                defer { reads.finish(polling.id) }
+                finished = try await polling.value { [weak self] in
+                    guard let self, self.reads.isCurrent(polling.id) else { return }
+                    self.cancelReads()
+                }
+                guard reads.isCurrent(polling.id) else { throw CancellationError() }
+                activeReadID = nil
+            }
             guard case .known(.succeeded) = finished.status else {
                 phase = .refused
-                serverCode = "PENDING_COMPILATION"
-                serverMessage = finished.lastError ?? "编译没有完成。"
+                serverCode = "COMPILATION_FAILED"
+                serverMessage = finished.lastError ?? "编译 Job 已失败。"
                 return
             }
             planAttempted = true
@@ -991,23 +1506,35 @@ public final class DeployModel {
                     rootIdentityDigest: digest,
                     discoveredReaders: ["claude"]
                 ),
-                idempotencyKey: SessionModel.idempotencyKey()
+                idempotencyKey: session.runtime.idempotencyKey()
             )
             beginAttempted = true
             let began = try await api.beginDeployment(
                 planId: plan.id.raw,
                 request: Self.beginBody(for: plan),
-                idempotencyKey: SessionModel.idempotencyKey()
+                idempotencyKey: session.runtime.idempotencyKey()
             )
             let revisionID = plan.ownerSet.first?.resolvedRevisionId.raw ?? asset.headRevisionId?.raw
             let downloaded: Data
             if let revisionID {
-                let remote = try await api.artifactURL(revisionId: revisionID)
-                let (data, response) = try await URLSession.shared.data(from: remote)
-                guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
-                    throw HubClientError.transport("artifact download failed")
+                let download = reads.start {
+                    let remote = try await api.artifactURL(revisionId: revisionID)
+                    try Task.checkCancellation()
+                    let result = try await NetworkSessionFactory.makeBoundedTransport(purpose: .artifact)
+                        .read(URLRequest(url: remote), budget: .artifactEnvelope)
+                    guard (200..<300).contains(result.response.statusCode) else {
+                        throw HubClientError.transport("artifact download failed")
+                    }
+                    return result.data
                 }
-                downloaded = data
+                activeReadID = download.id
+                defer { reads.finish(download.id) }
+                downloaded = try await download.value { [weak self] in
+                    guard let self, self.reads.isCurrent(download.id) else { return }
+                    self.cancelReads()
+                }
+                guard reads.isCurrent(download.id) else { throw CancellationError() }
+                activeReadID = nil
             } else {
                 downloaded = Data()
             }
@@ -1030,9 +1557,9 @@ public final class DeployModel {
                     layout: sandbox,
                     begin: .accepted(
                         attemptId: began.attemptId.raw,
-                        startBefore: ISO8601DateFormatter().date(from: began.startBefore.raw) ?? Date().addingTimeInterval(600)
+                        startBefore: ISO8601DateFormatter().date(from: began.startBefore.raw) ?? session.runtime.now().addingTimeInterval(600)
                     ),
-                    now: Date()
+                    now: session.runtime.now()
                 ),
                 payloads: payloads
             )
@@ -1042,6 +1569,25 @@ public final class DeployModel {
             serverCode = outcome.code
             serverMessage = "\(outcome.message) 调试目录：\(sandbox.projectRoot.path)。这不是已认证客户端里的安装。"
         } catch {
+            if let activeReadID, !reads.isCurrent(activeReadID) { return }
+            if let polling = error as? JobPollingError {
+                phase = .refused
+                switch polling {
+                case let .attemptsExhausted(_, status):
+                    serverCode = "JOB_POLLING_EXHAUSTED"
+                    serverMessage = "已查询 12 次，编译仍未到终态（\(status)）；未继续部署。"
+                case .responseMismatch:
+                    serverCode = "DECODING"
+                    serverMessage = "编译 Job 响应身份不匹配；未继续部署。"
+                }
+                return
+            }
+            if HubFailureMap.isCancellation(error) {
+                phase = .notExecuted
+                serverCode = "CANCELLED"
+                serverMessage = "操作已取消；已提交的写入需另行确认，尚未确认安装。"
+                return
+            }
             let presented = HubFailureMap.present(error)
             phase = .refused
             serverCode = presented.code
@@ -1051,17 +1597,14 @@ public final class DeployModel {
         }
     }
 
-    private static func waitForJob(_ api: LiveHubAPI, id: String) async throws -> Job {
-        var latest: Job?
-        for _ in 0..<12 {
-            let job = try await api.job(id: id)
-            latest = job
-            if case .known(.succeeded) = job.status { return job }
-            if case .known(.failed) = job.status { return job }
-            try await Task.sleep(nanoseconds: 1_000_000_000)
+    public func cancelReads() {
+        let wasReading = reads.isActive
+        reads.cancel()
+        if wasReading, phase == .loading {
+            phase = .notExecuted
+            serverCode = "CANCELLED"
+            serverMessage = "读取已取消；已提交的写入需另行确认，尚未确认安装。"
         }
-        if let latest { return latest }
-        throw HubClientError.transport("compile job was not found")
     }
 
     private static func debugTarget(kind: AssetKind, slug: String) -> (root: String, relative: String, entry: String)? {
@@ -1129,21 +1672,23 @@ public final class DeployModel {
 @Observable
 public final class AppModel {
     public let session: SessionModel
-    public let browser: AssetBrowserModel
-    public let prompt: PromptDraftModel
-    public let revisions: RevisionListModel
-    public let binding: BindingModel
-    public let deploy: DeployModel
-    public let editor: AssetEditorModel
-    public let promptUse: PromptUseModel
-    public let projects: ProjectModel
-    public let activity: ActivityModel
+    public private(set) var browser: AssetBrowserModel
+    public private(set) var prompt: PromptDraftModel
+    public private(set) var revisions: RevisionListModel
+    public private(set) var binding: BindingModel
+    public private(set) var deploy: DeployModel
+    public private(set) var editor: AssetEditorModel
+    public private(set) var promptUse: PromptUseModel
+    public private(set) var projects: ProjectModel
+    public private(set) var activity: ActivityModel
     public var assetEditor: AssetEditorModel { editor }
     public var focus: HubFocusTarget?
     public private(set) var focusToken = 0
 
-    public init(makeClient: @escaping @MainActor (String?) -> any HubAPI) {
-        let session = SessionModel(makeClient: makeClient)
+    public init(runtime: RuntimeDependencies = .live, credentials: SessionCredentialConfiguration? = nil,
+                installationStore: LocalInstallationStore? = nil,
+                makeClient: @escaping @MainActor (String?) -> any HubAPI) {
+        let session = SessionModel(runtime: runtime, credentials: credentials, installationStore: installationStore, makeClient: makeClient)
         self.session = session
         let activity = ActivityModel(session: session)
         self.activity = activity
@@ -1152,9 +1697,73 @@ public final class AppModel {
         revisions = RevisionListModel(session: session, activity: activity)
         binding = BindingModel(session: session, activity: activity)
         deploy = DeployModel(session: session)
+        let editor = AssetEditorModel(session: session, activity: activity)
+        self.editor = editor
+        promptUse = PromptUseModel(editor: editor)
+        projects = ProjectModel(session: session, activity: activity)
+        session.onSessionChange = { [weak self] in self?.invalidateAccountScope() }
+    }
+
+    /// Foreground sync. About every 5 seconds while the session is ready.
+    /// A reset cursor reloads desired state for this Mac before the asset list.
+    public func runForegroundSync() async {
+        while !Task.isCancelled {
+            if session.phase == .ready {
+                await pollSyncOnce()
+            }
+            do {
+                try await Task.sleep(nanoseconds: 5_000_000_000)
+            } catch {
+                return
+            }
+        }
+    }
+
+    private func pollSyncOnce() async {
+        guard let api = session.api, let accountID = session.accountID, let credentialsURL = session.rememberedServiceURL else { return }
+        let since: String
+        if let store = session.installationStore {
+            since = (try? store.syncCursor(serviceURL: credentialsURL, accountID: accountID)) ?? "0"
+        } else {
+            since = "0"
+        }
+        do {
+            let page = try await api.sync(since: since)
+            if let store = session.installationStore {
+                try? store.setSyncCursor(page.cursor.raw, serviceURL: credentialsURL, accountID: accountID)
+            }
+            if page.resetRequired, let deviceID = session.thisDeviceID {
+                _ = try? await api.desiredState(deviceId: deviceID)
+            }
+            if page.resetRequired || !page.changes.isEmpty {
+                await browser.load()
+            }
+        } catch is CancellationError {
+            return
+        } catch {
+            return
+        }
+    }
+
+    /// GUI admission happens before this boundary. New observable model identities
+    /// isolate late confirmed mutation results as well as canceled reads. RR12's
+    /// draft coordinator resolves model.editor dynamically and checks its UUID.
+    private func invalidateAccountScope() {
+        let kind = browser.kind
+        browser.cancelReads(); revisions.cancelReads(); binding.cancelReads()
+        deploy.cancelReads(); editor.cancelReads(); promptUse.cancelReads(); activity.cancelReads()
+        let activity = ActivityModel(session: session)
+        self.activity = activity
+        browser = AssetBrowserModel(session: session, activity: activity)
+        browser.kind = kind
+        prompt = PromptDraftModel(session: session, activity: activity)
+        revisions = RevisionListModel(session: session, activity: activity)
+        binding = BindingModel(session: session, activity: activity)
+        deploy = DeployModel(session: session)
         editor = AssetEditorModel(session: session, activity: activity)
         promptUse = PromptUseModel(editor: editor)
         projects = ProjectModel(session: session, activity: activity)
+        focus = nil
     }
 
     public func requestFocus(_ target: HubFocusTarget) {
@@ -1162,15 +1771,30 @@ public final class AppModel {
         focusToken += 1
     }
 
+    /// Explicit boundary for a later account/service coordinator. Confirmed mutations are not canceled here.
+    public func cancelReads() {
+        session.cancelReads()
+        browser.cancelReads()
+        revisions.cancelReads()
+        binding.cancelReads()
+        deploy.cancelReads()
+        editor.cancelReads()
+        promptUse.cancelReads()
+        activity.cancelReads()
+    }
+
     public func createPrompt() async {
         guard session.authenticated else { return }
+        let epoch = session.sessionEpoch
         let outcome = await prompt.create()
+        guard session.sessionEpoch == epoch else { return }
         if let revision = outcome.revision {
             revisions.record(revision)
         }
         browser.kind = .prompt
         browser.query = ""
         await browser.load()
+        guard session.sessionEpoch == epoch else { return }
         if let assetID = outcome.assetID {
             browser.selectedID = assetID
             revisions.open(assetID: assetID)
@@ -1179,8 +1803,10 @@ public final class AppModel {
 
     public func reloadKind(_ kind: AssetKind) async {
         guard session.authenticated else { return }
+        let epoch = session.sessionEpoch
         browser.kind = kind
         await browser.load()
+        guard session.sessionEpoch == epoch else { return }
         requestFocus(.search)
     }
 }

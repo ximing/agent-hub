@@ -19,15 +19,19 @@ public final class AssetEditorModel {
     public private(set) var revisionSaved = false
     public private(set) var baseConflict = false
     public private(set) var savedRevision: Revision?
+    /// A canceled refresh may retain ready data; consumers requiring a fresh response check this separately.
+    public private(set) var lastLoadSucceeded = false
 
-    public var title = ""
-    public var slug = ""
-    public var summary = ""
-    public var tagsText = ""
-    public var favorite = false
-    public var body = ""
+    public var title = "" { didSet { noteTextEdit(oldValue, title) } }
+    public var slug = "" { didSet { noteTextEdit(oldValue, slug) } }
+    public var summary = "" { didSet { noteTextEdit(oldValue, summary) } }
+    public var tagsText = "" { didSet { noteTextEdit(oldValue, tagsText) } }
+    public var favorite = false { didSet { if oldValue != favorite { noteDraftEdit() } } }
+    public var body = "" { didSet { noteTextEdit(oldValue, body) } }
     /// Complete server content for advanced editors. `body` is applied to the known textual content shapes on save.
-    public var content: JSONValue?
+    public var content: JSONValue? {
+        didSet { if DraftInputBytes.content(oldValue) != DraftInputBytes.content(content) { noteDraftEdit() } }
+    }
     /// GitHub skill root pasted into the skill editor. Import does not run until the button is used.
     public var githubSkillURL = ""
     public var selectedSkillPath = "SKILL.md"
@@ -38,6 +42,8 @@ public final class AssetEditorModel {
     private let session: SessionModel
     private let activity: ActivityModel?
     private var requestID = 0
+    private let reads = ReadTaskSlot()
+    private let intakeReads = ReadTaskSlot()
     private var saveCount = 0
     private var originalTitle = ""
     private var originalSlug = ""
@@ -48,6 +54,11 @@ public final class AssetEditorModel {
     private var originalContent: JSONValue?
     private var defaultSkillBody: String?
     private var skillDraft: SkillPackageDraft?
+    private var originalSkillFiles: [SkillPackageFile] = []
+    private var originalDefaultSkillBody: String?
+    private var draftSessionID = UUID()
+    private var draftVersion: UInt64 = 0
+    private var projectsDraft = false
 
     public init(
         session: SessionModel,
@@ -57,6 +68,11 @@ public final class AssetEditorModel {
         self.session = session
         self.activity = activity
         self.skillImporter = skillImporter ?? LiveSkillPackageImporter()
+    }
+
+    /// Copy/use reads share authentication and event reporting, never this editing session's drafts or selection.
+    func makeReadModel() -> AssetEditorModel {
+        AssetEditorModel(session: session, activity: activity)
     }
 
     /// Files currently in the skill draft. `body` is the root `SKILL.md` text.
@@ -88,20 +104,145 @@ public final class AssetEditorModel {
     }
 
     public var isDirty: Bool {
-        title != originalTitle || slug != originalSlug || summary != originalSummary ||
-            tagsText != originalTagsText || favorite != originalFavorite ||
-            body != originalBody || content != originalContent
+        metadataIsDirty || revisionIsDirty
+    }
+
+    private var metadataIsDirty: Bool {
+        DraftInputBytes.text(title) != DraftInputBytes.text(originalTitle) ||
+            DraftInputBytes.text(slug) != DraftInputBytes.text(originalSlug) ||
+            DraftInputBytes.text(summary) != DraftInputBytes.text(originalSummary) ||
+            DraftInputBytes.text(tagsText) != DraftInputBytes.text(originalTagsText) || favorite != originalFavorite
+    }
+
+    private var revisionIsDirty: Bool {
+        DraftInputBytes.text(body) != DraftInputBytes.text(originalBody) ||
+            DraftInputBytes.content(content) != DraftInputBytes.content(originalContent) ||
+            DraftInputBytes.files(skillFilesSnapshot()) != DraftInputBytes.files(originalSkillFiles)
+    }
+
+    public func captureTransitionDraft() -> AssetEditorTransitionSnapshot {
+        var bytes = Data()
+        for value in [assetID ?? "", baseRevisionID ?? "", asset?.kind.raw ?? "", draftKind?.rawValue ?? "",
+                      title, slug, summary, tagsText, body] {
+            DraftInputBytes.append(value, to: &bytes)
+        }
+        bytes.append(favorite ? 1 : 0)
+        bytes.append(DraftInputBytes.content(content))
+        bytes.append(DraftInputBytes.files(skillFilesSnapshot()))
+        return AssetEditorTransitionSnapshot(sessionID: draftSessionID, version: draftVersion, inputBytes: bytes)
+    }
+
+    /// Server projections may normalize a saved input. Only user edits advance
+    /// the version; creating an Asset does not replace the local draft session.
+    public func isCurrentTransitionDraft(_ snapshot: AssetEditorTransitionSnapshot) -> Bool {
+        snapshot.sessionID == draftSessionID && snapshot.version == draftVersion
+    }
+
+    @discardableResult
+    public func discardTransitionDraft(_ snapshot: AssetEditorTransitionSnapshot) -> Bool {
+        guard !isSaving, isCurrentTransitionDraft(snapshot) else { return false }
+        cancelReads()
+        requestID += 1
+        projectDraft {
+            title = originalTitle
+            slug = originalSlug
+            summary = originalSummary
+            tagsText = originalTagsText
+            favorite = originalFavorite
+            body = originalBody
+            content = originalContent
+            skillDraft = originalSkillFiles.isEmpty ? nil : SkillPackageDraft(
+                suggestedSlug: originalSlug, description: originalSummary, files: originalSkillFiles
+            )
+            defaultSkillBody = originalDefaultSkillBody
+        }
+        draftVersion &+= 1
+        failure = nil
+        baseConflict = false
+        return true
+    }
+
+    /// Explicit full-save proof. A returned Asset or ready phase alone is not
+    /// success. Writes are sequential and never retried or rolled back here.
+    public func saveForTransition(snapshot: AssetEditorTransitionSnapshot) async -> Bool {
+        guard !isSaving, captureTransitionDraft() == snapshot, !Task.isCancelled else { return false }
+        let createsRevision = draftKind != nil && !revisionSaved
+        if createsRevision {
+            guard await createAssetAndRevision() != nil,
+                  isCurrentTransitionDraft(snapshot), failure == nil, !Task.isCancelled else { return false }
+        }
+        guard isCurrentTransitionDraft(snapshot), !Task.isCancelled else { return false }
+        if metadataIsDirty {
+            guard await saveMetadata() != nil,
+                  isCurrentTransitionDraft(snapshot), !Task.isCancelled else { return false }
+        }
+        if revisionIsDirty, !createsRevision {
+            guard await saveRevision() != nil,
+                  isCurrentTransitionDraft(snapshot), !Task.isCancelled else { return false }
+        }
+        return isCurrentTransitionDraft(snapshot) && failure == nil && !isDirty && !Task.isCancelled
+    }
+
+    private func noteTextEdit(_ old: String, _ new: String) {
+        if DraftInputBytes.text(old) != DraftInputBytes.text(new) { noteDraftEdit() }
+    }
+
+    private func noteDraftEdit() { if !projectsDraft { draftVersion &+= 1 } }
+
+    private func projectDraft(_ action: () -> Void) {
+        let previous = projectsDraft
+        projectsDraft = true
+        defer { projectsDraft = previous }
+        action()
     }
 
     public var currentHeadRevisionID: String? {
         headRevision?.id.raw ?? asset?.headRevisionId?.raw
     }
 
+    /// Copies a historical revision into the editor. The save base stays the current head.
+    public func seedDraft(from revision: Revision, asset: Asset) -> String? {
+        if isDirty {
+            return "当前草稿未保存。先保存或放弃后再从历史版本新建草稿。"
+        }
+        guard revision.assetId.raw == asset.id.raw else {
+            return "该版本不属于当前资产。"
+        }
+        cancelReads()
+        requestID += 1
+        assetID = asset.id.raw
+        draftKind = nil
+        self.asset = asset
+        headRevision = revision.id.raw == asset.headRevisionId?.raw ? revision : nil
+        baseRevisionID = asset.headRevisionId?.raw
+        savedRevision = nil
+        revisionSaved = false
+        baseConflict = false
+        failure = nil
+        phase = .ready
+        projectDraft {
+            applyMetadataDraft(asset)
+            applyOriginalMetadata(asset)
+            applyRevisionDraftProjection(revision)
+            if revision.id.raw != asset.headRevisionId?.raw {
+                originalBody = ""
+                originalContent = nil
+                originalSkillFiles = []
+                if !isDirty { originalBody = " " }
+            }
+        }
+        draftVersion &+= 1
+        return nil
+    }
+
     /// Changes selection synchronously and invalidates every older load or save response.
     public func select(assetID: String?) {
         let normalized = assetID?.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard self.assetID != normalized else { return }
+        guard self.assetID != normalized || (normalized == nil && draftKind != nil) else { return }
+        draftSessionID = UUID()
+        cancelReads()
         requestID += 1
+        lastLoadSucceeded = false
         self.assetID = normalized?.isEmpty == true ? nil : normalized
         draftKind = nil
         asset = nil
@@ -118,7 +259,10 @@ public final class AssetEditorModel {
     /// Starts a local draft with the complete request shape required by the selected kind.
     /// No Prompt conversion or server mutation happens until `createAssetAndRevision` is called.
     public func beginNewDraft(kind: AssetKind) {
+        draftSessionID = UUID()
+        cancelReads()
         requestID += 1
+        lastLoadSucceeded = false
         assetID = nil
         asset = nil
         draftKind = kind
@@ -181,17 +325,29 @@ public final class AssetEditorModel {
                 "perTargetOptions": .array([]),
             ])
         }
+        originalTitle = title
+        originalSlug = slug
+        originalSummary = summary
+        originalTagsText = tagsText
+        originalFavorite = favorite
+        originalBody = body
+        originalContent = content
+        originalSkillFiles = skillFilesSnapshot()
+        originalDefaultSkillBody = defaultSkillBody
+        draftVersion = 0
     }
 
     /// Creates the Asset once, then appends its first Revision. If only the Asset succeeds,
     /// the same typed draft remains dirty and a retry calls only `createRevision`.
     @discardableResult
     public func createAssetAndRevision() async -> Revision? {
+        let creationRequest = requestID
         guard let kind = draftKind, let api = session.api else {
             failMutation(saveFailure(action: "asset.create"))
             return nil
         }
-        synchronizeNewDraftMetadata()
+        projectDraft { synchronizeNewDraftMetadata() }
+        let creationSnapshot = captureTransitionDraft()
         if draftKind == .skill, !skillIssues.isEmpty {
             failMutation(
                 PresentedFailure(
@@ -222,8 +378,11 @@ public final class AssetEditorModel {
             return nil
         }
 
+        beginSave()
+        defer { endSave() }
+
         if assetID == nil {
-            requestID += 1
+            cancelReads()
             let request = requestID
             let description = summary.trimmingCharacters(in: .whitespacesAndNewlines)
             let tags = tagsText.split(separator: ",").map {
@@ -241,7 +400,13 @@ public final class AssetEditorModel {
                         favorite: favorite,
                         source: nil
                     ),
-                    idempotencyKey: SessionModel.idempotencyKey()
+                    idempotencyKey: session.runtime.idempotencyKey()
+                )
+                activity?.record(
+                    action: "asset.create",
+                    summary: "\(kind.rawValue) Asset 已创建，等待首个 Revision。",
+                    resourceID: created.id.raw,
+                    outcome: .succeeded
                 )
                 guard requestID == request, draftKind == kind, assetID == nil else {
                     endSave()
@@ -254,15 +419,10 @@ public final class AssetEditorModel {
                 phase = .ready
                 failure = nil
                 endSave()
-                activity?.record(
-                    action: "asset.create",
-                    summary: "\(kind.rawValue) Asset 已创建，等待首个 Revision。",
-                    resourceID: created.id.raw,
-                    outcome: .succeeded
-                )
             } catch {
                 guard requestID == request, draftKind == kind, assetID == nil else {
                     endSave()
+                    recordMutationFailure(HubFailureMap.present(error), action: "asset.create", resourceID: nil)
                     return nil
                 }
                 endSave()
@@ -271,6 +431,7 @@ public final class AssetEditorModel {
             }
         }
 
+        guard isCurrentTransitionDraft(creationSnapshot), !Task.isCancelled else { return nil }
         guard asset?.kind.raw == kind.rawValue else {
             failMutation(
                 PresentedFailure(
@@ -284,6 +445,8 @@ public final class AssetEditorModel {
             return nil
         }
         guard let revision = await saveRevision() else { return nil }
+        guard requestID == creationRequest, assetID == revision.assetId.raw else { return revision }
+        guard isCurrentTransitionDraft(creationSnapshot) else { return revision }
         await reloadCreatedAssetHead(fallback: revision)
         return savedRevision ?? revision
     }
@@ -299,6 +462,7 @@ public final class AssetEditorModel {
 
     /// Keeps the last asset, Head and drafts when an existing selection cannot be refreshed.
     public func refresh() async {
+        guard !isSaving else { return }
         await fetch(preservingOnFailure: asset != nil)
     }
 
@@ -320,7 +484,7 @@ public final class AssetEditorModel {
             return nil
         }
 
-        requestID += 1
+        cancelReads()
         let request = requestID
         let snapshot = DraftSnapshot(
             title: title,
@@ -346,12 +510,14 @@ public final class AssetEditorModel {
                     tags: tags,
                     favorite: favorite
                 ),
-                idempotencyKey: SessionModel.idempotencyKey()
+                idempotencyKey: session.runtime.idempotencyKey()
             )
+            activity?.record(action: "asset.update", summary: "资产元数据已保存。", resourceID: assetID, outcome: .succeeded)
             guard requestID == request, self.assetID == assetID else {
                 endSave()
-                return nil
+                return updated
             }
+            cancelReads()
             asset = updated
             applyOriginalMetadata(updated)
             if snapshot.metadataEquals(self) {
@@ -360,16 +526,11 @@ public final class AssetEditorModel {
             phase = .ready
             failure = nil
             endSave()
-            activity?.record(
-                action: "asset.update",
-                summary: "资产元数据已保存。",
-                resourceID: assetID,
-                outcome: .succeeded
-            )
             return updated
         } catch {
             guard requestID == request, self.assetID == assetID else {
                 endSave()
+                recordMutationFailure(HubFailureMap.present(error), action: "asset.update", resourceID: assetID)
                 return nil
             }
             endSave()
@@ -386,7 +547,7 @@ public final class AssetEditorModel {
             return nil
         }
         if editingSkill {
-            projectSkillContent()
+            projectDraft { projectSkillContent() }
             if !skillIssues.isEmpty {
                 failMutation(
                     PresentedFailure(
@@ -417,11 +578,12 @@ public final class AssetEditorModel {
             return nil
         }
 
-        requestID += 1
+        cancelReads()
         let request = requestID
         let base = baseRevisionID
         let bodySnapshot = body
         let contentSnapshot = content
+        let skillFilesSnapshot = skillFilesSnapshot()
         revisionSaved = false
         baseConflict = false
         savedRevision = nil
@@ -430,37 +592,38 @@ public final class AssetEditorModel {
             let revision = try await api.createRevision(
                 assetId: assetID,
                 request: CreateRevisionRequest(baseRevisionId: base, content: contentToSave),
-                idempotencyKey: SessionModel.idempotencyKey()
+                idempotencyKey: session.runtime.idempotencyKey()
             )
+            activity?.record(action: "revision.create", summary: "新 Revision 已保存。", resourceID: revision.id.raw, outcome: .succeeded)
             guard requestID == request, self.assetID == assetID else {
                 endSave()
-                return nil
+                return revision
             }
+            cancelReads()
             headRevision = revision
             baseRevisionID = revision.id.raw
             savedRevision = revision
             revisionSaved = true
             originalBody = bodySnapshot
             originalContent = contentToSave
-            if body == bodySnapshot {
-                body = Self.textBody(of: revision) ?? bodySnapshot
-            }
-            if content == contentSnapshot {
-                content = contentToSave
+            originalSkillFiles = skillFilesSnapshot
+            originalDefaultSkillBody = nil
+            projectDraft {
+                if DraftInputBytes.text(body) == DraftInputBytes.text(bodySnapshot) {
+                    body = Self.textBody(of: revision) ?? bodySnapshot
+                }
+                if DraftInputBytes.content(content) == DraftInputBytes.content(contentSnapshot) {
+                    content = contentToSave
+                }
             }
             failure = nil
             phase = .ready
             endSave()
-            activity?.record(
-                action: "revision.create",
-                summary: "新 Revision 已保存。",
-                resourceID: revision.id.raw,
-                outcome: .succeeded
-            )
             return revision
         } catch {
             guard requestID == request, self.assetID == assetID else {
                 endSave()
+                recordMutationFailure(HubFailureMap.present(error), action: "revision.create", resourceID: assetID)
                 return nil
             }
             let presented = HubFailureMap.present(error)
@@ -472,6 +635,8 @@ public final class AssetEditorModel {
     }
 
     private func fetch(preservingOnFailure: Bool) async {
+        cancelReads()
+        lastLoadSucceeded = false
         guard let assetID, !assetID.isEmpty else {
             failFetch(
                 PresentedFailure(code: "INVALID_REQUEST", message: "先选择一个资产。", status: nil),
@@ -486,30 +651,29 @@ public final class AssetEditorModel {
             )
             return
         }
-        requestID += 1
         let request = requestID
         let preserveDirtyDraft = preservingOnFailure && isDirty
+        let inputAtReadStart = captureTransitionDraft()
         phase = .loading
         failure = nil
-        revisionSaved = false
-        baseConflict = false
+        let read = reads.start { try await Self.readHead(api: api, assetID: assetID) }
+        defer {
+            reads.finish(read.id)
+            if reads.isCurrent(read.id), requestID == request, phase == .loading {
+                phase = asset == nil ? .idle : .ready
+            }
+        }
         do {
-            let fetchedAsset = try await api.asset(id: assetID)
-            guard fetchedAsset.id.raw == assetID else {
-                throw HubClientError.decoding("asset response id does not match the request")
+            let (fetchedAsset, fetchedHead) = try await read.value { [weak self] in
+                guard let self, self.requestID == request, self.reads.isCurrent(read.id) else { return }
+                self.reads.cancel()
+                if self.phase == .loading { self.phase = self.asset == nil ? .idle : .ready }
             }
-            var fetchedHead: Revision?
-            if let headID = fetchedAsset.headRevisionId?.raw {
-                let revision = try await api.revision(assetId: assetID, revisionId: headID)
-                guard revision.assetId.raw == assetID else {
-                    throw HubClientError.decoding("revision response asset id does not match the request")
-                }
-                fetchedHead = revision
-            }
-            guard requestID == request, self.assetID == assetID else { return }
+            guard reads.isCurrent(read.id), requestID == request, self.assetID == assetID else { return }
+            lastLoadSucceeded = true
             asset = fetchedAsset
             headRevision = fetchedHead
-            if !preserveDirtyDraft {
+            if !preserveDirtyDraft, isCurrentTransitionDraft(inputAtReadStart) {
                 applyMetadataDraft(fetchedAsset)
                 applyOriginalMetadata(fetchedAsset)
                 applyRevisionDraft(fetchedHead)
@@ -524,39 +688,64 @@ public final class AssetEditorModel {
                 outcome: .succeeded
             )
         } catch {
-            guard requestID == request, self.assetID == assetID else { return }
-            failFetch(HubFailureMap.present(error), preserving: preservingOnFailure)
+            guard reads.isCurrent(read.id), requestID == request, self.assetID == assetID else { return }
+            guard let presented = HubFailureMap.presentRead(error) else { return }
+            failFetch(presented, preserving: preservingOnFailure)
         }
+    }
+
+    /// Cancel only reads. Confirmed writes and draft/save accounting survive view cancellation.
+    public func cancelReads() {
+        if reads.isActive { lastLoadSucceeded = false }
+        reads.cancel()
+        intakeReads.cancel()
+        if phase == .loading { phase = asset == nil ? .idle : .ready }
+    }
+
+    private static func readHead(api: any HubAPI, assetID: String) async throws -> (Asset, Revision?) {
+        let asset = try await api.asset(id: assetID)
+        try Task.checkCancellation()
+        guard asset.id.raw == assetID else {
+            throw HubClientError.decoding("asset response id does not match the request")
+        }
+        guard let headID = asset.headRevisionId?.raw else { return (asset, nil) }
+        let revision = try await api.revision(assetId: assetID, revisionId: headID)
+        try Task.checkCancellation()
+        guard revision.assetId.raw == assetID, revision.id.raw == headID else {
+            throw HubClientError.decoding("revision response does not match the requested Head")
+        }
+        return (asset, revision)
     }
 
     private func reloadCreatedAssetHead(fallback revision: Revision) async {
         guard let assetID, let api = session.api else { return }
-        requestID += 1
+        reads.cancel()
         let request = requestID
+        let confirmationSnapshot = captureTransitionDraft()
+        let preserveMetadataDraft = metadataIsDirty
+        let read = reads.start { try await Self.readHead(api: api, assetID: assetID) }
+        defer { reads.finish(read.id) }
         do {
-            let fetchedAsset = try await api.asset(id: assetID)
-            guard fetchedAsset.id.raw == assetID,
-                  let headID = fetchedAsset.headRevisionId?.raw
-            else {
+            let (fetchedAsset, head) = try await read.value()
+            guard let fetchedHead = head else {
                 throw HubClientError.decoding("created asset response has no Head revision")
             }
-            let fetchedHead = try await api.revision(assetId: assetID, revisionId: headID)
-            guard fetchedHead.assetId.raw == assetID else {
-                throw HubClientError.decoding("revision response asset id does not match the request")
-            }
-            guard requestID == request, self.assetID == assetID else { return }
+            guard reads.isCurrent(read.id), requestID == request, self.assetID == assetID else { return }
+            lastLoadSucceeded = true
             asset = fetchedAsset
             headRevision = fetchedHead
             baseRevisionID = fetchedHead.id.raw
             savedRevision = fetchedHead
             revisionSaved = true
-            applyMetadataDraft(fetchedAsset)
             applyOriginalMetadata(fetchedAsset)
-            applyRevisionDraft(fetchedHead)
+            if isCurrentTransitionDraft(confirmationSnapshot) {
+                if !preserveMetadataDraft { applyMetadataDraft(fetchedAsset) }
+                applyRevisionDraft(fetchedHead)
+            }
             phase = .ready
             failure = nil
         } catch {
-            guard requestID == request, self.assetID == assetID else { return }
+            guard reads.isCurrent(read.id), requestID == request, self.assetID == assetID else { return }
             // The Revision mutation already succeeded. Keep that fact and the returned
             // Revision even when the confirmation reads fail; never repeat either mutation.
             headRevision = revision
@@ -564,7 +753,7 @@ public final class AssetEditorModel {
             savedRevision = revision
             revisionSaved = true
             phase = .ready
-            failure = HubFailureMap.present(error)
+            failure = HubFailureMap.presentRead(error)
         }
     }
 
@@ -612,11 +801,13 @@ public final class AssetEditorModel {
     }
 
     private func applyMetadataDraft(_ asset: Asset) {
-        title = asset.title
-        slug = asset.slug
-        summary = asset.description ?? ""
-        tagsText = asset.tags.joined(separator: ", ")
-        favorite = asset.favorite
+        projectDraft {
+            title = asset.title
+            slug = asset.slug
+            summary = asset.description ?? ""
+            tagsText = asset.tags.joined(separator: ", ")
+            favorite = asset.favorite
+        }
     }
 
     private func applyOriginalMetadata(_ asset: Asset) {
@@ -628,6 +819,10 @@ public final class AssetEditorModel {
     }
 
     private func applyRevisionDraft(_ revision: Revision?) {
+        projectDraft { applyRevisionDraftProjection(revision) }
+    }
+
+    private func applyRevisionDraftProjection(_ revision: Revision?) {
         if let revision, case let .skill(skill) = revision.content {
             let files = skill.files.map {
                 SkillPackageFile(
@@ -655,6 +850,8 @@ public final class AssetEditorModel {
         content = revision.flatMap { Self.jsonContent(of: $0) }
         originalBody = body
         originalContent = content
+        originalSkillFiles = skillFilesSnapshot()
+        originalDefaultSkillBody = defaultSkillBody
     }
 
     private func clearDraft() {
@@ -672,6 +869,8 @@ public final class AssetEditorModel {
         originalFavorite = false
         originalBody = ""
         originalContent = nil
+        originalSkillFiles = []
+        originalDefaultSkillBody = nil
         defaultSkillBody = nil
         skillDraft = nil
         selectedSkillPath = "SKILL.md"
@@ -708,14 +907,18 @@ public final class AssetEditorModel {
     private func failMutation(_ presented: PresentedFailure, action: String? = nil, resourceID: String? = nil) {
         failure = presented
         if let action {
-            activity?.record(
-                action: action,
-                summary: presented.status == 409 ? "保存冲突，草稿与 base 均保留。" : "保存未确认，草稿保留。",
-                resourceID: resourceID ?? assetID,
-                outcome: .failed,
-                failure: presented
-            )
+            recordMutationFailure(presented, action: action, resourceID: resourceID ?? assetID)
         }
+    }
+
+    private func recordMutationFailure(_ presented: PresentedFailure, action: String, resourceID: String?) {
+        activity?.record(
+            action: action,
+            summary: presented.status == 409 ? "保存冲突，草稿与 base 均保留。" : "保存未确认，草稿保留。",
+            resourceID: resourceID,
+            outcome: .failed,
+            failure: presented
+        )
     }
 
     private func beginSave() {
@@ -745,6 +948,7 @@ public final class AssetEditorModel {
 
     /// Reads a chosen skill root. The caller must already hold the security scope.
     public func importLocalSkillDirectory(url: URL) {
+        intakeReads.cancel()
         skillIntakeMessage = nil
         do {
             adoptImported(try skillImporter.readLocalDirectory(url: url))
@@ -755,9 +959,18 @@ public final class AssetEditorModel {
 
     public func importGitHubSkill() async {
         skillIntakeMessage = nil
+        let url = githubSkillURL
+        let request = requestID
+        let importer = skillImporter
+        let read = intakeReads.start { try await importer.importGitHub(urlString: url) }
+        defer { intakeReads.finish(read.id) }
         do {
-            adoptImported(try await skillImporter.importGitHub(urlString: githubSkillURL))
+            let draft = try await read.value()
+            guard intakeReads.isCurrent(read.id), requestID == request, githubSkillURL == url else { return }
+            adoptImported(draft)
         } catch {
+            guard intakeReads.isCurrent(read.id), requestID == request, githubSkillURL == url,
+                  !HubFailureMap.isCancellation(error) else { return }
             skillIntakeMessage = SkillPackageEditing.intakeMessage(error)
         }
     }
@@ -799,7 +1012,7 @@ public final class AssetEditorModel {
     }
 
     private func applySkillTemplateIfUntouched() {
-        guard let template = defaultSkillBody, body == template else { return }
+        guard let template = defaultSkillBody, DraftInputBytes.text(body) == DraftInputBytes.text(template) else { return }
         let description = resolvedSkillDescription()
         let trimmedSlug = slug.trimmingCharacters(in: .whitespacesAndNewlines)
         let slugForTemplate = PromptText.isSlug(trimmedSlug) ? trimmedSlug : "new-skill"
@@ -994,8 +1207,10 @@ public final class AssetEditorModel {
 
         @MainActor
         func metadataEquals(_ model: AssetEditorModel) -> Bool {
-            title == model.title && slug == model.slug && summary == model.summary &&
-                tagsText == model.tagsText && favorite == model.favorite
+            DraftInputBytes.text(title) == DraftInputBytes.text(model.title) &&
+                DraftInputBytes.text(slug) == DraftInputBytes.text(model.slug) &&
+                DraftInputBytes.text(summary) == DraftInputBytes.text(model.summary) &&
+                DraftInputBytes.text(tagsText) == DraftInputBytes.text(model.tagsText) && favorite == model.favorite
         }
     }
 }

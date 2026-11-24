@@ -152,7 +152,7 @@ final class AssetEditorModelTests: XCTestCase {
 }
 
 @MainActor
-func makeModelTestApp(fake: FakeHub) async throws -> AppModel {
+func makeModelTestApp(fake: FakeHub, runtime: RuntimeDependencies = .live) async throws -> AppModel {
     fake.loginResult = .success(LoginResponse(token: "session-bearer"))
     fake.issueResult = .success(try modelDecode(IssueAccessTokenResponse.self, [
         "accessToken": [
@@ -173,7 +173,7 @@ func makeModelTestApp(fake: FakeHub) async throws -> AppModel {
         ],
         "devices": [],
     ]))
-    let app = AppModel { _ in fake }
+    let app = AppModel(runtime: runtime) { _ in fake }
     await app.session.signIn(displayName: "agent-hub", password: "secret")
     XCTAssertTrue(app.session.authenticated)
     return app
@@ -344,9 +344,9 @@ enum ModelTestFixtures {
         ])
     }
 
-    static func job(status: String = "succeeded") throws -> Job {
+    static func job(status: String = "succeeded", id: String = ModelTestIDs.job) throws -> Job {
         try modelDecode(Job.self, [
-            "id": ModelTestIDs.job,
+            "id": id,
             "userId": "11111111-1111-4111-8111-111111111111",
             "type": "compile",
             "status": status,

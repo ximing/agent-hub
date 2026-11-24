@@ -1,4 +1,5 @@
 import AgentHubContract
+import AgentHubCore
 import Foundation
 
 public enum ActivityOutcome: String, Equatable, Sendable {
@@ -43,9 +44,12 @@ public final class ActivityModel {
     public private(set) var lookedUpJobs: [String: Job] = [:]
     public private(set) var pendingJobIDs: Set<String> = []
     public private(set) var failure: PresentedFailure?
+    public private(set) var jobFailures: [String: PresentedFailure] = [:]
 
     private let session: SessionModel
     private var jobRequests: [String: Int] = [:]
+    private var reads: [String: ReadTaskSlot] = [:]
+    private var focusedJobID: String?
 
     public init(session: SessionModel) {
         self.session = session
@@ -67,6 +71,8 @@ public final class ActivityModel {
     ) {
         events.append(
             ActivityEvent(
+                id: session.runtime.makeUUID().uuidString,
+                date: session.runtime.now(),
                 action: action,
                 summary: summary,
                 resourceID: resourceID,
@@ -94,16 +100,28 @@ public final class ActivityModel {
 
         let request = (jobRequests[id] ?? 0) + 1
         jobRequests[id] = request
+        let slot = reads[id] ?? ReadTaskSlot()
+        reads[id] = slot
+        let read = slot.start { try await api.job(id: id) }
+        focusedJobID = id
+        jobFailures[id] = nil
         pendingJobIDs.insert(id)
         failure = nil
         defer {
+            slot.finish(read.id)
             if jobRequests[id] == request {
                 pendingJobIDs.remove(id)
             }
         }
         do {
-            let job = try await api.job(id: id)
+            let job = try await read.value { [weak self] in
+                guard let self, self.jobRequests[id] == request, slot.isCurrent(read.id) else { return }
+                self.cancelReads(id: id)
+            }
             guard jobRequests[id] == request else { return nil }
+            guard job.id.raw == id else {
+                throw HubClientError.decoding("job response id does not match the request")
+            }
             lookedUpJobs[id] = job
             record(
                 action: "job.lookup",
@@ -114,8 +132,9 @@ public final class ActivityModel {
             return job
         } catch {
             guard jobRequests[id] == request else { return nil }
-            let presented = HubFailureMap.present(error)
-            failure = presented
+            guard let presented = HubFailureMap.presentRead(error) else { return nil }
+            jobFailures[id] = presented
+            if focusedJobID == id { failure = presented }
             record(
                 action: "job.lookup",
                 summary: "单个 Job 查询失败。",
@@ -124,6 +143,15 @@ public final class ActivityModel {
                 failure: presented
             )
             return nil
+        }
+    }
+
+    public func cancelReads(id: String? = nil) {
+        let ids = id.map { [$0] } ?? Array(reads.keys)
+        for id in ids {
+            jobRequests[id, default: 0] += 1
+            reads[id]?.cancel()
+            pendingJobIDs.remove(id)
         }
     }
 }

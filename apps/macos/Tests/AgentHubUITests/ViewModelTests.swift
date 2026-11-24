@@ -304,6 +304,36 @@ final class ViewModelTests: XCTestCase {
         XCTAssertEqual(app.model.binding.generation, "6")
     }
 
+    func testFavoriteUpdatesOnlyFavoriteAndPreservesSelection() async throws {
+        let app = try await signedInApp()
+        app.fake.pages["prompt"] = try decode(AssetPage.self, Self.promptPage)
+        await app.model.browser.load()
+        let original = try XCTUnwrap(app.model.browser.assets.first)
+        app.model.browser.selectedID = original.id.raw
+        let data = try JSONEncoder().encode(original)
+        var object = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
+        object["favorite"] = true
+        app.fake.updateAssetResult = .success(try JSONDecoder().decode(Asset.self, from: JSONSerialization.data(withJSONObject: object)))
+        let succeeded = await app.model.browser.setFavorite(assetID: original.id.raw, favorite: true)
+        XCTAssertTrue(succeeded)
+        XCTAssertEqual(app.fake.updateAssetRequests, [UpdateAssetRequest(favorite: true)])
+        XCTAssertEqual(app.model.browser.assets.first?.favorite, true)
+        XCTAssertEqual(app.model.browser.selectedID, original.id.raw)
+        XCTAssertTrue(app.model.browser.updatingFavoriteIDs.isEmpty)
+    }
+
+    func testFavoriteFailurePreservesServerState() async throws {
+        let app = try await signedInApp()
+        app.fake.pages["prompt"] = try decode(AssetPage.self, Self.promptPage)
+        await app.model.browser.load()
+        let original = try XCTUnwrap(app.model.browser.assets.first)
+        let succeeded = await app.model.browser.setFavorite(assetID: original.id.raw, favorite: !original.favorite)
+        XCTAssertFalse(succeeded)
+        XCTAssertEqual(app.model.browser.assets.first, original)
+        XCTAssertNotNil(app.model.browser.failure)
+        XCTAssertTrue(app.model.browser.updatingFavoriteIDs.isEmpty)
+    }
+
     private func signedInApp() async throws -> (model: AppModel, fake: FakeHub) {
         let fake = FakeHub()
         fake.loginResult = .success(LoginResponse(token: "session-bearer"))
@@ -386,6 +416,12 @@ final class FakeHub: HubAPI {
     var deleteBindingResult: Result<Binding, Error> = .failure(HubClientError.transport("delete binding not stubbed"))
     var planResult: Result<DeploymentPlan, Error> = .failure(HubClientError.transport("plan not stubbed"))
     var beginResult: Result<BeginDeploymentResponse, Error> = .failure(HubClientError.transport("begin not stubbed"))
+    var meHandler: (() async throws -> Me)?
+    var jobHandler: ((String) async throws -> Job)?
+    var updateAssetHandler: ((UpdateAssetRequest) async throws -> Asset)?
+    var createRevisionHandler: ((CreateRevisionRequest) async throws -> Revision)?
+    var bindingHandler: ((String) async throws -> Binding)?
+    var idempotencyKeys: [String?] = []
 
     func login(_ request: LoginRequest) async throws -> LoginResponse {
         loginRequests.append(request)
@@ -397,12 +433,13 @@ final class FakeHub: HubAPI {
         idempotencyKey: String?
     ) async throws -> IssueAccessTokenResponse {
         _ = request
-        _ = idempotencyKey
+        idempotencyKeys.append(idempotencyKey)
         return try issueResult.get()
     }
 
     func me() async throws -> Me {
-        try meResult.get()
+        if let meHandler { return try await meHandler() }
+        return try meResult.get()
     }
 
     func createDevice(_ request: CreateDeviceRequest, idempotencyKey: String?) async throws -> Device {
@@ -412,7 +449,7 @@ final class FakeHub: HubAPI {
     }
 
     func createProject(_ request: CreateProjectRequest, idempotencyKey: String?) async throws -> Project {
-        _ = idempotencyKey
+        idempotencyKeys.append(idempotencyKey)
         if let createProjectHandler { return try await createProjectHandler(request) }
         return try createProjectResult.get()
     }
@@ -449,8 +486,9 @@ final class FakeHub: HubAPI {
 
     func updateAsset(id: String, request: UpdateAssetRequest, idempotencyKey: String?) async throws -> Asset {
         _ = id
-        _ = idempotencyKey
+        idempotencyKeys.append(idempotencyKey)
         updateAssetRequests.append(request)
+        if let updateAssetHandler { return try await updateAssetHandler(request) }
         return try updateAssetResult.get()
     }
 
@@ -468,12 +506,12 @@ final class FakeHub: HubAPI {
     }
 
     func job(id: String) async throws -> Job {
-        _ = id
+        if let jobHandler { return try await jobHandler(id) }
         return try jobResult.get()
     }
 
     func binding(id: String) async throws -> Binding {
-        _ = id
+        if let bindingHandler { return try await bindingHandler(id) }
         return try bindingResult.get()
     }
 
@@ -510,8 +548,9 @@ final class FakeHub: HubAPI {
         idempotencyKey: String?
     ) async throws -> Revision {
         _ = assetId
-        _ = idempotencyKey
+        idempotencyKeys.append(idempotencyKey)
         revisionRequests.append(request)
+        if let createRevisionHandler { return try await createRevisionHandler(request) }
         return try createRevisionResult.get()
     }
 

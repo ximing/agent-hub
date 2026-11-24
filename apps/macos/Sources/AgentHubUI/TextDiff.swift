@@ -63,82 +63,99 @@ public struct TextDiff: Equatable, Sendable {
 
     /// Compares two immutable bodies. Empty bodies have no lines; interior empty lines are retained.
     /// A trailing line feed is metadata on the preceding line rather than a phantom empty line.
+    /// This synchronous utility has no size policy; UI callers should use `DiffService`.
     public init(old: String, new: String) {
-        let oldLines = Self.sourceLines(in: old)
-        let newLines = Self.sourceLines(in: new)
-        self.lines = Self.compare(oldLines, newLines)
+        self.init(prepared: Prepared(old: old, new: new))
     }
 
-    private struct SourceLine: Equatable {
+    // Byte equality matters: canonically equivalent Unicode still has distinct source bytes.
+    struct SourceLine: Equatable, Sendable {
         let text: String
         let hasNewline: Bool
+
+        static func == (lhs: Self, rhs: Self) -> Bool {
+            lhs.hasNewline == rhs.hasNewline && lhs.text.utf8.elementsEqual(rhs.text.utf8)
+        }
+    }
+
+    struct Prepared: Sendable {
+        let old: [SourceLine]
+        let new: [SourceLine]
+        let prefixCount: Int
+        let suffixCount: Int
+        var oldResidualCount: Int { old.count - prefixCount - suffixCount }
+        var newResidualCount: Int { new.count - prefixCount - suffixCount }
+
+        init(old: String, new: String) {
+            self.old = TextDiff.sourceLines(in: old)
+            self.new = TextDiff.sourceLines(in: new)
+            var prefix = 0
+            while prefix < self.old.count && prefix < self.new.count && self.old[prefix] == self.new[prefix] {
+                prefix += 1
+            }
+            var suffix = 0
+            while suffix < self.old.count - prefix && suffix < self.new.count - prefix
+                && self.old[self.old.count - suffix - 1] == self.new[self.new.count - suffix - 1] {
+                suffix += 1
+            }
+            prefixCount = prefix
+            suffixCount = suffix
+        }
+    }
+
+    init(prepared: Prepared) {
+        lines = Self.compare(prepared)
     }
 
     private static func sourceLines(in text: String) -> [SourceLine] {
-        guard !text.isEmpty else {
-            return []
-        }
-        let parts = text.split(separator: "\n", omittingEmptySubsequences: false)
-        let endsWithNewline = text.hasSuffix("\n")
+        guard !text.isEmpty else { return [] }
+        // Split LF bytes, not Characters: CRLF is one Swift grapheme cluster.
+        let parts = text.utf8.split(separator: 10, omittingEmptySubsequences: false)
+        let endsWithNewline = text.utf8.last == 10
         let count = parts.count - (endsWithNewline ? 1 : 0)
         return (0..<count).map { index in
-            SourceLine(
-                text: String(parts[index]),
-                hasNewline: index < count - 1 || endsWithNewline
-            )
+            SourceLine(text: String(decoding: parts[index], as: UTF8.self),
+                       hasNewline: index < count - 1 || endsWithNewline)
         }
     }
 
-    private static func compare(_ old: [SourceLine], _ new: [SourceLine]) -> [Line] {
-        let columns = new.count + 1
-        var lcs = Array(repeating: 0, count: (old.count + 1) * columns)
-
-        if !old.isEmpty && !new.isEmpty {
-            for oldIndex in stride(from: old.count - 1, through: 0, by: -1) {
-                for newIndex in stride(from: new.count - 1, through: 0, by: -1) {
-                    let index = oldIndex * columns + newIndex
-                    if old[oldIndex] == new[newIndex] {
-                        lcs[index] = lcs[(oldIndex + 1) * columns + newIndex + 1] + 1
-                    } else {
-                        lcs[index] = max(
-                            lcs[(oldIndex + 1) * columns + newIndex],
-                            lcs[oldIndex * columns + newIndex + 1]
-                        )
-                    }
-                }
+    private static func compare(_ prepared: Prepared) -> [Line] {
+        let old = prepared.old
+        let new = prepared.new
+        let prefix = prepared.prefixCount
+        let oldEnd = old.count - prepared.suffixCount
+        let newEnd = new.count - prepared.suffixCount
+        // The standard library chooses equivalent retained-line paths (including repeated lines).
+        // Within each resulting edit block, emit deletions before additions. No move inference.
+        // Worst-case difference time remains quadratic; DiffService gates the residual size.
+        let changes = Array(new[prefix..<newEnd]).difference(from: Array(old[prefix..<oldEnd]))
+        var removed = Set<Int>()
+        var inserted = Set<Int>()
+        for change in changes {
+            switch change {
+            case .remove(let offset, _, _): removed.insert(prefix + offset)
+            case .insert(let offset, _, _): inserted.insert(prefix + offset)
             }
         }
-
         var result: [Line] = []
+        result.reserveCapacity(old.count + inserted.count)
         var oldIndex = 0
         var newIndex = 0
-
         func append(_ kind: Line.Kind, _ source: SourceLine, oldNumber: Int?, newNumber: Int?) {
-            result.append(
-                Line(
-                    id: result.count,
-                    kind: kind,
-                    text: source.text,
-                    oldLineNumber: oldNumber,
-                    newLineNumber: newNumber,
-                    hasNewline: source.hasNewline
-                )
-            )
+            result.append(Line(id: result.count, kind: kind, text: source.text,
+                               oldLineNumber: oldNumber, newLineNumber: newNumber,
+                               hasNewline: source.hasNewline))
         }
-
         while oldIndex < old.count || newIndex < new.count {
-            if oldIndex < old.count, newIndex < new.count, old[oldIndex] == new[newIndex] {
-                append(.context, old[oldIndex], oldNumber: oldIndex + 1, newNumber: newIndex + 1)
-                oldIndex += 1
-                newIndex += 1
-            } else if oldIndex < old.count,
-                      newIndex == new.count
-                        || lcs[(oldIndex + 1) * columns + newIndex] >= lcs[oldIndex * columns + newIndex + 1] {
-                // On an LCS tie, emit the deletion first so replacements read as `-` then `+`.
+            if removed.contains(oldIndex) {
                 append(.deletion, old[oldIndex], oldNumber: oldIndex + 1, newNumber: nil)
                 oldIndex += 1
-            } else {
+            } else if inserted.contains(newIndex) {
                 append(.addition, new[newIndex], oldNumber: nil, newNumber: newIndex + 1)
+                newIndex += 1
+            } else {
+                append(.context, old[oldIndex], oldNumber: oldIndex + 1, newNumber: newIndex + 1)
+                oldIndex += 1
                 newIndex += 1
             }
         }

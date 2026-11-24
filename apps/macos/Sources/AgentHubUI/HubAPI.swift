@@ -55,6 +55,53 @@ public protocol HubAPI: AnyObject {
         request: BeginDeploymentBody,
         idempotencyKey: String?
     ) async throws -> BeginDeploymentResponse
+    func revokeDeviceCredential(deviceId: String) async throws -> RevokeAccessTokenResponse
+    func sync(since cursor: String) async throws -> SyncPage
+    func desiredState(deviceId: String) async throws -> DesiredState
+    func createUpload(_ request: CreateUploadRequest, idempotencyKey: String?) async throws -> CreateUploadResponse
+    func finalizeUpload(id: String, idempotencyKey: String?) async throws -> Job
+    func putUploadBytes(_ body: Data, to urlString: String) async throws
+    func putSubscription(
+        deviceId: String,
+        bindingId: String,
+        request: SubscriptionBody,
+        idempotencyKey: String?
+    ) async throws -> DeviceSubscription
+}
+
+extension HubAPI {
+    public func revokeDeviceCredential(deviceId: String) async throws -> RevokeAccessTokenResponse {
+        throw HubClientError.invalidRequest("device credential revoke is not available")
+    }
+
+    public func sync(since cursor: String) async throws -> SyncPage {
+        throw HubClientError.invalidRequest("sync is not available")
+    }
+
+    public func desiredState(deviceId: String) async throws -> DesiredState {
+        throw HubClientError.invalidRequest("desired state is not available")
+    }
+
+    public func createUpload(_ request: CreateUploadRequest, idempotencyKey: String?) async throws -> CreateUploadResponse {
+        throw HubClientError.invalidRequest("upload is not available")
+    }
+
+    public func finalizeUpload(id: String, idempotencyKey: String?) async throws -> Job {
+        throw HubClientError.invalidRequest("upload finalize is not available")
+    }
+
+    public func putUploadBytes(_ body: Data, to urlString: String) async throws {
+        throw HubClientError.invalidRequest("upload PUT is not available")
+    }
+
+    public func putSubscription(
+        deviceId: String,
+        bindingId: String,
+        request: SubscriptionBody,
+        idempotencyKey: String?
+    ) async throws -> DeviceSubscription {
+        throw HubClientError.invalidRequest("subscription is not available")
+    }
 }
 
 @MainActor
@@ -65,7 +112,7 @@ public final class LiveHubAPI: HubAPI {
         client = HubAPIClient(
             baseURL: baseURL,
             bearerToken: bearerToken,
-            session: HubAPIClient.ephemeralSession()
+            transport: NetworkSessionFactory.makeHTTPTransport()
         )
     }
 
@@ -183,6 +230,10 @@ public final class LiveHubAPI: HubAPI {
         try await client.createDeploymentPlan(request, idempotencyKey: idempotencyKey)
     }
 
+    public func artifactDownloadTicket(artifactId: String) async throws -> ArtifactDownloadTicket {
+        try await client.artifactDownloadTicket(artifactId: artifactId)
+    }
+
     public func artifactURL(revisionId: String) async throws -> URL {
         let body = try await client.artifactDownload(revisionId: revisionId)
         guard let url = URL(string: body.url) else {
@@ -197,6 +248,21 @@ public final class LiveHubAPI: HubAPI {
 
     public func job(id: String) async throws -> Job {
         try await client.job(id: id)
+    }
+
+    public func createUpload(
+        _ request: CreateUploadRequest,
+        idempotencyKey: String? = nil
+    ) async throws -> CreateUploadResponse {
+        try await client.createUpload(request, idempotencyKey: idempotencyKey)
+    }
+
+    public func finalizeUpload(id: String, idempotencyKey: String? = nil) async throws -> Job {
+        try await client.finalizeUpload(id: id, idempotencyKey: idempotencyKey)
+    }
+
+    public func putUploadBytes(_ body: Data, to urlString: String) async throws {
+        try await client.putUploadBytes(body, to: urlString)
     }
 
     public func putSubscription(
@@ -219,6 +285,18 @@ public final class LiveHubAPI: HubAPI {
         idempotencyKey: String?
     ) async throws -> BeginDeploymentResponse {
         try await client.beginDeployment(planId: planId, request: request, idempotencyKey: idempotencyKey)
+    }
+
+    public func revokeDeviceCredential(deviceId: String) async throws -> RevokeAccessTokenResponse {
+        try await client.revokeDeviceCredential(deviceId: deviceId)
+    }
+
+    public func sync(since cursor: String) async throws -> SyncPage {
+        try await client.sync(since: cursor)
+    }
+
+    public func desiredState(deviceId: String) async throws -> DesiredState {
+        try await client.desiredState(deviceId: deviceId)
     }
 }
 

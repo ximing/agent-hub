@@ -1,0 +1,224 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {};
+	objectVersion = 60;
+	objects = {
+
+/* Begin PBXBuildFile section */
+		A15000000000000000000001 /* AgentHubMacApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = A15000000000000000000002 /* AgentHubMacApp.swift */; };
+		A15000000000000000000003 /* AgentHubAppUI in Frameworks */ = {isa = PBXBuildFile; productRef = A15000000000000000000004 /* AgentHubAppUI */; };
+/* End PBXBuildFile section */
+
+/* Begin PBXFileReference section */
+		A15000000000000000000002 /* AgentHubMacApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AgentHubMacApp.swift; sourceTree = "<group>"; };
+		A15000000000000000000005 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
+		A15000000000000000000006 /* AgentHub.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = AgentHub.app; sourceTree = BUILT_PRODUCTS_DIR; };
+/* End PBXFileReference section */
+
+/* Begin PBXFrameworksBuildPhase section */
+		A15000000000000000000007 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (A15000000000000000000003 /* AgentHubAppUI in Frameworks */,);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXFrameworksBuildPhase section */
+
+/* Begin PBXGroup section */
+		A15000000000000000000008 = {
+			isa = PBXGroup;
+			children = (
+				A15000000000000000000009 /* XcodeApp */,
+				A1500000000000000000000A /* Products */,
+			);
+			sourceTree = "<group>";
+		};
+		A15000000000000000000009 /* XcodeApp */ = {
+			isa = PBXGroup;
+			children = (
+				A15000000000000000000002 /* AgentHubMacApp.swift */,
+				A15000000000000000000005 /* Info.plist */,
+			);
+			path = XcodeApp;
+			sourceTree = "<group>";
+		};
+		A1500000000000000000000A /* Products */ = {
+			isa = PBXGroup;
+			children = (A15000000000000000000006 /* AgentHub.app */,);
+			name = Products;
+			sourceTree = "<group>";
+		};
+/* End PBXGroup section */
+
+/* Begin PBXNativeTarget section */
+		A1500000000000000000000B /* AgentHub */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = A1500000000000000000000C /* Build configuration list for PBXNativeTarget "AgentHub" */;
+			buildPhases = (
+				A1500000000000000000000D /* Sources */,
+				A15000000000000000000007 /* Frameworks */,
+				A1500000000000000000000E /* Resources */,
+			);
+			buildRules = ();
+			dependencies = ();
+			name = AgentHub;
+			packageProductDependencies = (A15000000000000000000004 /* AgentHubAppUI */,);
+			productName = AgentHub;
+			productReference = A15000000000000000000006 /* AgentHub.app */;
+			productType = "com.apple.product-type.application";
+		};
+/* End PBXNativeTarget section */
+
+/* Begin PBXProject section */
+		A1500000000000000000000F /* Project object */ = {
+			isa = PBXProject;
+			attributes = {
+				BuildIndependentTargetsInParallel = YES;
+				LastSwiftUpdateCheck = 2610;
+				LastUpgradeCheck = 2610;
+				TargetAttributes = {
+					A1500000000000000000000B = {CreatedOnToolsVersion = 26.1.1; };
+				};
+			};
+			buildConfigurationList = A15000000000000000000010 /* Build configuration list for PBXProject "AgentHub" */;
+			compatibilityVersion = "Xcode 15.0";
+			developmentRegion = en;
+			hasScannedForEncodings = 0;
+			knownRegions = (en, Base, "zh-Hans",);
+			mainGroup = A15000000000000000000008;
+			packageReferences = (A15000000000000000000011 /* XCLocalSwiftPackageReference "." */,);
+			productRefGroup = A1500000000000000000000A /* Products */;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (A1500000000000000000000B /* AgentHub */,);
+		};
+/* End PBXProject section */
+
+/* Begin PBXResourcesBuildPhase section */
+		A1500000000000000000000E /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = ();
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXResourcesBuildPhase section */
+
+/* Begin PBXSourcesBuildPhase section */
+		A1500000000000000000000D /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (A15000000000000000000001 /* AgentHubMacApp.swift in Sources */,);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXSourcesBuildPhase section */
+
+/* Begin XCBuildConfiguration section */
+		A15000000000000000000012 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CLANG_ENABLE_MODULES = YES;
+				COPY_PHASE_STRIP = NO;
+				DEBUG_INFORMATION_FORMAT = dwarf;
+				ENABLE_TESTABILITY = YES;
+				GCC_OPTIMIZATION_LEVEL = 0;
+				MACOSX_DEPLOYMENT_TARGET = 14.0;
+				ONLY_ACTIVE_ARCH = YES;
+				SDKROOT = macosx;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "DEBUG $(inherited)";
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+				SWIFT_VERSION = 6.0;
+			};
+			name = Debug;
+		};
+		A15000000000000000000013 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CLANG_ENABLE_MODULES = YES;
+				COPY_PHASE_STRIP = NO;
+				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+				MACOSX_DEPLOYMENT_TARGET = 14.0;
+				ONLY_ACTIVE_ARCH = NO;
+				SDKROOT = macosx;
+				SWIFT_COMPILATION_MODE = wholemodule;
+				SWIFT_OPTIMIZATION_LEVEL = "-O";
+				SWIFT_VERSION = 6.0;
+			};
+			name = Release;
+		};
+		A15000000000000000000014 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				AGENT_HUB_DISPLAY_NAME = "Agent Hub Dev";
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				ENABLE_APP_SANDBOX = NO;
+				ENABLE_HARDENED_RUNTIME = YES;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = XcodeApp/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = ("$(inherited)", "@executable_path/../Frameworks",);
+				MARKETING_VERSION = 0.1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.ximing.agenthub.dev;
+				PRODUCT_NAME = AgentHubDev;
+				SUPPORTED_PLATFORMS = macosx;
+			};
+			name = Debug;
+		};
+		A15000000000000000000015 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				AGENT_HUB_DISPLAY_NAME = "Agent Hub";
+				ARCHS = "arm64 x86_64";
+				CODE_SIGN_ENTITLEMENTS = XcodeApp/Release.entitlements;
+				CODE_SIGN_IDENTITY = "";
+				CODE_SIGN_INJECT_BASE_ENTITLEMENTS = NO;
+				CODE_SIGN_STYLE = Manual;
+				CURRENT_PROJECT_VERSION = 1;
+				ENABLE_APP_SANDBOX = NO;
+				ENABLE_HARDENED_RUNTIME = YES;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = XcodeApp/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = ("$(inherited)", "@executable_path/../Frameworks",);
+				MARKETING_VERSION = 0.1.0;
+				OTHER_CODE_SIGN_FLAGS = "--timestamp";
+				PRODUCT_BUNDLE_IDENTIFIER = com.ximing.agenthub;
+				PRODUCT_NAME = AgentHub;
+				SKIP_INSTALL = NO;
+				SUPPORTED_PLATFORMS = macosx;
+			};
+			name = Release;
+		};
+/* End XCBuildConfiguration section */
+
+/* Begin XCConfigurationList section */
+		A1500000000000000000000C /* Build configuration list for PBXNativeTarget "AgentHub" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (A15000000000000000000014 /* Debug */, A15000000000000000000015 /* Release */,);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		A15000000000000000000010 /* Build configuration list for PBXProject "AgentHub" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (A15000000000000000000012 /* Debug */, A15000000000000000000013 /* Release */,);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+/* End XCConfigurationList section */
+
+/* Begin XCLocalSwiftPackageReference section */
+		A15000000000000000000011 /* XCLocalSwiftPackageReference "." */ = {
+			isa = XCLocalSwiftPackageReference;
+			relativePath = .;
+		};
+/* End XCLocalSwiftPackageReference section */
+
+/* Begin XCSwiftPackageProductDependency section */
+		A15000000000000000000004 /* AgentHubAppUI */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = A15000000000000000000011 /* XCLocalSwiftPackageReference "." */;
+			productName = AgentHubAppUI;
+		};
+/* End XCSwiftPackageProductDependency section */
+	};
+	rootObject = A1500000000000000000000F /* Project object */;
+}
