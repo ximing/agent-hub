@@ -1,0 +1,88 @@
+import AgentHubCore
+import Foundation
+import Observation
+
+public struct ExternalInstallationServices: Sendable {
+    public var apply: @Sendable (LocalExternalSkillInstallRequest) async throws -> ManagedInstallationRecord
+    public var records: @Sendable () async throws -> [ManagedInstallationRecord]
+    public var status: @Sendable (ManagedInstallationRecord) async -> ManagedInstallationStatus
+    public var uninstall: @Sendable (ManagedInstallationRecord, ManagedInstallationAuthorization) async throws -> Void
+    public init(installer: LocalExternalSkillInstaller, store: ManagedInstallationStore) {
+        apply = { try await installer.apply($0) }
+        records = { try await store.records() }
+        status = { await installer.status(record: $0) }
+        uninstall = { try await installer.uninstall(id: $0.id, identity: $0.identity, authorization: $1) }
+    }
+}
+
+@MainActor @Observable
+public final class ExternalInstallationCoordinator {
+    public private(set) var records: [ManagedInstallationRecord] = []
+    public private(set) var integrity: [String: ManagedInstallationStatus] = [:]
+    public private(set) var updates: [String: Bool] = [:]
+    public private(set) var isBusy = false
+    public private(set) var failure: PresentedFailure?
+    public private(set) var status = ""
+    public private(set) var installedRecord: ManagedInstallationRecord?
+    public var onChange: (@MainActor () -> Void)?
+    public let services: ExternalInstallationServices
+    public init(services: ExternalInstallationServices) { self.services = services }
+
+    public func refresh() async {
+        do {
+            records = try await services.records().filter { if case .externalPlugin = $0.origin { true } else { false } }
+            for record in records { integrity[record.id] = await services.status(record) }
+        } catch { failure = externalFailure(error) }
+    }
+    @discardableResult
+    public func install(preview: ExternalSkillPreview, pluginID: String, authorization: ManagedInstallationAuthorization,
+                        identity: ManagedInstallationIdentity = .localOnly, existing: ManagedInstallationRecord? = nil,
+                        hubAssetID: String? = nil, automaticUpdates: Bool = true) async -> ManagedInstallationRecord? {
+        guard !isBusy, preview.canInstall else { return nil }
+        isBusy = true; failure = nil; installedRecord = nil; status = "正在校验并安装…"
+        defer { isBusy = false }
+        do {
+            let record = try await services.apply(.init(identity: existing?.identity ?? identity, pluginID: pluginID,
+                externalID: preview.summary.externalId, externalName: preview.summary.name, hubAssetID: hubAssetID ?? existing?.externalHubAssetID,
+                upstreamVersion: preview.upstreamVersion, title: preview.summary.title, sourceDirectory: preview.directory,
+                authorization: authorization, existingInstallationID: existing?.id, automaticUpdates: automaticUpdates))
+            installedRecord = record; status = "已安装到此 Mac。"; updates[record.id] = false
+            await refresh(); onChange?(); return record
+        } catch { failure = externalFailure(error); status = "安装失败，未报告为已安装。"; return nil }
+    }
+    public func checkUpdate(record: ManagedInstallationRecord, provider: any SkillSourceProvider, manifest: PluginManifest) async {
+        guard !isBusy, case .externalPlugin(_, let id, let name, _, let version, let digest) = record.origin else { return }
+        isBusy = true; failure = nil
+        defer { isBusy = false }
+        do {
+            if manifest.capabilities.contains("checkUpdates") {
+                let values = try await provider.checkUpdates([.init(externalId: id, externalName: name, upstreamVersion: version)])
+                guard let update = values.first(where: { $0.externalId == id }) else { throw PluginError(code: "INVALID_RESPONSE", message: "来源没有返回此 Skill 的更新状态。") }
+                updates[record.id] = update.hasUpdate
+            } else {
+                let fetched = try await provider.fetch(.init(externalId: id, name: name))
+                defer { try? fetched.cleanup() }
+                let package = try fetched.readPackage()
+                updates[record.id] = ContentDigest.treeHashes(Dictionary(uniqueKeysWithValues: package.files.map { ($0.relativePath, ContentDigest.text($0.text)) })) != digest
+            }
+            status = updates[record.id] == true ? "上游有新版本。" : "已是最新版本。"
+        } catch { failure = externalFailure(error) }
+    }
+    public func uninstall(_ record: ManagedInstallationRecord) async {
+        guard !isBusy else { return }; isBusy = true; failure = nil
+        defer { isBusy = false }
+        do {
+            let authorization = try Self.authorization(record)
+            try await services.uninstall(record, authorization)
+            status = "已从此 Mac 卸载。"; await refresh(); onChange?()
+        } catch { failure = externalFailure(error) }
+    }
+    public static func authorization(_ record: ManagedInstallationRecord) throws -> ManagedInstallationAuthorization {
+        try .init(home: record.homeDirectory, product: record.product, projectDirectory: record.projectDirectory, configurationRoot: record.configurationRoot)
+    }
+}
+
+public extension ManagedInstallationRecord {
+    var externalPluginID: String? { if case .externalPlugin(let id, _, _, _, _, _) = origin { id } else { nil } }
+    var externalHubAssetID: String? { if case .externalPlugin(_, _, _, let id, _, _) = origin { id } else { nil } }
+}

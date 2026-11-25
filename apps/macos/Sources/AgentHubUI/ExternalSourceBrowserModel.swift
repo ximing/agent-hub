@@ -1,0 +1,114 @@
+import AgentHubCore
+import Foundation
+import Observation
+
+/// Owns the temporary fetch directory. Cleanup is idempotent and also runs when
+/// a superseded fetch returns after the view has left the source.
+public final class ExternalSkillPreview: @unchecked Sendable {
+    public let summary: ExternalSkillSummary
+    public let package: SkillPackageDraft
+    public let directory: URL
+    public let upstreamVersion: String?
+    public let locatorHints: [String: String]
+    private let lock = NSLock()
+    private var cleanupAction: (@Sendable () -> Void)?
+    public init(summary: ExternalSkillSummary, package: SkillPackageDraft, directory: URL,
+                upstreamVersion: String? = nil, locatorHints: [String: String] = [:],
+                cleanup: @escaping @Sendable () -> Void = {}) {
+        self.summary = summary; self.package = package; self.directory = directory
+        self.upstreamVersion = upstreamVersion; self.locatorHints = locatorHints; cleanupAction = cleanup
+    }
+    public func cleanup() {
+        lock.lock(); let action = cleanupAction; cleanupAction = nil; lock.unlock(); action?()
+    }
+    deinit { cleanup() }
+    public var digest: String { ContentDigest.treeHashes(Dictionary(uniqueKeysWithValues: package.files.map { ($0.relativePath, ContentDigest.text($0.text)) })) }
+    public var diagnostics: [String] {
+        var values = SkillPackageValidation.validateDraft(package).map(\.localizedDescription)
+        if package.files.contains(where: { $0.text.contains("\r") }) { values.append("文件含 CR 换行；源文件将原样保留。") }
+        if let markdown = package.file("SKILL.md") {
+            let parsed = SkillFrontmatterParser.parse(markdown.text)
+            values += parsed.issues.map { String(describing: $0) }
+            if let slug = parsed.name {
+                if !PluginManifestValidator.validID(slug) { values.append("name 必须是小写字母、数字和连字符组成的合法 slug。") }
+                else { values.append("最终安装目录：\(slug)") }
+            }
+        }
+        return values
+    }
+    public var canInstall: Bool {
+        guard SkillPackageValidation.validateDraft(package).isEmpty, let markdown = package.file("SKILL.md") else { return false }
+        let parsed = SkillFrontmatterParser.parse(markdown.text)
+        return parsed.issues.isEmpty && parsed.name.map(PluginManifestValidator.validID) == true && parsed.description?.isEmpty == false
+    }
+}
+
+public struct ExternalSourceServices: Sendable {
+    public var search: @Sendable (ExternalSkillSearchRequest) async throws -> ExternalSkillSearchResult
+    public var fetch: @Sendable (ExternalSkillSummary) async throws -> ExternalSkillPreview
+    public init(search: @escaping @Sendable (ExternalSkillSearchRequest) async throws -> ExternalSkillSearchResult,
+                fetch: @escaping @Sendable (ExternalSkillSummary) async throws -> ExternalSkillPreview) {
+        self.search = search; self.fetch = fetch
+    }
+    public init(pluginID: String, provider: @escaping @Sendable (String) async throws -> any SkillSourceProvider) {
+        search = { try await provider(pluginID).search($0) }
+        fetch = { summary in
+            let fetched = try await provider(pluginID).fetch(.init(externalId: summary.externalId, name: summary.name,
+                locatorHints: summary.locatorHints ?? [:]))
+            do {
+                return try ExternalSkillPreview(summary: summary, package: fetched.readPackage(), directory: fetched.skillDirectory,
+                    upstreamVersion: fetched.upstreamVersion, locatorHints: fetched.locatorHints, cleanup: { try? fetched.cleanup() })
+            } catch { try? fetched.cleanup(); throw error }
+        }
+    }
+}
+
+@MainActor @Observable
+public final class ExternalSourceBrowserModel {
+    public let manifest: PluginManifest
+    public var query = ""
+    public var filters: [String: PluginValue] = [:]
+    public private(set) var items: [ExternalSkillSummary] = []
+    public private(set) var page = 0
+    public private(set) var hasMore = false
+    public private(set) var isSearching = false
+    public private(set) var isFetching = false
+    public private(set) var preview: ExternalSkillPreview?
+    public private(set) var failure: PresentedFailure?
+    private let services: ExternalSourceServices
+    private var searchGeneration = 0
+    private var fetchGeneration = 0
+    public init(manifest: PluginManifest, services: ExternalSourceServices) {
+        self.manifest = manifest; self.services = services
+        for filter in manifest.filters { filters[filter.key] = filter.defaultValue }
+    }
+    public func search(nextPage: Bool = false) async {
+        guard !nextPage || (hasMore && !isSearching) else { return }
+        searchGeneration += 1; let generation = searchGeneration
+        let request = ExternalSkillSearchRequest(query: query, filters: filters, page: nextPage ? page + 1 : 1)
+        isSearching = true; failure = nil
+        if !nextPage { items = []; page = 0; hasMore = false }
+        do {
+            let result = try await services.search(request)
+            guard generation == searchGeneration, !Task.isCancelled else { return }
+            let existing = Set(items.map(\.id))
+            items += result.items.filter { !existing.contains($0.id) }
+            page = result.page; hasMore = result.hasMore
+        } catch { if generation == searchGeneration { failure = HubFailureMap.isCancellation(error) ? nil : externalFailure(error) } }
+        if generation == searchGeneration { isSearching = false }
+    }
+    public func select(_ summary: ExternalSkillSummary) async {
+        fetchGeneration += 1; let generation = fetchGeneration
+        preview?.cleanup(); preview = nil; isFetching = true; failure = nil
+        do {
+            let fetched = try await services.fetch(summary)
+            guard generation == fetchGeneration, !Task.isCancelled else { fetched.cleanup(); return }
+            preview = fetched
+        } catch { if generation == fetchGeneration { failure = HubFailureMap.isCancellation(error) ? nil : externalFailure(error) } }
+        if generation == fetchGeneration { isFetching = false }
+    }
+    public func close() {
+        searchGeneration += 1; fetchGeneration += 1
+        preview?.cleanup(); preview = nil; isFetching = false; isSearching = false
+    }
+}
