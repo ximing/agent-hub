@@ -61,7 +61,9 @@ struct AssetLibraryView: View {
     @ViewBuilder
     private var detailColumn: some View {
         if let asset = selectedAsset {
-            VStack(alignment: .leading, spacing: 0) {
+            if asset.externalReference != nil {
+                externalReferenceContent(asset)
+            } else { VStack(alignment: .leading, spacing: 0) {
                 detailHeader(asset)
                 HubDivider()
                 ScrollView {
@@ -81,7 +83,7 @@ struct AssetLibraryView: View {
                     .padding(.vertical, 20)
                 }
                 .background(palette.background)
-            }
+            } }
         } else {
             VStack(spacing: 0) {
                 HStack {
@@ -107,6 +109,24 @@ struct AssetLibraryView: View {
                 )
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .background(palette.background)
+            }
+        }
+    }
+
+    @ViewBuilder private func externalReferenceContent(_ asset: Asset) -> some View {
+        if let reference = asset.externalReference {
+            VStack(alignment: .leading, spacing: 12) {
+                HStack {
+                    Text(asset.title).font(.title2.bold())
+                    HubBadge(title: "外部引用", tone: .info)
+                }.padding(.horizontal, 16).padding(.top, 16)
+                Text("内容由本机插件拉取，未托管在云端。").font(.caption).foregroundStyle(.secondary).padding(.horizontal, 16)
+                if let plugin = model.plugins.searchablePlugins.first(where: { $0.id == reference.pluginId }) {
+                    ExternalSourceView(app: model, plugin: plugin, referenceAsset: asset).id(asset.id.raw)
+                } else {
+                    ContentUnavailableView("插件未安装或未启用", systemImage: "shippingbox",
+                        description: Text("此 Skill 来自外部插件 \(reference.pluginId)，当前电脑未安装或未启用该插件，请在设置 → 插件中安装后预览或安装。"))
+                }
             }
         }
     }

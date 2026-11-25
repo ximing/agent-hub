@@ -1979,6 +1979,8 @@ public final class DeployModel {
 @MainActor
 @Observable
 public final class AppModel {
+    public let plugins: PluginManagementModel
+    public let externalInstallations: ExternalInstallationCoordinator
     public let session: SessionModel
     public private(set) var browser: AssetBrowserModel
     public private(set) var prompt: PromptDraftModel
@@ -2004,6 +2006,16 @@ public final class AppModel {
         self.githubTokenStore = githubTokenStore
         let session = SessionModel(runtime: runtime, credentials: credentials, installationStore: installationStore, makeClient: makeClient)
         self.session = session
+        let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("AgentHub")
+        let registry = PluginRegistryStore(directory: support.appendingPathComponent("Plugins"))
+        plugins = PluginManagementModel(services: .init(registry: registry, installer: PluginInstaller(registry: registry)))
+        let managedDirectory = support.appendingPathComponent("managed-installations")
+        externalInstallations = ExternalInstallationCoordinator(services: .init(installer: .init(stateDirectory: managedDirectory), store: .init(directory: managedDirectory)))
+        externalInstallations.mayManage = { [weak session] record in
+            record.identity == .localOnly || (session?.authenticated == true &&
+                record.identity.accountID == session?.accountID && record.identity.deviceID == session?.thisDeviceID &&
+                record.identity.serviceURL == session?.rememberedServiceURL.map(LocalInstallationStore.normalizeServiceURL))
+        }
         let activity = ActivityModel(session: session)
         self.activity = activity
         let sharedImporter = LiveSkillPackageImporter(tokenProvider: {

@@ -19,6 +19,7 @@ enum HubEndpoint {
 }
 
 enum HubDestination: Hashable {
+    case externalSource(String)
     case localAssets
     case agents
     case account

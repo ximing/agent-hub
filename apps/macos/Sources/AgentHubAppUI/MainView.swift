@@ -146,7 +146,14 @@ struct MainView: View {
                         .modifier(HubIntegratedTitlebarTopEdge())
                         .frame(minWidth: 224, idealWidth: 234, maxWidth: 268)
                 }
-                if isLocalDestination {
+                if case .externalSource(let id) = shell.destination {
+                    if let plugin = model.plugins.searchablePlugins.first(where: { $0.id == id }) {
+                        ExternalSourceView(app: model, plugin: plugin).id(plugin.id)
+                            .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    } else {
+                        ContentUnavailableView("插件未启用", systemImage: "shippingbox", description: Text("请在设置 → 插件中安装或启用来源。"))
+                    }
+                } else if isLocalDestination {
                     InstalledAssetsView(
                         model: model,
                         inventory: shell.inventory,
@@ -214,6 +221,8 @@ struct MainView: View {
             DeploymentConfigurationSheet(model: model, shell: shell)
         }
         .task {
+            await model.plugins.refresh()
+            await model.externalInstallations.refresh()
             if model.session.authenticated, !isLocalDestination, model.browser.phase == .idle {
                 await model.browser.load()
             }
@@ -365,6 +374,14 @@ struct MainView: View {
                 VStack(alignment: .leading, spacing: 18) {
                     assetSourceSection
                     localSourceSection
+                    if !model.plugins.searchablePlugins.isEmpty {
+                        VStack(alignment: .leading, spacing: 3) {
+                            sourceHeading("外部来源")
+                            ForEach(model.plugins.searchablePlugins) { plugin in
+                                sourceItem(plugin.manifest.displayName, systemImage: "shippingbox", destination: .externalSource(plugin.id), tint: palette.info)
+                            }
+                        }
+                    }
                 }
                 .padding(.horizontal, 10)
                 .padding(.top, 12)
@@ -522,7 +539,7 @@ struct MainView: View {
             kind
         case .editor, .revisions:
             model.browser.kind
-        case .projects, .import, .deployment, .activity, .localAssets, .agents, .account, .bindings:
+        case .projects, .import, .deployment, .activity, .localAssets, .agents, .account, .bindings, .externalSource:
             nil
         }
     }
@@ -613,7 +630,7 @@ struct MainView: View {
             deploymentContext
         case .activity:
             activityContext
-        case .localAssets, .agents, .account, .bindings:
+        case .localAssets, .agents, .account, .bindings, .externalSource:
             EmptyView()
         }
     }
@@ -1020,7 +1037,7 @@ struct MainView: View {
             ActivityView(model: model)
         case .bindings:
             ScrollView { BindingManagementView(model: model).padding(18) }
-        case .localAssets, .agents, .account:
+        case .localAssets, .agents, .account, .externalSource:
             EmptyView()
         }
     }
@@ -1080,7 +1097,7 @@ struct MainView: View {
         case .import: "导入摘要"
         case .deployment: "部署摘要"
         case .activity: "恢复决定"
-        case .localAssets, .agents, .account, .bindings: "检查器"
+        case .localAssets, .agents, .account, .bindings, .externalSource: "检查器"
         }
     }
 
@@ -1130,7 +1147,7 @@ struct MainView: View {
                         deploymentInspector
                     case .activity:
                         activityInspector
-                    case .localAssets, .agents, .account, .bindings:
+                    case .localAssets, .agents, .account, .bindings, .externalSource:
                         EmptyView()
                     }
                 }
@@ -1483,6 +1500,7 @@ struct MainView: View {
 
     private var destinationTitle: String {
         switch shell.destination {
+        case .externalSource(let id): model.plugins.plugins.first(where: { $0.id == id })?.manifest.displayName ?? "外部来源"
         case .localAssets: "已安装"
         case .agents: "按 Agent 查看"
         case .account: "云端账户"
@@ -1600,6 +1618,9 @@ private struct AssetContextRow: View {
                         .font(.system(size: 13, weight: .semibold))
                         .foregroundStyle(palette.text)
                         .lineLimit(1)
+                    if asset.externalReference != nil {
+                        Text("外部引用").font(.caption2).foregroundStyle(palette.info)
+                    }
                     Spacer(minLength: 4)
                     if isInstalled {
                         Image(systemName: "checkmark.circle.fill")

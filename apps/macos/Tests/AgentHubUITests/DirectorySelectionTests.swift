@@ -21,7 +21,7 @@ private final class FakeDirectoryPanel: DirectoryPanelPresenting {
 final class DirectorySelectionTests: XCTestCase {
     func testSingleSelectionForSkillAndDiscoveryPreservesTheSelectedURL() throws {
         let url = temporaryURL("selected")
-        for purpose in [DirectorySelectionPurpose.skillImport, .discoveryRoot] {
+        for purpose in [DirectorySelectionPurpose.skillImport, .discoveryRoot, .pluginInstall] {
             let panel = FakeDirectoryPanel(.selected([url]))
             let result = try DirectorySelectionService(panel: panel).select(.init(
                 purpose: purpose, selection: .single, initialDirectory: url, prompt: "选择"
@@ -51,7 +51,7 @@ final class DirectorySelectionTests: XCTestCase {
     func testMultipleSelectionForReadPurposesIsRejectedBeforePresentingPanel() {
         let panel = FakeDirectoryPanel(.selected([temporaryURL("a"), temporaryURL("b")]))
         let service = DirectorySelectionService(panel: panel)
-        for purpose in [DirectorySelectionPurpose.skillImport, .discoveryRoot] {
+        for purpose in [DirectorySelectionPurpose.skillImport, .discoveryRoot, .pluginInstall] {
             XCTAssertThrowsError(try service.select(.init(
                 purpose: purpose, selection: .multiple, initialDirectory: nil, prompt: "选择"
             ))) { XCTAssertTrue($0 is DirectorySelectionError) }

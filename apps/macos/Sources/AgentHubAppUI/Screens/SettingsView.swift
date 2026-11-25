@@ -53,6 +53,8 @@ struct SettingsView: View {
                             connectionContent
                         case .localState:
                             localStateContent
+                        case .plugins:
+                            PluginsSettingsView(model: model.plugins)
                         }
                     }
                     .padding(22)
@@ -96,6 +98,7 @@ struct SettingsView: View {
                 sidebarButton(title: "通用", systemImage: "gearshape", pane: .general)
                 sidebarButton(title: "连接与账户", systemImage: "person.crop.circle", pane: .connection)
                 sidebarButton(title: "更新与诊断", systemImage: "arrow.triangle.2.circlepath", pane: .localState)
+                sidebarButton(title: "插件", systemImage: "shippingbox", pane: .plugins)
             }
             .padding(10)
 
@@ -166,6 +169,7 @@ struct SettingsView: View {
         case .general: "通用"
         case .connection: "连接与账户"
         case .localState: "更新与诊断"
+        case .plugins: "插件"
         }
     }
 
@@ -174,6 +178,7 @@ struct SettingsView: View {
         case .general: "外观主题、列表展示密度与启动默认视图"
         case .connection: "服务端地址、当前会话状态与凭据登录管理"
         case .localState: "自动更新策略、本机设备凭据与诊断导出"
+        case .plugins: "管理此 Mac 上的外部技能源、配置和连接"
         }
     }
 
@@ -758,6 +763,7 @@ struct SettingsView: View {
 }
 
 private enum SettingsPane: Hashable {
+    case plugins
     case general
     case connection
     case localState

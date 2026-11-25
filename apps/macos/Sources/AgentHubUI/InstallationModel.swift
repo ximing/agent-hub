@@ -84,7 +84,7 @@ public final class InstallationModel {
         let readID = recordReadID
         let epoch = session.sessionEpoch, revision = generation
         do {
-            let values = try await managedStore.records()
+            let values = try await managedStore.records().filter { $0.externalPluginID == nil }
             guard session.sessionEpoch == epoch, generation == revision, recordReadID == readID else { return }
             records = values
             await verifyLocalRecords(values, epoch: epoch, revision: revision, readID: readID)

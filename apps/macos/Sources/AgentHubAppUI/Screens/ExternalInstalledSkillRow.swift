@@ -1,0 +1,75 @@
+import AgentHubCore
+import AgentHubUI
+import AppKit
+import SwiftUI
+
+struct ExternalInstalledSkillRow: View {
+    let app: AppModel
+    let record: ManagedInstallationRecord
+    @State private var preview: ExternalSkillPreview?
+    @State private var isFetching = false
+    @State private var failure: PresentedFailure?
+    @State private var confirmsRemoval = false
+    private var plugin: PluginRegistration? { app.plugins.searchablePlugins.first { $0.id == record.externalPluginID } }
+    private var state: String {
+        switch app.externalInstallations.integrity[record.id] {
+        case .intact: "文件已确认"
+        case .modified: "本机有修改，未覆盖"
+        case .missing: "文件缺失"
+        case .unreadable: "无法读取"
+        case nil: "待检查"
+        }
+    }
+    var body: some View {
+        GroupBox {
+            VStack(alignment: .leading, spacing: 10) {
+                HStack {
+                    HubAgentIconTile(product: record.product, size: 32)
+                    Text(record.assetName).font(.headline)
+                    HubBadge(title: "外部来源 · \(record.externalPluginID ?? "")", tone: .info)
+                    Spacer()
+                    Text(state).font(.caption)
+                }
+                HStack {
+                    HubAgentChip(product: record.product, compact: true)
+                    HubScopeChip(projectName: record.projectDirectory?.lastPathComponent)
+                    if case .externalPlugin(_, _, _, _, let version, _) = record.origin { Text(version ?? "未标记版本").font(.caption) }
+                    if app.externalInstallations.updates[record.id] == true { HubBadge(title: "有更新", tone: .warning) }
+                }
+                Text(record.installedURL.path).font(.caption.monospaced()).textSelection(.enabled)
+                if plugin == nil { Text("来源插件未安装或未启用，仍可核验或安全卸载。").font(.caption).foregroundStyle(.secondary) }
+                if let failure { HubErrorBanner(failure: failure) }
+                HStack {
+                    Button("检查更新") { Task { await checkUpdate() } }.disabled(plugin == nil)
+                    Button(isFetching ? "获取中…" : "更新…") { Task { await fetchUpdate() } }.disabled(plugin == nil)
+                    Button("在 Finder 显示") { NSWorkspace.shared.activateFileViewerSelecting([record.installedURL]) }
+                    Spacer()
+                    Button("卸载…", role: .destructive) { confirmsRemoval = true }
+                }.disabled(isFetching || app.externalInstallations.isBusy || !app.externalInstallations.mayManage(record))
+            }.padding(8)
+        }
+        .confirmationDialog("卸载此 Mac 的 Skill？仅移除未被外部修改的受管文件。", isPresented: $confirmsRemoval) {
+            Button("卸载", role: .destructive) { Task { await app.externalInstallations.uninstall(record) } }
+        }
+        .sheet(isPresented: Binding(get: { preview != nil }, set: { if !$0 { preview?.cleanup(); preview = nil } })) {
+            if let plugin, let preview { ExternalSkillInstallationSheet(app: app, plugin: plugin, preview: preview, existing: record) }
+        }
+        .onDisappear { preview?.cleanup(); preview = nil }
+    }
+    private func checkUpdate() async {
+        guard let plugin else { return }
+        do {
+            let provider = try await app.plugins.services.provider(plugin.id)
+            await app.externalInstallations.checkUpdate(record: record, provider: provider, manifest: plugin.manifest)
+        } catch { failure = HubFailureMap.present(error) }
+    }
+    private func fetchUpdate() async {
+        guard let plugin, case .externalPlugin(_, let id, let name, _, _, _) = record.origin else { return }
+        isFetching = true; failure = nil
+        defer { isFetching = false }
+        do {
+            preview = try await ExternalSourceServices(pluginID: plugin.id, provider: app.plugins.services.provider)
+                .fetch(.init(externalId: id, slug: record.slug, name: name, title: record.assetName))
+        } catch { failure = HubFailureMap.present(error) }
+    }
+}

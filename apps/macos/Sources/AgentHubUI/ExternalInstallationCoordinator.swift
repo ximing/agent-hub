@@ -25,6 +25,7 @@ public final class ExternalInstallationCoordinator {
     public private(set) var status = ""
     public private(set) var installedRecord: ManagedInstallationRecord?
     public var onChange: (@MainActor () -> Void)?
+    public var mayManage: @MainActor (ManagedInstallationRecord) -> Bool = { $0.identity == .localOnly }
     public let services: ExternalInstallationServices
     public init(services: ExternalInstallationServices) { self.services = services }
 
@@ -39,6 +40,9 @@ public final class ExternalInstallationCoordinator {
                         identity: ManagedInstallationIdentity = .localOnly, existing: ManagedInstallationRecord? = nil,
                         hubAssetID: String? = nil, automaticUpdates: Bool = true) async -> ManagedInstallationRecord? {
         guard !isBusy, preview.canInstall else { return nil }
+        if let existing, !mayManage(existing) {
+            failure = .init(code: "OWNERSHIP_MISMATCH", message: "请登录此安装所属账户后管理。", status: nil); return nil
+        }
         isBusy = true; failure = nil; installedRecord = nil; status = "正在校验并安装…"
         defer { isBusy = false }
         do {
@@ -72,6 +76,7 @@ public final class ExternalInstallationCoordinator {
         guard !isBusy else { return }; isBusy = true; failure = nil
         defer { isBusy = false }
         do {
+            guard mayManage(record) else { throw ManagedInstallationError.ownershipMismatch }
             let authorization = try Self.authorization(record)
             try await services.uninstall(record, authorization)
             status = "已从此 Mac 卸载。"; await refresh(); onChange?()

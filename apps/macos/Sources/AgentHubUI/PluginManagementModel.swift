@@ -91,7 +91,7 @@ public final class PluginManagementModel {
     public func saveConfiguration(testConnection: Bool = false) async {
         guard let id = configuringID else { return }
         await perform {
-            try await self.services.configure(id, self.configuration, self.secrets)
+            try await self.services.configure(id, self.configuration, self.secrets.filter { !$0.value.isEmpty })
             self.secrets = [:]
             self.plugins = try await self.services.list()
             self.status = "配置已保存。"

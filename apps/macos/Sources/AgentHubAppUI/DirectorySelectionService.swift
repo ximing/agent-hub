@@ -5,12 +5,14 @@ enum DirectorySelectionPurpose {
     case skillImport
     case discoveryRoot
     case projectPathDraft
+    case pluginInstall
 
     var title: String {
         switch self {
         case .skillImport: "选择技能根目录"
         case .discoveryRoot: "选择要授权发现的目录"
         case .projectPathDraft: "选择 worktree 目录"
+        case .pluginInstall: "选择插件根目录"
         }
     }
 
@@ -19,6 +21,7 @@ enum DirectorySelectionPurpose {
         case .skillImport: "只读取该文件夹并复制进草稿。不会写回，也不会扫描发现页。"
         case .discoveryRoot: "只记录你选择的目录 URL。点击“扫描所选目录”后才读取内容；不会自动上传。"
         case .projectPathDraft: "可选择一个或多个目录。仅添加本地路径草稿，不扫描、上传或创建映射。"
+        case .pluginInstall: "选择包含 provider.json 的插件文件夹。安装前将显示权限与风险确认。"
         }
     }
 }

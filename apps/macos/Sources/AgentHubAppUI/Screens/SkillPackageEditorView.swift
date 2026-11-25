@@ -8,14 +8,15 @@ struct SkillPackageEditorSection: View {
     @Environment(\.hubPalette) private var palette
 
     let editor: AssetEditorModel
+    var readOnly = false
     @State private var newRelativePath = ""
     @State private var newFileExecutable = false
     @State private var isImportingGitHub = false
 
     var body: some View {
         HubSection(title: "技能包", label: "Skill 目录草稿与预览") {
-            intake
-            Text("保存前先看这份预览。预览不是资产，也不是部署。从文件夹选择只把内容复制进草稿，不会写回该目录，也不会做发现扫描。")
+            if !readOnly { intake }
+            Text(readOnly ? "由本机插件拉取的只读预览，内容未上传到云端。" : "保存前先看这份预览。预览不是资产，也不是部署。从文件夹选择只把内容复制进草稿，不会写回该目录，也不会做发现扫描。")
                 .font(.caption)
                 .foregroundStyle(palette.secondaryText)
                 .fixedSize(horizontal: false, vertical: true)
@@ -34,7 +35,7 @@ struct SkillPackageEditorSection: View {
             }
             issues
             selectedFile
-            fileActions
+            if !readOnly { fileActions }
         }
     }
 
@@ -159,8 +160,14 @@ struct SkillPackageEditorSection: View {
             Text("选中文件原文 · \(editor.selectedSkillPath)")
                 .font(.caption.weight(.semibold))
                 .foregroundStyle(palette.secondaryText)
-            HubTextArea(text: selectedFileText)
-                .accessibilityLabel("选中文件原文")
+            if readOnly {
+                Text(selectedFileText.wrappedValue).font(.body.monospaced()).textSelection(.enabled)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .accessibilityLabel("选中文件原文，只读")
+            } else {
+                HubTextArea(text: selectedFileText)
+                    .accessibilityLabel("选中文件原文")
+            }
         }
     }
 

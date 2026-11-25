@@ -37,6 +37,7 @@ struct InstalledAssetsView: View {
         .task {
             view = initialAgentView ? .agents : .managed
             await model.installations.refreshRecords()
+            await model.externalInstallations.refresh()
             await inventory.refreshIfNeeded()
         }
         .onChange(of: initialAgentView) { _, value in
@@ -86,7 +87,7 @@ struct InstalledAssetsView: View {
             HubPillTabs(
                 selection: $view,
                 items: [
-                    ("Agent Hub 托管", .managed, model.installations.records.count, "checkmark.seal"),
+                    ("Agent Hub 托管", .managed, allRecords.count, "checkmark.seal"),
                     ("本机全部", .local, inventory.snapshot?.assets.count, "macbook"),
                     ("按 Agent", .agents, inventory.profiles.count, "cpu"),
                 ]
@@ -121,8 +122,10 @@ struct InstalledAssetsView: View {
 
     // MARK: - Managed Installations Tab
 
+    private var allRecords: [ManagedInstallationRecord] { model.installations.records + model.externalInstallations.records }
+
     private var managedContent: some View {
-        let records = model.installations.records
+        let records = allRecords
         let autoUpdateCount = records.filter(\.automaticUpdates).count
         let coveredProducts = Set(records.map(\.product))
         let attentionCount = records.filter {
@@ -131,6 +134,8 @@ struct InstalledAssetsView: View {
         }.count
 
         return VStack(alignment: .leading, spacing: 0) {
+            if let failure = model.externalInstallations.failure { HubErrorBanner(failure: failure).padding(12) }
+            if !model.externalInstallations.status.isEmpty { Text(model.externalInstallations.status).font(.callout).padding(12) }
             if !records.isEmpty {
                 // KPI summary strip
                 HStack(spacing: 12) {
@@ -335,13 +340,15 @@ struct InstalledAssetsView: View {
 
             VStack(spacing: 10) {
                 ForEach(records) { record in
-                    ManagedInstallationRow(
+                    if record.externalPluginID != nil {
+                        ExternalInstalledSkillRow(app: model, record: record)
+                    } else { ManagedInstallationRow(
                         record: record,
                         installations: model.installations,
                         openLocalEntry: {
                             openLocalInventoryEntry(for: record)
                         }
-                    )
+                    ) }
                 }
             }
         }
@@ -383,15 +390,15 @@ struct InstalledAssetsView: View {
     }
 
     private var globalRecords: [ManagedInstallationRecord] {
-        model.installations.records.filter { $0.projectDirectory == nil }
+        allRecords.filter { $0.projectDirectory == nil }
     }
 
     private var projectRecords: [ManagedInstallationRecord] {
-        model.installations.records.filter { $0.projectDirectory != nil }
+        allRecords.filter { $0.projectDirectory != nil }
     }
 
     private var filteredRecords: [ManagedInstallationRecord] {
-        model.installations.records.filter { record in
+        allRecords.filter { record in
             (product == "all" || record.product.rawValue == product) &&
             (scope == "all" || (scope == "global" ? record.projectDirectory == nil : record.projectDirectory != nil)) &&
             (query.isEmpty || record.assetName.localizedCaseInsensitiveContains(query) ||
