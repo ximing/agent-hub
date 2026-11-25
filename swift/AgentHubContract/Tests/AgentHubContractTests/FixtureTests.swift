@@ -32,6 +32,16 @@ final class FixtureTests: XCTestCase {
         }
     }
 
+    func testNativeSkillDirectoryRootsAreKnownAndLegacyEntryRootsRemainDistinct() throws {
+        for (name, root) in [("claude-user", LogicalRoot.claudeUserSkills), ("claude-project", .claudeProjectSkills), ("antigravity-user", .antigravityUserSkills)] {
+            let plan = try decodeFixture(DeploymentPlan.self, name: "deployment-plan-native-" + name)
+            XCTAssertEqual(plan.operations.first?.logicalPath.root, .known(root))
+            XCTAssertEqual(plan.operations.first?.kind, .known(.replaceManagedDirectory))
+        }
+        XCTAssertNotEqual(LogicalRoot.claudeUserSkills, .claudeUserSkillLink)
+        XCTAssertNotEqual(LogicalRoot.antigravityUserSkills, .antigravityUserSkillsManifest)
+    }
+
     func testUnknownSupportIsNotCoerced() throws {
         let profile = try decodeFixture(AgentProfile.self, name: "agent-profile-experimental")
         guard case let .unknown(raw) = profile.support else {

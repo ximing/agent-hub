@@ -1,0 +1,30 @@
+{
+  "accepted": [
+    "把目标项目改造成 Codex、Claude Code、Grok、Antigravity 都能渐进式加载的指令布局。用户提到渐进式展开、渐进式加载、渐进式披露、拆分 AGENTS.md、拆分 CLAUDE.md、按目录下沉规则、让 coding agent 按需加载 skill 和规则、或要改造仓库以同时支持这四个工具时使用。默认直接改目标仓库。",
+    "Résumé et café — déjà vu.",
+    "Cafe\u0301 与 café（保留原始字符）。",
+    "日本語の説明。한국어 설명。",
+    "说明包含表情 🙂 和补充平面文字 𠮷。",
+    "Review code  "
+  ],
+  "rejected": [
+    "[中文]",
+    "{description: 中文}",
+    "&anchor 中文",
+    "*anchor",
+    "!tag 中文",
+    "中文 # comment",
+    "中文: nested",
+    "中文\t描述",
+    "中文\u0001描述",
+    "中文\u007f描述",
+    "中文\u0085描述",
+    "中文\u2028描述",
+    "中文\u2029描述",
+    "中文\u0085",
+    "中文\u2028",
+    "中文\u2029",
+    "yes",
+    "null"
+  ]
+}

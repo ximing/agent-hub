@@ -6,6 +6,7 @@ import { assets, type AssetRow } from '../db/schema.js';
 import { AppError, notFound } from '../errors.js';
 import { toIso } from '../http/parse.js';
 import type { CreateAssetRequest, ListAssetsQuery, UpdateAssetRequest } from '../http/schemas.js';
+import { appendSync } from '../deploy/sync-store.js';
 import { ilikeContainsPattern } from './asset-logic.js';
 
 export async function createAsset(userId: string, input: CreateAssetRequest): Promise<Asset> {
@@ -51,13 +52,13 @@ export async function updateAsset(userId: string, id: string, input: UpdateAsset
     patch.sourceExternalId = input.source?.externalId ?? null;
   }
   try {
-    const [row] = await db
-      .update(assets)
-      .set(patch)
-      .where(and(eq(assets.id, id), eq(assets.userId, userId)))
-      .returning();
-    if (!row) throw notFound('Asset not found.');
-    return toAsset(row);
+    return await db.transaction(async tx => {
+      const [row] = await tx.update(assets).set(patch)
+        .where(and(eq(assets.id, id), eq(assets.userId, userId))).returning();
+      if (!row) throw notFound('Asset not found.');
+      await appendSync(tx, userId, { resource: 'asset', resourceId: row.id, revisionId: row.headRevisionId, op: 'upsert' });
+      return toAsset(row);
+    });
   } catch (error) {
     if (error instanceof AppError) throw error;
     if (isUniqueViolation(error)) throw new AppError(409, 'CONFLICT', 'Slug is already taken.', { field: 'slug' });
@@ -66,11 +67,11 @@ export async function updateAsset(userId: string, id: string, input: UpdateAsset
 }
 
 export async function deleteAsset(userId: string, id: string): Promise<void> {
-  const deleted = await db
-    .delete(assets)
-    .where(and(eq(assets.id, id), eq(assets.userId, userId)))
-    .returning({ id: assets.id });
-  if (deleted.length === 0) throw notFound('Asset not found.');
+  await db.transaction(async tx => {
+    const deleted = await tx.delete(assets).where(and(eq(assets.id, id), eq(assets.userId, userId))).returning({ id: assets.id });
+    if (deleted.length === 0) throw notFound('Asset not found.');
+    await appendSync(tx, userId, { resource: 'asset', resourceId: id, revisionId: null, op: 'delete' });
+  });
 }
 
 export async function listAssets(

@@ -1,0 +1,9 @@
+{
+  "name": "project-page",
+  "schema": "ProjectPage",
+  "expect": "accept",
+  "value": {
+    "items": [],
+    "nextCursor": null
+  }
+}

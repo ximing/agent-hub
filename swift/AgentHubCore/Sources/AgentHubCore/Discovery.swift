@@ -62,10 +62,12 @@ public struct DiscoveryLayout: Equatable, Sendable {
             return joinedURL(projectRoot, ".agents/skills")
         case .agentsUserSkills:
             return joinedURL(homeRoot, ".agents/skills")
-        case .claudeProjectSkillLink:
+        case .claudeProjectSkillLink, .claudeProjectSkills:
             return joinedURL(projectRoot, ".claude/skills")
-        case .claudeUserSkillLink:
+        case .claudeUserSkillLink, .claudeUserSkills:
             return joinedURL(claudeConfig(), "skills")
+        case .antigravityUserSkills:
+            return joinedURL(geminiConfig(), "skills")
         case .antigravityUserSkillsManifest:
             return geminiConfig()
         case .codexUserPresetSlot:
@@ -203,7 +205,9 @@ public struct AgentDiscovery: Sendable {
         try RealAgentGuard.check(layout.homeRoot)
         let digest = try RootIdentity.hex(layout: layout)
         var nodes: [DiscoveredNode] = []
-        for root in LogicalRoot.allCases {
+        // Native Claude directory roots alias legacy link-entry locations. The
+        // legacy scanner keeps one node per location; product inventory is separate.
+        for root in LogicalRoot.allCases where root != .claudeProjectSkills && root != .claudeUserSkills {
             let anchor = layout.anchorDirectory(for: root)
             try RealAgentGuard.check(anchor)
             try walk(anchor: anchor, logicalRoot: root.rawValue, prefix: "", into: &nodes)

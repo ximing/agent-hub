@@ -78,6 +78,9 @@ public enum LogicalRoot: String, Equatable, Sendable, CaseIterable {
     case antigravityUserRules
     case agentsProjectSkills
     case agentsUserSkills
+    case claudeProjectSkills
+    case claudeUserSkills
+    case antigravityUserSkills
     case claudeProjectSkillLink
     case claudeUserSkillLink
     case antigravityUserSkillsManifest

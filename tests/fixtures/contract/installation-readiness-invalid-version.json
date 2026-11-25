@@ -1,0 +1,20 @@
+{
+  "name": "installation-readiness-invalid-version",
+  "schema": "InstallationReadiness",
+  "expect": "reject",
+  "value": {
+    "protocolVersion": "1",
+    "adapterVersion": "2026-11-22",
+    "exactRevisionCompile": true,
+    "nativeSkillTargets": [
+      {
+        "product": "claude",
+        "scope": "user",
+        "logicalRoot": "claudeUserSkills",
+        "deploymentEnabled": true,
+        "profileVersion": "2.1.331"
+      }
+    ],
+    "nativeSkillEntry": "native-skill-directory"
+  }
+}

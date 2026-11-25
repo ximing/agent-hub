@@ -1,8 +1,14 @@
+import { installationReadinessSchema } from '@agent-hub/dto';
+import { installationReadiness } from './installation-readiness.js';
+import { listBindings } from './binding-list.service.js';
+import { bindingDeleteGeneration } from './binding-list-logic.js';
 import {
   agentProfileSchema,
   beginDeploymentRequestSchema,
   beginDeploymentResponseSchema,
   bindingRequestSchema,
+  bindingListQuerySchema,
+  bindingManagementPageSchema,
   bindingSchema,
   deploymentPlanSchema,
   deploymentReceiptSchema,
@@ -63,6 +69,11 @@ export function registerDeployRoutes(app: FastifyInstance): void {
     sendDto(reply, 200, projectPageSchema, await listProjects(getPrincipal(request).userId, pageWindow(query)));
   });
 
+  app.get('/api/v1/installation-readiness', { preHandler: pat }, async (_request, reply) => {
+    reply.header('Cache-Control', 'no-store');
+    sendDto(reply, 200, installationReadinessSchema, installationReadiness());
+  });
+
   app.post('/api/v1/projects', { preHandler: pat }, async (request, reply) => {
     const body = parseRequest(createProjectRequestSchema, request.body);
     sendDto(reply, 201, projectSchema, await createProject(getPrincipal(request).userId, body));
@@ -74,9 +85,14 @@ export function registerDeployRoutes(app: FastifyInstance): void {
     sendDto(reply, 200, deviceProjectSchema, await putDeviceProject(getPrincipal(request).userId, params.id, body));
   });
 
+  app.get('/api/v1/bindings', { preHandler: pat }, async (request, reply) => {
+    const query = parseBody(bindingListQuerySchema, request.query);
+    sendDto(reply, 200, bindingManagementPageSchema, await listBindings(getPrincipal(request).userId, query));
+  });
+
   app.post('/api/v1/bindings', { preHandler: pat }, async (request, reply) => {
     const body = parseRequest(bindingRequestSchema, request.body);
-    sendDto(reply, 201, bindingSchema, await createBinding(getPrincipal(request).userId, body));
+    sendDto(reply, 201, bindingSchema, await createBinding(getPrincipal(request).userId, body, readIdempotencyKey(request.headers['idempotency-key'])));
   });
 
   app.get('/api/v1/bindings/:id', { preHandler: pat }, async (request, reply) => {
@@ -92,7 +108,7 @@ export function registerDeployRoutes(app: FastifyInstance): void {
 
   app.delete('/api/v1/bindings/:id', { preHandler: pat }, async (request, reply) => {
     const params = parseBody(idParamSchema, request.params);
-    sendDto(reply, 200, bindingSchema, await tombstoneBinding(getPrincipal(request).userId, params.id));
+    sendDto(reply, 200, bindingSchema, await tombstoneBinding(getPrincipal(request).userId, params.id, bindingDeleteGeneration(request.headers['if-match'])));
   });
 
   app.put('/api/v1/devices/:id/subscriptions/:bindingId', { preHandler: pat }, async (request, reply) => {

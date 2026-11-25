@@ -1,3 +1,4 @@
+import { NATIVE_SKILL_DIRECTORY_ENTRY } from '@agent-hub/dto';
 import { randomUUID } from 'node:crypto';
 import {
   agentProfileSchema,
@@ -47,6 +48,7 @@ import {
   deviceProjects,
   deviceSubscriptions,
   ownerObservations,
+  idempotencyKeys,
   projects,
   revisions,
   syncChanges,
@@ -199,14 +201,27 @@ export async function putDeviceProject(userId: string, id: string, input: Device
   });
 }
 
-export async function createBinding(userId: string, input: BindingRequest): Promise<Binding> {
+export async function createBinding(userId: string, input: BindingRequest, idempotencyKey: string | null = null): Promise<Binding> {
+  const requestHash = sha256Hex(canonicalJson(input));
+  const replay = async (query: Query): Promise<Binding | null> => {
+    if (idempotencyKey === null) return null;
+    const [record] = await query.select().from(idempotencyKeys).where(and(
+      eq(idempotencyKeys.userId, userId), eq(idempotencyKeys.operation, 'binding.create'),
+      eq(idempotencyKeys.idempotencyKey, idempotencyKey),
+    )).limit(1);
+    if (!record) return null;
+    if (record.requestHash !== requestHash) throw new AppError(409, 'IDEMPOTENCY_REPLAY', 'Idempotency key was used for another request.', null);
+    return bindingSchema.parse(record.response);
+  };
+  const previous = await replay(db);
+  if (previous) return previous;
   assertTargets(input.targets);
   if (input.generation !== '0') throw generationConflict('0');
   const asset = await ownedAsset(userId, input.assetId);
   if (!asset) throw notFound('Asset not found.');
   if (input.projectId !== null && !(await ownedProject(userId, input.projectId))) throw notFound('Project not found.');
   const resolvedRevisionId = await resolveSelector(userId, asset, input.revisionSelector);
-  return db.transaction(async (tx) => {
+  try { return await db.transaction(async (tx) => {
     const [row] = await tx
       .insert(bindings)
       .values({
@@ -229,8 +244,18 @@ export async function createBinding(userId: string, input: BindingRequest): Prom
       revisionId: row.resolvedRevisionId,
       op: 'upsert',
     });
-    return toBinding(row);
-  });
+    const result = toBinding(row);
+    if (idempotencyKey !== null) await tx.insert(idempotencyKeys).values({
+      userId, operation: 'binding.create', idempotencyKey, requestHash, response: result,
+    });
+    return result;
+  }); } catch (error) {
+    if (idempotencyKey !== null && isUniqueViolation(error)) {
+      const result = await replay(db);
+      if (result) return result;
+    }
+    throw error;
+  }
 }
 
 export async function getBinding(userId: string, id: string): Promise<Binding> {
@@ -263,7 +288,8 @@ export async function patchBinding(userId: string, id: string, input: PatchBindi
     const asset = await ownedAsset(userId, existing.assetId);
     if (!asset) throw notFound('Asset not found.');
     if (nextProjectId !== null && !(await ownedProject(userId, nextProjectId))) throw notFound('Project not found.');
-    const resolvedRevisionId = await resolveSelector(userId, asset, nextSelector);
+    const onlyDisabling = input.enabled === false && Object.keys(input).every(key => key === 'baseGeneration' || key === 'enabled');
+    const resolvedRevisionId = onlyDisabling ? existing.resolvedRevisionId : await resolveSelector(userId, asset, nextSelector);
     const changed =
       canonicalJson({
         scope: existing.scope,
@@ -305,7 +331,7 @@ export async function patchBinding(userId: string, id: string, input: PatchBindi
   });
 }
 
-export async function tombstoneBinding(userId: string, id: string): Promise<Binding> {
+export async function tombstoneBinding(userId: string, id: string, baseGeneration?: string): Promise<Binding> {
   return db.transaction(async (tx) => {
     const [existing] = await tx
       .select()
@@ -313,6 +339,7 @@ export async function tombstoneBinding(userId: string, id: string): Promise<Bind
       .where(and(eq(bindings.id, id), eq(bindings.userId, userId)))
       .for('update');
     if (!existing) throw notFound('Binding not found.');
+    if (baseGeneration !== undefined && existing.generation !== baseGeneration) throw generationConflict(existing.generation);
     if (existing.tombstonedAt) return toBinding(existing);
     const [row] = await tx
       .update(bindings)
@@ -336,20 +363,24 @@ export async function putSubscription(
   bindingId: string,
   input: SubscriptionRequest,
 ): Promise<DeviceSubscription> {
+  // UUID columns and arrays canonicalize case; normalize request identities before persistence.
+  input = { ...input, localInstanceIds: input.localInstanceIds.map((id) => id.toLowerCase()) };
   const device = await getOwnedDevice(userId, deviceId);
   if (!device) throw notFound('Device not found.');
-  const binding = await getBinding(userId, bindingId);
   if (input.enabled && input.localInstanceIds.length === 0) {
     throw new AppError(400, 'VALIDATION', 'Request validation failed.', [
       { path: ['localInstanceIds'], message: 'enabled subscription needs a local instance' },
     ]);
   }
   return db.transaction(async (tx) => {
+    const [binding] = await tx.select().from(bindings).where(and(eq(bindings.id, bindingId), eq(bindings.userId, userId))).for('update');
+    if (!binding) throw notFound('Binding not found.');
     const [existing] = await tx
       .select()
       .from(deviceSubscriptions)
       .where(and(eq(deviceSubscriptions.deviceId, deviceId), eq(deviceSubscriptions.bindingId, binding.id)))
       .for('update');
+    if (binding.tombstonedAt && (!existing || input.enabled)) throw new AppError(409, 'CONFLICT', 'Binding is tombstoned.', null);
     if (!existing) {
       if (input.baseGeneration !== '0') throw generationConflict('0');
       const [row] = await tx
@@ -456,6 +487,8 @@ export async function putAgentProfile(userId: string, deviceId: string, profileI
 }
 
 export async function createDeploymentPlan(userId: string, input: PlanRequest, now = new Date()): Promise<DeploymentPlan> {
+  // Normalize before hashing: PostgreSQL uuid returns lowercase, unlike Swift UUID().uuidString.
+  input = { ...input, deviceId: input.deviceId.toLowerCase(), localInstanceId: input.localInstanceId.toLowerCase() };
   const pathIssue = targetGroupIdIssue(input.targetGroupId);
   if (pathIssue) {
     throw new AppError(400, 'VALIDATION', 'Request validation failed.', [{ path: ['targetGroupId'], message: pathIssue }]);
@@ -933,7 +966,7 @@ function collectOwners(
   const revisionsById = new Map(bundle.revisions.map((row) => [row.id, row]));
   const collected = [];
   for (const subscription of bundle.subscriptions) {
-    if (!subscription.enabled || subscription.tombstonedAt || !subscription.localInstanceIds.includes(localInstanceId)) continue;
+    if (!subscription.enabled || subscription.tombstonedAt || !subscription.localInstanceIds.some((id) => id.toLowerCase() === localInstanceId.toLowerCase())) continue;
     const binding = bindingsById.get(subscription.bindingId);
     if (!binding || !binding.enabled || binding.tombstonedAt) continue;
     const asset = assetsById.get(binding.assetId);
@@ -942,22 +975,30 @@ function collectOwners(
       const projectId = binding.projectId;
       if (!projectId) continue;
       const mapped = bundle.deviceProjects.some(
-        (row) => row.projectId === projectId && row.localInstanceId === localInstanceId,
+        (row) => row.projectId === projectId && row.localInstanceId.toLowerCase() === localInstanceId.toLowerCase(),
       );
       if (!mapped) continue;
     }
     const targets = zArray(storedTargetSchema, binding.targets);
-    const products = targets.map((target) => target.product);
-    if (!coversPath(asset.kind, binding.scope, asset.slug, products, codexSlot(asset.kind, revisionsById.get(binding.resolvedRevisionId ?? '')?.content), logicalPath)) {
-      continue;
+    const slot = codexSlot(asset.kind, revisionsById.get(binding.resolvedRevisionId ?? '')?.content);
+    // Old entries describe the original shared package/link/manifest protocol.
+    // New explicit native-directory entries contribute only to their actual root.
+    const legacyProducts = targets.filter((target) => target.nativeEntry !== NATIVE_SKILL_DIRECTORY_ENTRY).map((target) => target.product);
+    const products = new Set<string>();
+    if (legacyProducts.length > 0 && coversPath(asset.kind, binding.scope, asset.slug, legacyProducts, slot, logicalPath, false)) {
+      for (const product of legacyProducts) products.add(product);
     }
+    for (const target of targets.filter((target) => target.nativeEntry === NATIVE_SKILL_DIRECTORY_ENTRY)) {
+      if (coversPath(asset.kind, binding.scope, asset.slug, [target.product], slot, logicalPath, true)) products.add(target.product);
+    }
+    if (products.size === 0) continue;
     const revision = binding.resolvedRevisionId ? revisionsById.get(binding.resolvedRevisionId) ?? null : null;
     const artifact = revision ? newestArtifact(bundle.artifacts, revision.id) : null;
     const ready = revision !== null && revision.sourceObjectKey !== null && PUBLISHED_SOURCE.test(revision.sourceObjectKey);
     const required = requiredFor(binding.requiredSemantics, revision?.content, asset.kind);
     collected.push({
       assetKind: asset.kind,
-      products,
+      products: [...products],
       planOwner: {
         ownerId: binding.id,
         generation: binding.generation,
@@ -983,8 +1024,9 @@ function coversPath(
   products: readonly string[],
   slot: string | null,
   logicalPath: { root: string; relativePath: string },
+  nativeDirectory: boolean,
 ): boolean {
-  return logicalPaths(assetKind, scope, slug, products, slot).some(
+  return logicalPaths(assetKind, scope, slug, products, slot, nativeDirectory).some(
     (path) => path.root === logicalPath.root && path.relativePath === logicalPath.relativePath,
   );
 }
@@ -995,8 +1037,19 @@ function logicalPaths(
   slug: string,
   products: readonly string[],
   slot: string | null,
+  nativeDirectory: boolean,
 ): { root: string; relativePath: string }[] {
   const paths: { root: string; relativePath: string }[] = [];
+  if (assetKind === 'skill' && nativeDirectory) {
+    for (const product of products) {
+      let root: string | null = null;
+      if (product === 'claude') root = scope === 'project' ? 'claudeProjectSkills' : 'claudeUserSkills';
+      else if (product === 'antigravity' && scope === 'user') root = 'antigravityUserSkills';
+      else if (product === 'codex' || product === 'grok' || (product === 'antigravity' && scope === 'project')) root = scope === 'project' ? 'agentsProjectSkills' : 'agentsUserSkills';
+      if (root) paths.push({ root, relativePath: slug });
+    }
+    return paths;
+  }
   if (assetKind === 'skill') {
     paths.push({ root: scope === 'project' ? 'agentsProjectSkills' : 'agentsUserSkills', relativePath: slug });
     if (products.includes('claude')) {
@@ -1277,7 +1330,7 @@ function toDeviceProject(row: DeviceProjectRow): DeviceProject {
   });
 }
 
-function toBinding(row: BindingRow): Binding {
+export function toBinding(row: BindingRow): Binding {
   return bindingSchema.parse({
     id: row.id,
     assetId: row.assetId,
@@ -1293,7 +1346,7 @@ function toBinding(row: BindingRow): Binding {
   });
 }
 
-function toSubscription(row: DeviceSubscriptionRow): DeviceSubscription {
+export function toSubscription(row: DeviceSubscriptionRow): DeviceSubscription {
   return deviceSubscriptionSchema.parse({
     id: row.id,
     deviceId: row.deviceId,

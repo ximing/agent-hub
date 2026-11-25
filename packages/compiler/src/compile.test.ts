@@ -652,6 +652,25 @@ describe('compileFixture skills', () => {
     expect(twice(skillRequest('claude', mismatched)).files).toEqual([]);
   });
 
+  it('deploys a Chinese plain description without rewriting the skill', () => {
+    const fixtures = JSON.parse(readFileSync(
+      fileURLToPath(new URL('../../../tests/fixtures/skill-frontmatter/plain-scalars.json', import.meta.url).href), 'utf8',
+    )) as { accepted: string[] };
+    const description = fixtures.accepted[0];
+    if (!description) throw new Error('missing Chinese description fixture');
+    const text = `---\nname: progressive-disclosure\ndescription: ${description}\n---\n\n# 渐进式展开\n`;
+    for (const product of products) {
+      const base = skillRequest(product, [{
+        relativePath: 'SKILL.md', mediaType: 'text/markdown', executable: false,
+        text, byteLength: utf8ByteLength(text), digest: sha256Utf8(text),
+      }]);
+      const result = compileForDeployment({ ...base, slug: 'progressive-disclosure' });
+      expect(result.deployable).toBe(true);
+      expect(result.diagnostics).toEqual([]);
+      expect(result.files.map((file) => file.text)).toEqual([text]);
+    }
+  });
+
   it('parses a folded skill description and does not rewrite the file', () => {
     const text = [
       '---',

@@ -1,3 +1,5 @@
+import { installationReadinessSchema } from './installation.js';
+import { bindingManagementItemSchema, bindingManagementPageSchema } from './binding-management.js';
 import { z } from 'zod';
 import { artifactDownloadTicketSchema } from './artifact-download.js';
 import {
@@ -75,11 +77,14 @@ export const contractSchemas = {
   Device: deviceSchema,
   DeviceProject: deviceProjectSchema,
   Binding: bindingSchema,
+  BindingManagementItem: bindingManagementItemSchema,
+  BindingManagementPage: bindingManagementPageSchema,
   BindingRequest: bindingRequestSchema,
   DeviceSubscription: deviceSubscriptionSchema,
   AgentProfile: agentProfileSchema,
   Artifact: artifactSchema,
   ArtifactDownloadTicket: artifactDownloadTicketSchema,
+  InstallationReadiness: installationReadinessSchema,
   DeploymentPlan: deploymentPlanSchema,
   BeginDeploymentRequest: beginDeploymentRequestSchema,
   BeginDeploymentResponse: beginDeploymentResponseSchema,

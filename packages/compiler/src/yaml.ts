@@ -8,7 +8,9 @@ export interface ParsedFrontmatter {
 export type YamlResult<T> = { readonly ok: true; readonly value: T } | { readonly ok: false; readonly error: string };
 
 const KEY_LINE = /^([A-Za-z][A-Za-z0-9_-]*):(?: (.*))?$/;
-const PLAIN = /^[A-Za-z0-9][A-Za-z0-9 ._+/-]*$/;
+// Keep in sync with Core's parseScalar: Unicode text, no controls or line separators.
+// YAML structural indicators are rejected separately before matching this pattern.
+const PLAIN = /^[\p{L}\p{N}][\p{L}\p{M}\p{N}\p{P}\p{S} ]*$/u;
 
 /** Double-quoted YAML scalar. Rejects control characters we will not emit. */
 export function quoteYamlString(value: string): YamlResult<string> {

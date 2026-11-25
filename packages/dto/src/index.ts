@@ -249,3 +249,9 @@ export type { ContractSchemaName } from './registry.js';
 
 export { artifactDownloadTicketSchema } from './artifact-download.js';
 export type { ArtifactDownloadTicket } from './artifact-download.js';
+
+export { bindingListQuerySchema, bindingManagementItemSchema, bindingManagementPageSchema } from './binding-management.js';
+export type { BindingListQuery, BindingManagementItem, BindingManagementPage } from './binding-management.js';
+
+export { NATIVE_SKILL_DIRECTORY_ENTRY, installationReadinessSchema, installationNativeSkillTargetSchema } from './installation.js';
+export type { InstallationReadiness, InstallationNativeSkillTarget } from './installation.js';

@@ -1,0 +1,20 @@
+{
+  "name": "installation-readiness-unknown-target",
+  "schema": "InstallationReadiness",
+  "expect": "accept",
+  "value": {
+    "protocolVersion": 1,
+    "adapterVersion": "2026-11-22",
+    "exactRevisionCompile": true,
+    "nativeSkillTargets": [
+      {
+        "product": "future",
+        "scope": "user",
+        "logicalRoot": "futureSkills",
+        "deploymentEnabled": false,
+        "profileVersion": "unknown"
+      }
+    ],
+    "nativeSkillEntry": "native-skill-directory"
+  }
+}

@@ -149,7 +149,7 @@ export function visibilityAfterUnbind(input: {
 }
 
 export function operationKindFor(root: string, assetKind: string): DeploymentPlan['operations'][number]['kind'] | null {
-  if (root === 'agentsProjectSkills' || root === 'agentsUserSkills') return 'replaceManagedDirectory';
+  if (['agentsProjectSkills', 'agentsUserSkills', 'claudeProjectSkills', 'claudeUserSkills', 'antigravityUserSkills'].includes(root)) return 'replaceManagedDirectory';
   if (root === 'claudeProjectSkillLink' || root === 'claudeUserSkillLink') return 'createSkillSymlink';
   if (root === 'antigravityUserSkillsManifest') return 'addAntigravityManifestEntry';
   if (root === 'codexUserPresetSlot' || root === 'codexProjectPresetSlot') return 'upsertCodexPresetKeys';

@@ -66,9 +66,9 @@ public enum CompilerGate {
             return "claude:rule"
         case .antigravityProjectRules, .antigravityUserRules:
             return "antigravity:rule"
-        case .claudeProjectSkillLink, .claudeUserSkillLink:
+        case .claudeProjectSkillLink, .claudeUserSkillLink, .claudeProjectSkills, .claudeUserSkills:
             return "claude:skill"
-        case .antigravityUserSkillsManifest:
+        case .antigravityUserSkillsManifest, .antigravityUserSkills:
             return "antigravity:skill"
         case .codexUserPresetSlot, .codexProjectPresetSlot:
             return "codex:command"

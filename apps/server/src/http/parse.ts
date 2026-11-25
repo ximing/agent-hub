@@ -1,8 +1,8 @@
 import type { JsonValue } from '@agent-hub/dto';
-import type { ZodError, ZodType } from 'zod';
+import type { ZodError, ZodType, ZodTypeDef } from 'zod';
 import { AppError } from '../errors.js';
 
-export function parseBody<T>(schema: ZodType<T>, value: unknown): T {
+export function parseBody<T>(schema: ZodType<T, ZodTypeDef, unknown>, value: unknown): T {
   const parsed = schema.safeParse(value);
   if (!parsed.success) throw validationError(parsed.error);
   return parsed.data;
