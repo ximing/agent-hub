@@ -72,6 +72,15 @@ public struct FileIdentity: Equatable, Sendable, Codable {
     public var mode: UInt32
     public var linkCount: Int
     public var kind: ObjectKind
+
+    /// A captured value for conditional operations. Backends independently
+    /// validate it against the anchored filesystem before performing a write.
+    public init(device: UInt64, inode: UInt64, fsidA: Int32, fsidB: Int32,
+                mode: UInt32, linkCount: Int, kind: ObjectKind) {
+        self.device = device; self.inode = inode
+        self.fsidA = fsidA; self.fsidB = fsidB
+        self.mode = mode; self.linkCount = linkCount; self.kind = kind
+    }
 }
 
 public struct ExpectedFile: Equatable, Sendable {

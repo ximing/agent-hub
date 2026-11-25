@@ -109,6 +109,31 @@ final class SkillPackageEditorDraftTests: XCTestCase {
         XCTAssertEqual(editor.skillFiles.first { $0.relativePath == "notes.txt" }?.executable, false)
     }
 
+    func testChinesePlainDescriptionCanBeSavedWithoutRewritingMarkdown() async throws {
+        let fake = FakeHub()
+        let app = try await makeModelTestApp(fake: fake)
+        app.editor.beginNewDraft(kind: .skill)
+        app.editor.title = "渐进式展开"
+        app.editor.slug = "progressive-disclosure"
+        let markdown = "---\nname: progressive-disclosure\ndescription: 把目标项目改造成 Codex、Claude Code 都能渐进式加载的指令布局。\n---\n\n# 渐进式展开\n"
+        let saved = try ModelTestFixtures.skillRevision(
+            assetID: ModelTestIDs.skillAsset, id: ModelTestIDs.revision2, body: markdown
+        )
+        fake.createAssetResult = .success(try ModelTestFixtures.asset(id: ModelTestIDs.skillAsset, kind: "skill", head: nil))
+        fake.createRevisionResult = .success(saved)
+        fake.assetResults[ModelTestIDs.skillAsset] = .success(
+            try ModelTestFixtures.asset(id: ModelTestIDs.skillAsset, kind: "skill", head: ModelTestIDs.revision2)
+        )
+        fake.revisionResults["\(ModelTestIDs.skillAsset)/\(ModelTestIDs.revision2)"] = .success(saved)
+        app.editor.body = markdown
+        XCTAssertEqual(app.editor.skillIssues, [])
+        let revision = await app.editor.createAssetAndRevision()
+        XCTAssertEqual(revision, saved)
+        XCTAssertNil(app.editor.failure)
+        XCTAssertEqual(fake.revisionRequests.count, 1)
+        XCTAssertEqual(app.editor.body, markdown)
+    }
+
     func testDirectBodyEditsExposeLimitsAndPreventSavingWithoutDiscardingText() async throws {
         let fake = FakeHub()
         let app = try await makeModelTestApp(fake: fake)

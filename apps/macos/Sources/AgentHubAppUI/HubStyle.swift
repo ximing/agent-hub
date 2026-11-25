@@ -322,7 +322,7 @@ struct HubErrorBanner: View {
                 .foregroundStyle(palette.error)
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 4) {
-                Text(failure.code)
+                Text(failure.code == "CROSS_READER_SEMANTIC_GAP" ? "调用要求尚不能满足" : failure.code == "TARGET_PATH_CONFLICT" ? "共享入口的安装设置冲突" : failure.code)
                     .font(.headline)
                     .foregroundStyle(palette.error)
                 Text(failure.message)

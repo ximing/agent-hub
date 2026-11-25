@@ -771,8 +771,8 @@ public final class AssetEditorModel {
             let files = skillFilesSnapshot()
             object["description"] = .string(skillContentDescription(for: files))
             object["files"] = .array(files.map(Self.skillFileValue))
-            if object["requiredSemantics"] == nil {
-                object["requiredSemantics"] = Self.defaultSkillSemantics
+            if object["requiredSemantics"] == nil || draftKind == .skill {
+                object["requiredSemantics"] = inferredSkillSemantics(files: files)
             }
             if object["optionalExtensions"] == nil {
                 object["optionalExtensions"] = .array([])
@@ -1095,8 +1095,8 @@ public final class AssetEditorModel {
         }
         object["kind"] = .string("skill")
         object["description"] = .string(description)
-        if object["requiredSemantics"] == nil {
-            object["requiredSemantics"] = Self.defaultSkillSemantics
+        if object["requiredSemantics"] == nil || draftKind == .skill {
+            object["requiredSemantics"] = inferredSkillSemantics(files: files)
         }
         if object["optionalExtensions"] == nil {
             object["optionalExtensions"] = .array([])
@@ -1160,12 +1160,15 @@ public final class AssetEditorModel {
         }
     }
 
-    private static let defaultSkillSemantics: JSONValue = .object([
-        "invocation": .string("userOnly"),
-        "toolAuthorization": .bool(false),
-        "subAgent": .bool(false),
-        "dynamicPreprocess": .bool(false),
-    ])
+    private func inferredSkillSemantics(files: [SkillPackageFile]) -> JSONValue {
+        let markdown = files.first { $0.relativePath == "SKILL.md" }?.text ?? ""
+        // Validation reports malformed native metadata before saving. Keeping an
+        // invalid draft restrictive here never weakens an existing revision.
+        return (try? SkillInvocationSemantics.requiredSemantics(for: markdown)) ?? .object([
+            "invocation": .string("userOnly"), "toolAuthorization": .bool(false),
+            "subAgent": .bool(false), "dynamicPreprocess": .bool(false),
+        ])
+    }
 
     private static func skillFileValue(_ file: SkillPackageFile) -> JSONValue {
         .object([

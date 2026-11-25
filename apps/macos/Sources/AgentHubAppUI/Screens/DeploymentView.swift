@@ -261,14 +261,15 @@ struct DeploymentView: View {
                     .font(.caption.monospaced())
                     .foregroundStyle(palette.text)
                     .textSelection(.enabled)
-                Text(model.binding.subscriptionStatus)
-                    .supportingText(palette)
+            }
+            if !model.binding.subscriptionStatus.isEmpty {
+                Text(model.binding.subscriptionStatus).supportingText(palette)
             }
             HStack {
                 Spacer()
                 HubAction(
-                    title: isSubmittingBinding ? "正在创建绑定" : "创建绑定并订阅此 Mac",
-                    label: "创建绑定并订阅此 Mac，不写入 Agent 目录",
+                    title: isSubmittingBinding ? "正在处理云端关系" : (selectedAsset.map { model.binding.canRetrySubscription(for: $0) } == true ? "重试此 Mac 订阅" : "创建绑定并订阅此 Mac"),
+                    label: selectedAsset.map { model.binding.canRetrySubscription(for: $0) } == true ? "保留已有绑定，仅重试此 Mac 订阅" : "创建绑定并订阅此 Mac，不写入 Agent 目录",
                     enabled: bindingBlockedReason == nil && !isSubmittingBinding,
                     systemImage: "link"
                 ) {

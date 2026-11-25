@@ -38,6 +38,7 @@ public struct HubAPIClient: Sendable {
         }
         public static let projects = "/api/v1/projects"
         public static let bindings = "/api/v1/bindings"
+        public static let installationReadiness = "/api/v1/installation-readiness"
         public static let deploymentPlans = "/api/v1/deployment-plans"
         public static let sync = "/api/v1/sync"
 
@@ -79,6 +80,10 @@ public struct HubAPIClient: Sendable {
 
         public static func compileAsset(_ assetId: String) -> String {
             "/api/v1/assets/\(assetId)/compile"
+        }
+
+        public static func compileRevision(_ assetId: String, _ revisionId: String) -> String {
+            "/api/v1/assets/\(assetId)/revisions/\(revisionId)/compile"
         }
 
         public static func artifactDownload(_ artifactId: String) -> String {
@@ -223,6 +228,12 @@ public struct HubAPIClient: Sendable {
             idempotencyKey: idempotencyKey,
             as: CreateUploadResponse.self
         )
+    }
+
+    public func uploadSession(id: String) async throws -> UploadSession {
+        let upload = try await perform(method: "GET", path: Path.uploads + "/" + validateSegment(id), authorize: true, as: UploadSession.self)
+        guard upload.id.raw.lowercased() == id.lowercased() else { throw HubClientError.decoding("upload identity does not match request") }
+        return upload
     }
 
     public func finalizeUpload(id: String, idempotencyKey: String? = nil) async throws -> Job {
@@ -448,6 +459,13 @@ public struct HubAPIClient: Sendable {
         )
     }
 
+    public func listBindings(_ query: BindingListQuery = BindingListQuery()) async throws -> BindingManagementPage {
+        if let cursor = query.cursor { try validateDecimal(cursor, name: "cursor") }
+        if let snapshotCursor = query.snapshotCursor { try validateDecimal(snapshotCursor, name: "snapshotCursor") }
+        return try await perform(method: "GET", path: Path.bindings, query: query.queryItems,
+                                 authorize: true, as: BindingManagementPage.self)
+    }
+
     public func binding(id: String) async throws -> Binding {
         try await perform(
             method: "GET",
@@ -474,11 +492,13 @@ public struct HubAPIClient: Sendable {
     }
 
     /// The server tombstones the binding and returns its updated representation, not HTTP 204.
-    public func deleteBinding(id: String, idempotencyKey: String? = nil) async throws -> Binding {
-        try await perform(
+    public func deleteBinding(id: String, baseGeneration: String? = nil, idempotencyKey: String? = nil) async throws -> Binding {
+        if let baseGeneration { try validateDecimal(baseGeneration, name: "baseGeneration") }
+        return try await perform(
             method: "DELETE",
             path: Path.binding(try validateSegment(id)),
             authorize: true,
+            ifMatch: baseGeneration.map { "\"\($0)\"" },
             idempotencyKey: idempotencyKey,
             as: Binding.self
         )
@@ -588,6 +608,15 @@ public struct HubAPIClient: Sendable {
         )
     }
 
+    public func installationReadiness() async throws -> InstallationReadiness {
+        try await perform(method: "GET", path: Path.installationReadiness, authorize: true, as: InstallationReadiness.self)
+    }
+
+    public func compileRevision(assetId: String, revisionId: String, idempotencyKey: String? = nil) async throws -> Job {
+        try await perform(method: "POST", path: Path.compileRevision(try validateSegment(assetId), try validateSegment(revisionId)),
+            authorize: true, idempotencyKey: idempotencyKey, as: Job.self)
+    }
+
     public func job(id: String) async throws -> Job {
         try await perform(
             method: "GET",
@@ -693,6 +722,7 @@ public struct HubAPIClient: Sendable {
         query: [URLQueryItem] = [],
         body: Data? = nil,
         authorize: Bool,
+        ifMatch: String? = nil,
         idempotencyKey: String? = nil,
         as type: T.Type
     ) async throws -> T {
@@ -707,6 +737,7 @@ public struct HubAPIClient: Sendable {
         if authorize {
             urlRequest.setValue(try authorizationValue(), forHTTPHeaderField: "Authorization")
         }
+        if let ifMatch { urlRequest.setValue(ifMatch, forHTTPHeaderField: "If-Match") }
         if let idempotencyKey {
             try validateHeader(idempotencyKey, name: "idempotency key")
             urlRequest.setValue(idempotencyKey, forHTTPHeaderField: "Idempotency-Key")

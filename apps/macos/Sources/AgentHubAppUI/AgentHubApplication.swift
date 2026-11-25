@@ -19,6 +19,10 @@ enum HubEndpoint {
 }
 
 enum HubDestination: Hashable {
+    case localAssets
+    case agents
+    case account
+    case bindings
     case assets(AssetKind)
     case editor
     case revisions
@@ -35,8 +39,9 @@ final class HubShellState {
     @ObservationIgnored var didConfigureDraftTransitions = false
     @ObservationIgnored private(set) lazy var closeLifecycle = DraftCloseLifecycle(transitions: draftTransitions)
     var editorRequest: AssetEditorRequest?
-    var destination: HubDestination = .assets(.prompt)
-    var showsInspector = UserDefaults.standard.object(forKey: HubLocalPreferences.showsInspector) as? Bool ?? true {
+    let inventory = LocalInventoryModel()
+    var destination: HubDestination = .assets(.skill)
+    var showsInspector = UserDefaults.standard.object(forKey: HubLocalPreferences.showsInspector) as? Bool ?? false {
         didSet { UserDefaults.standard.set(showsInspector, forKey: HubLocalPreferences.showsInspector) }
     }
     var presentsPromptUse = false
@@ -70,9 +75,13 @@ public struct AgentHubApplication: App {
         }
         model.session.displayName = UserDefaults.standard.string(forKey: HubLocalPreferences.displayName) ?? "agent-hub"
         let kind = UserDefaults.standard.string(forKey: HubLocalPreferences.defaultKind)
-            .flatMap(AssetKind.init(rawValue:)) ?? .prompt
+            .flatMap(AssetKind.init(rawValue:)) ?? .skill
         model.browser.kind = kind
         shell.destination = .assets(kind)
+        if !UserDefaults.standard.bool(forKey: "hub.coreWorkflow.navigation.v1") {
+            shell.showsInspector = false
+            UserDefaults.standard.set(true, forKey: "hub.coreWorkflow.navigation.v1")
+        }
         prepareDraftTransitions(model: model, shell: shell)
     }
 
@@ -82,7 +91,7 @@ public struct AgentHubApplication: App {
                 .task { await model.runForegroundSync() }
                 .onAppear { applicationDelegate.lifecycle = shell.closeLifecycle }
         }
-        .defaultSize(width: 440, height: 400)
+        .defaultSize(width: 1450, height: 860)
         .windowResizability(.contentMinSize)
         .windowToolbarStyle(.unified)
         .commands {
@@ -112,7 +121,7 @@ struct HubCommands: Commands {
         }
 
         CommandGroup(replacing: .saveItem) {
-            Button("保存为新的不可变 Revision") {
+            Button("保存新版本") {
                 Task { await saveAssetDraft(model: model, shell: shell) }
             }
             .keyboardShortcut("s", modifiers: .command)
@@ -126,7 +135,12 @@ struct HubCommands: Commands {
             .keyboardShortcut("i", modifiers: [.command, .option])
         }
 
-        CommandMenu("资源") {
+        CommandMenu("资产") {
+            Button("已安装") { shell.destination = .localAssets }
+                .keyboardShortcut("5", modifiers: .command)
+            Button("按 Agent 查看") { shell.destination = .agents }
+                .keyboardShortcut("6", modifiers: .command)
+            Divider()
             ForEach(AssetKind.allCases, id: \.self) { kind in
                 Button(kindTitle(kind)) {
                     openWindow(id: "main")
@@ -139,16 +153,21 @@ struct HubCommands: Commands {
             Divider()
 
             Button("搜索当前资产库") {
-                focusAssetSearch(model: model, shell: shell)
+                if shell.destination == .localAssets || shell.destination == .agents {
+                    shell.inventory.searchFocusRequest += 1
+                } else { focusAssetSearch(model: model, shell: shell) }
             }
             .keyboardShortcut("f", modifiers: .command)
-            .disabled(!model.session.authenticated)
 
             Button("刷新资产列表") {
-                Task { await model.browser.refresh() }
+                Task {
+                    if shell.destination == .localAssets || shell.destination == .agents {
+                        await model.installations.refreshRecords()
+                        await shell.inventory.refresh()
+                    } else { await model.browser.refresh() }
+                }
             }
             .keyboardShortcut("r", modifiers: .command)
-            .disabled(!model.session.authenticated || model.browser.phase == .loading)
 
             Button("版本历史") {
                 openRevisionHistory(model: model, shell: shell)
@@ -168,30 +187,15 @@ struct HubCommands: Commands {
                     !model.session.authenticated
             )
 
-            Button("提交绑定") {
-                Task {
-                    let asset = model.browser.assets.first { $0.id.raw == model.browser.selectedID }
-                    await model.binding.submit(
-                        assetID: model.browser.selectedID ?? model.prompt.assetID,
-                        headRevisionID: asset?.headRevisionId?.raw
-                    )
-                }
-            }
-            .keyboardShortcut("b", modifiers: [.command, .shift])
-            .disabled(model.browser.selectedID == nil && model.prompt.assetID == nil)
         }
 
-        CommandMenu("部署") {
-            Button("打开部署配置…") {
-                shell.presentsDeployment = true
+        CommandMenu("安装") {
+            Button("查看已安装") { shell.destination = .localAssets }
+                .keyboardShortcut("d", modifiers: [.command, .shift])
+            Button("检查资产更新") {
+                Task { await model.installations.checkForUpdates() }
             }
-            .keyboardShortcut("d", modifiers: [.command, .shift])
-            .disabled(!model.session.authenticated)
-
-            Button("活动与恢复") {
-                shell.destination = .activity
-            }
-            .disabled(!model.session.authenticated)
+            .disabled(!model.session.authenticated || model.installations.isBusy)
         }
     }
 
@@ -225,14 +229,10 @@ struct RootView: View {
 
     var body: some View {
         Group {
-            if model.session.authenticated {
-                MainView(model: model, shell: shell)
-            } else {
-                LoginView(model: model)
-            }
+            MainView(model: model, shell: shell)
         }
         .background(HubWindowAppearance())
-        .background(HubWindowSize(authenticated: model.session.authenticated, compactHeight: authPanelHeight))
+        .background(HubWindowSize(authenticated: true, compactHeight: authPanelHeight))
         .background(DraftMainWindowAdapter(lifecycle: shell.closeLifecycle))
         .modifier(DraftTransitionPrompt(transitions: shell.draftTransitions))
         .sheet(item: SwiftUI.Binding(
@@ -250,10 +250,10 @@ struct RootView: View {
         }
         .task { await model.session.restoreIfNeeded() }
         .frame(
-            minWidth: model.session.authenticated ? 1100 : 400,
-            idealWidth: model.session.authenticated ? 1711 : 440,
-            minHeight: model.session.authenticated ? 700 : 360,
-            idealHeight: model.session.authenticated ? 912 : authPanelHeight
+            minWidth: 1100,
+            idealWidth: 1450,
+            minHeight: 700,
+            idealHeight: 860
         )
         .onPreferenceChange(AuthPanelHeightKey.self) { authPanelHeight = $0 }
         .onAppear {

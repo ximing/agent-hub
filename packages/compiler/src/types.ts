@@ -1,6 +1,6 @@
 import type { ErrorCode, LogicalRoot, SupportStatus } from '@agent-hub/dto';
 
-/** Closed capability gate. `enabled` is false for every current profile. */
+/** Capability gate. `enabled` is true only for a runtime-verified native skill. */
 export interface DeploymentDecision {
   readonly product: string;
   readonly assetKind: string;
@@ -40,7 +40,7 @@ export interface CompiledFile {
 export interface CompileResult {
   readonly purpose: 'deployment' | 'fixture-shape';
   readonly adapterVersion: '2026-11-22';
-  /** Mirrors `deploymentEnabled`. Fixture files do not turn this on. */
+  /** Mirrors `deploymentEnabled`. Fixture-shaped output does not enable deployment by itself. */
   readonly gateEnabled: boolean;
   /** True only for an enabled native or native_limited deployment that produced files and no diagnostics. */
   readonly deployable: boolean;

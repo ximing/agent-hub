@@ -34,7 +34,6 @@ export const registerRequestSchema = z
     password: z.string().min(8).max(500),
   })
   .strict();
-export type RegisterRequest = z.infer<typeof registerRequestSchema>;
 
 export const loginResponseSchema = z.object({
   account: accountSchema,

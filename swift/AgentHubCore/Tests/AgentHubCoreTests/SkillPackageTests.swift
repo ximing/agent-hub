@@ -103,6 +103,40 @@ final class SkillPackageTests: XCTestCase {
         XCTAssertEqual(paragraph.description, "alpha\nbeta\n")
     }
 
+    func testUnicodePlainDescriptionsPreserveBytesThroughLocalImport() throws {
+        let fixtures = try plainScalarFixtures()
+        let root = try makeRoot("fallback-directory")
+        for description in fixtures.accepted {
+            let markdown = "---\nname: progressive-disclosure\ndescription: \(description)\n---\n\n# 渐进式展开\n"
+            let parsed = SkillFrontmatterParser.parse(markdown)
+            XCTAssertEqual(parsed.issues, [], description)
+            XCTAssertEqual(Array((parsed.description ?? "").utf8), Array(description.utf8))
+            XCTAssertEqual(parsed.body, "\n# 渐进式展开\n")
+            try markdown.write(to: root.appendingPathComponent("SKILL.md"), atomically: true, encoding: .utf8)
+            let draft = try LocalSkillDirectory.read(url: root)
+            XCTAssertEqual(draft.suggestedSlug, "progressive-disclosure")
+            XCTAssertEqual(Array(draft.description.utf8), Array(description.utf8))
+            XCTAssertEqual(draft.file("SKILL.md")?.text, markdown)
+        }
+        for description in fixtures.rejected {
+            let parsed = SkillFrontmatterParser.parse("---\nname: progressive-disclosure\ndescription: \(description)\n---\nBody\n")
+            XCTAssertFalse(parsed.issues.isEmpty, description)
+            XCTAssertEqual(parsed.body, "Body\n")
+        }
+    }
+
+    private struct PlainScalarFixtures: Decodable {
+        var accepted: [String]
+        var rejected: [String]
+    }
+
+    private func plainScalarFixtures() throws -> PlainScalarFixtures {
+        var root = URL(fileURLWithPath: #filePath)
+        for _ in 0..<5 { root.deleteLastPathComponent() }
+        let url = root.appendingPathComponent("tests/fixtures/skill-frontmatter/plain-scalars.json")
+        return try JSONDecoder().decode(PlainScalarFixtures.self, from: Data(contentsOf: url))
+    }
+
     func testFrontmatterFailureStillReturnsBody() {
         let parsed = SkillFrontmatterParser.parse("""
         ---

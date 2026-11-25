@@ -132,19 +132,39 @@ struct MainView: View {
 
     var body: some View {
         VStack(spacing: 0) {
+            if model.session.authenticated, model.session.persistence == .notPersisted {
+                HStack(spacing: 12) {
+                    Label("本次登录可用，尚未保存登录状态。", systemImage: "key.horizontal")
+                    Spacer()
+                    Button("重试保存") { Task { await model.session.retryCredentialSave() } }
+                        .disabled(!model.session.canRetryCredentialSave)
+                    Button("连接与账户…") { openSettings() }
+                }
+                .font(.callout).padding(10).background(palette.warningSurface)
+            }
             HSplitView {
                 if showsSidebar {
                     sourceList
                         .frame(minWidth: 205, idealWidth: 205, maxWidth: 250)
                 }
-                contextColumn
-                    .frame(minWidth: 282, idealWidth: 282, maxWidth: 380)
-                detailColumn
-                    .frame(minWidth: 390, maxWidth: .infinity)
-                    .layoutPriority(1)
-                if shell.showsInspector {
-                    inspectorContent
-                        .frame(minWidth: 264, idealWidth: 264, maxWidth: 360)
+                if isLocalDestination {
+                    InstalledAssetsView(model: model, inventory: shell.inventory,
+                        initialAgentView: shell.destination == .agents,
+                        openLibrary: { selectAssetKind(.skill, model: model, shell: shell) })
+                        .frame(minWidth: 850, maxWidth: .infinity)
+                } else if shell.destination == .account || !model.session.authenticated {
+                    accountContent
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                } else {
+                    contextColumn
+                        .frame(minWidth: 282, idealWidth: 282, maxWidth: 380)
+                    detailColumn
+                        .frame(minWidth: 390, maxWidth: .infinity)
+                        .layoutPriority(1)
+                    if shell.showsInspector {
+                        inspectorContent
+                            .frame(minWidth: 264, idealWidth: 264, maxWidth: 360)
+                    }
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -162,9 +182,21 @@ struct MainView: View {
             DeploymentConfigurationSheet(model: model, shell: shell)
         }
         .task {
-            if model.browser.phase == .idle {
+            if model.session.authenticated, !isLocalDestination, model.browser.phase == .idle {
                 await model.browser.load()
             }
+        }
+        .task(id: ObjectIdentifier(model.installations)) {
+            model.installations.onInstallationChanged = {
+                Task { await shell.inventory.refresh() }
+            }
+            await model.installations.runAutomaticUpdates()
+        }
+        .onChange(of: model.session.authenticated) { _, authenticated in
+            if authenticated {
+                shell.destination = .assets(model.browser.kind)
+                if model.browser.phase == .idle { Task { await model.browser.load() } }
+            } else { shell.destination = .localAssets }
         }
         .onChange(of: shell.destination) { oldValue, newValue in
             guard case let .assets(kind) = newValue else { return }
@@ -188,13 +220,41 @@ struct MainView: View {
         }
     }
 
+    private var isLocalDestination: Bool {
+        shell.destination == .localAssets || shell.destination == .agents
+    }
+
+    private var localSourceSection: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            sourceHeading("此 Mac")
+            sourceItem("已安装", systemImage: "internaldrive", destination: .localAssets)
+            if !model.session.authenticated {
+                sourceItem("登录云端账户", systemImage: "person.crop.circle", destination: .account)
+            }
+        }
+        .padding(.bottom, 10)
+    }
+
+    @ViewBuilder private var accountContent: some View {
+        if model.session.authenticated {
+            VStack(spacing: 16) {
+                Text(model.session.accountName ?? "已登录").font(.title2)
+                Button("账户设置") { openSettings() }
+            }
+        } else {
+            VStack(spacing: 12) {
+                LoginView(model: model).frame(width: 440)
+                Button("继续查看本机资产") { shell.destination = .localAssets }
+            }
+        }
+    }
+
     private var sourceList: some View {
         VStack(spacing: 0) {
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
                     assetSourceSection
-                    workspaceSourceSection
-                    deliverySourceSection
+                    localSourceSection
                     settingsSourceSection
                 }
                 .padding(.horizontal, 9)
@@ -221,9 +281,9 @@ struct MainView: View {
                     }
                     Spacer(minLength: 4)
                     Circle()
-                        .fill(palette.success)
+                        .fill(model.session.authenticated ? palette.success : palette.tertiaryText)
                         .frame(width: 7, height: 7)
-                        .accessibilityLabel("已连接")
+                        .accessibilityLabel(model.session.authenticated ? "已连接" : "未登录")
                 }
                 .padding(10)
                 .contentShape(Rectangle())
@@ -236,7 +296,7 @@ struct MainView: View {
 
     private var assetSourceSection: some View {
         VStack(alignment: .leading, spacing: 0) {
-            sourceHeading("资源库")
+            sourceHeading("资产库")
             ForEach(AssetKind.allCases, id: \.self) { kind in
                 Button {
                     selectAssetKind(kind, model: model, shell: shell)
@@ -246,6 +306,7 @@ struct MainView: View {
                 .buttonStyle(HubSelectableRowStyle(isSelected: selectedSourceAssetKind == kind))
                 .accessibilityLabel(kindTitle(kind))
             }
+            sourceItem("导入资产", systemImage: "square.and.arrow.down", destination: .import)
         }
     }
 
@@ -255,7 +316,7 @@ struct MainView: View {
             kind
         case .editor, .revisions:
             model.browser.kind
-        case .projects, .import, .deployment, .activity:
+        case .projects, .import, .deployment, .activity, .localAssets, .agents, .account, .bindings:
             nil
         }
     }
@@ -293,22 +354,6 @@ struct MainView: View {
             Text(title)
                 .font(.system(size: 13))
                 .lineLimit(1)
-        }
-    }
-
-    private var workspaceSourceSection: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            sourceHeading("本机工作区")
-            sourceItem("项目与 Agents", systemImage: "folder", destination: .projects)
-            sourceItem("发现与导入", systemImage: "square.and.arrow.down", destination: .import)
-        }
-    }
-
-    private var deliverySourceSection: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            sourceHeading("交付")
-            sourceItem("部署与同步", systemImage: "arrow.triangle.2.circlepath", destination: .deployment)
-            sourceItem("活动与恢复", systemImage: "waveform.path.ecg", destination: .activity)
         }
     }
 
@@ -355,6 +400,8 @@ struct MainView: View {
             deploymentContext
         case .activity:
             activityContext
+        case .localAssets, .agents, .account, .bindings:
+            EmptyView()
         }
     }
 
@@ -581,6 +628,10 @@ struct MainView: View {
             DeploymentView(model: model, shell: shell)
         case .activity:
             ActivityView(model: model)
+        case .bindings:
+            ScrollView { BindingManagementView(model: model).padding(18) }
+        case .localAssets, .agents, .account:
+            EmptyView()
         }
     }
 
@@ -601,7 +652,7 @@ struct MainView: View {
                     Text("Agent Hub")
                         .font(.system(size: 13, weight: .semibold))
                         .foregroundStyle(palette.text)
-                    Text("个人资源库")
+                    Text(isLocalDestination ? "此 Mac 的安装与更新" : "服务端统一管理")
                         .font(.system(size: 10))
                         .foregroundStyle(palette.secondaryText)
                 }
@@ -609,6 +660,10 @@ struct MainView: View {
         }
 
         ToolbarItem(placement: .principal) {
+            if isLocalDestination {
+                Text("已安装")
+                    .font(.headline)
+            } else if model.session.authenticated, shell.destination != .account {
             HStack {
                 Image(systemName: "magnifyingglass")
                     .foregroundStyle(palette.secondaryText)
@@ -643,9 +698,11 @@ struct MainView: View {
                 RoundedRectangle(cornerRadius: 7)
                     .stroke(searchFocus == .search ? palette.focus : palette.controlBorder)
             }
+            }
         }
 
         ToolbarItemGroup(placement: .primaryAction) {
+            if !isLocalDestination, model.session.authenticated, shell.destination != .account {
             primaryToolbarAction
 
             Button {
@@ -656,6 +713,7 @@ struct MainView: View {
             .buttonStyle(HubToolbarButtonStyle())
             .help(shell.showsInspector ? "隐藏检查器" : "显示检查器")
             .accessibilityLabel(shell.showsInspector ? "隐藏检查器" : "显示检查器")
+            }
         }
     }
 
@@ -711,7 +769,7 @@ struct MainView: View {
             }
             .buttonStyle(HubActionButtonStyle(role: .primary))
             .tint(palette.accent)
-        case .projects, .import, .activity:
+        case .projects, .import, .activity, .localAssets, .agents, .account, .bindings:
             EmptyView()
         }
     }
@@ -733,6 +791,8 @@ struct MainView: View {
                     deploymentInspector
                 case .activity:
                     activityInspector
+                case .localAssets, .agents, .account, .bindings:
+                    EmptyView()
                 }
             }
             .padding(16)
@@ -757,27 +817,14 @@ struct MainView: View {
                 )
                 InspectorFact(title: "收藏", value: asset.favorite ? "是" : "否")
             }
-            inspectorSection("交付轨迹") {
-                HubDeliveryTrack(steps: [
-                    HubDeliveryStep(
-                        id: "revision",
-                        title: asset.headRevisionId == nil ? "尚无 Head" : "Revision 已发布",
-                        detail: asset.headRevisionId.map { "当前 Head：\(shortIdentifier($0.raw))" },
-                        state: asset.headRevisionId == nil ? .pending : .completed
-                    ),
-                    HubDeliveryStep(
-                        id: "binding",
-                        title: model.binding.accepted ? "绑定已记录" : "没有本次会话确认的绑定",
-                        detail: model.binding.bindingID ?? "绑定关系不等于安装。",
-                        state: model.binding.accepted ? .completed : .pending
-                    ),
-                    HubDeliveryStep(
-                        id: "files",
-                        title: model.deploy.installed ? "调试目录已写入" : "没有本次会话确认的文件写入",
-                        detail: model.deploy.installed ? model.deploy.sandboxPath : "没有运行验证证据。",
-                        state: model.deploy.installed ? .completed : .pending
-                    ),
-                ])
+            inspectorSection("此 Mac 的安装") {
+                let records = model.installations.records.filter { $0.assetID == asset.id.raw }
+                InspectorFact(title: "安装记录", value: "\(records.count)")
+                ForEach(records) { record in
+                    InspectorFact(title: record.product.displayName,
+                        value: record.projectDirectory?.lastPathComponent ?? "全局")
+                }
+                Button("查看安装和更新") { shell.destination = .localAssets }
             }
             inspectorSection("当前版本") {
                 if let revision = selectedRevision {
@@ -957,7 +1004,7 @@ struct MainView: View {
                 .fill(palette.success)
                 .frame(width: 6, height: 6)
                 .accessibilityHidden(true)
-            Text("已连接到 \(HubEndpoint.baseURL().absoluteString)")
+            Text(isLocalDestination ? "此 Mac" : (model.session.authenticated ? "账户已验证" : "未登录"))
             Text("·")
             Text(destinationTitle)
             Spacer()
@@ -968,8 +1015,10 @@ struct MainView: View {
             } else if let status = shell.saveStatus {
                 Text(status)
                     .lineLimit(1)
+            } else if isLocalDestination {
+                Text("\(model.installations.records.count) 份 Agent Hub 安装记录")
             } else if let asset = selectedAsset {
-                Text("Head \(asset.headRevisionId.map { shortIdentifier($0.raw) } ?? "无")")
+                Text("版本 \(asset.headRevisionId.map { shortIdentifier($0.raw) } ?? "尚无")")
                     .font(.caption.monospaced())
             } else {
                 Text("未选择资产")
@@ -1084,7 +1133,11 @@ struct MainView: View {
 
     private var destinationTitle: String {
         switch shell.destination {
-        case let .assets(kind): kindTitle(kind)
+        case .localAssets: "已安装"
+        case .agents: "Agents"
+        case .account: "云端账户"
+        case .bindings: "云端绑定设置"
+        case let .assets(kind): "云端 " + kindTitle(kind)
         case .editor: "编辑 \(kindTitle(model.browser.kind))"
         case .revisions: "版本历史"
         case .projects: "项目与 Agents"
@@ -1230,9 +1283,9 @@ private struct AssetContextRow: View {
                             .fill(palette.success)
                             .frame(width: 5, height: 5)
                             .accessibilityHidden(true)
-                        Text("Head \(shortIdentifier(head.raw))")
+                        Text("版本 \(shortIdentifier(head.raw))")
                     } else {
-                        Text("无 Head")
+                        Text("尚无版本")
                     }
                     Text("·")
                     Text(relativeTimestamp(asset.updatedAt.raw))

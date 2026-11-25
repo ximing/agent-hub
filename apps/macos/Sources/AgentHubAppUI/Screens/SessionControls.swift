@@ -14,9 +14,12 @@ struct SessionControls: View {
             }
             switch session.persistence {
             case .persisted:
-                Text("已验证的访问令牌保存在此应用专用的 macOS 钥匙串中。")
+                Text("已保存登录。访问令牌保存在此应用专用的 macOS 钥匙串中。")
             case .notPersisted:
-                Text("本次会话仅在内存中可用，凭据未持久化。")
+                Text("本次登录可用，尚未保存登录状态。")
+                if session.isSavingCredential { ProgressView("正在保存登录…").controlSize(.small) }
+                Button("重试保存") { Task { await session.retryCredentialSave() } }
+                    .disabled(!session.canRetryCredentialSave)
             case .cleanupIncomplete:
                 Text("本地退出已生效，钥匙串清理未完成。残留项不会自动恢复。")
             case .memoryOnly:

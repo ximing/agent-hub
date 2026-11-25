@@ -202,16 +202,6 @@ export async function createArtifactDownload(
   };
 }
 
-export async function getOwnedRevision(userId: string, revisionId: string): Promise<Revision | undefined> {
-  const [row] = await db
-    .select()
-    .from(revisions)
-    .where(and(eq(revisions.id, revisionId), eq(revisions.userId, userId)))
-    .limit(1);
-  if (!row) return undefined;
-  return toRevision(row);
-}
-
 async function findAssetKind(userId: string, assetId: string): Promise<{ kind: AssetKind } | undefined> {
   const [row] = await db
     .select({ kind: assets.kind })

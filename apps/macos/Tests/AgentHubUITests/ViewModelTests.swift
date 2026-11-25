@@ -213,15 +213,15 @@ final class ViewModelTests: XCTestCase {
         let rendered = PromptText.render(
             body: "echo {{topic}} and {{other}}",
             variables: [
-                VariableDraft(name: "topic", value: "x; rm -rf", required: true, detail: nil, manual: false),
-                VariableDraft(name: "other", value: "{{topic}}", required: false, detail: nil, manual: false),
+                VariableDraft(name: "topic", value: "x; rm -rf", required: true, detail: nil),
+                VariableDraft(name: "other", value: "{{topic}}", required: false, detail: nil),
             ]
         )
         XCTAssertEqual(rendered.text, "echo x; rm -rf and {{topic}}")
         XCTAssertTrue(rendered.missingRequired.isEmpty)
         let blocked = PromptText.render(
             body: "Review {{topic}}",
-            variables: [VariableDraft(name: "topic", value: "", required: true, detail: nil, manual: false)]
+            variables: [VariableDraft(name: "topic", value: "", required: true, detail: nil)]
         )
         XCTAssertEqual(blocked.missingRequired, ["topic"])
         XCTAssertEqual(blocked.text, "Review {{topic}}")
@@ -460,6 +460,13 @@ final class ViewModelTests: XCTestCase {
 
 @MainActor
 final class FakeHub: HubAPI {
+    var uploadSessionHandler: ((String) async throws -> UploadSession)?
+    var uploadHandler: ((CreateUploadRequest, String?) async throws -> CreateUploadResponse)?
+    var finalizeUploadHandler: ((String, String?) async throws -> Job)?
+    var putUploadHandler: ((Data, String) async throws -> Void)?
+    var desiredStateHandler: ((String) async throws -> DesiredState)?
+    var installationReadinessCalls = 0
+    var installationReadinessResult: Result<InstallationReadiness, Error> = .failure(HubClientError.invalidRequest("test server is not installation ready"))
     var loginResult: Result<LoginResponse, Error> = .failure(HubClientError.transport("login not stubbed"))
     var issueResult: Result<IssueAccessTokenResponse, Error> = .failure(HubClientError.transport("issue not stubbed"))
     var meResult: Result<Me, Error> = .failure(HubClientError.transport("me not stubbed"))
@@ -491,8 +498,15 @@ final class FakeHub: HubAPI {
     var revisionRequests: [CreateRevisionRequest] = []
     var bindingResult: Result<Binding, Error> = .failure(HubClientError.transport("binding not stubbed"))
     var bindingRequests: [BindingCreateRequest] = []
+    var bindingCreateKeys: [String?] = []
+    var bindingListQueries: [BindingListQuery] = []
+    var syncHandler: ((String) async throws -> SyncPage)?
+    var syncQueries: [String] = []
+    var bindingListHandler: ((BindingListQuery) async throws -> BindingManagementPage)?
+    var conditionalDeleteGenerations: [String] = []
     var subscriptionRequests: [SubscriptionBody] = []
     var subscriptionResult: Result<DeviceSubscription, Error> = .failure(HubClientError.transport("subscription not stubbed"))
+    var subscriptionIdentityHandler: ((String, String, SubscriptionBody) async throws -> DeviceSubscription)?
     var subscriptionHandler: ((SubscriptionBody) async throws -> DeviceSubscription)?
     var patchBindingResult: Result<Binding, Error> = .failure(HubClientError.transport("patch binding not stubbed"))
     var patchBindingRequests: [PatchBindingRequest] = []
@@ -505,6 +519,23 @@ final class FakeHub: HubAPI {
     var createRevisionHandler: ((CreateRevisionRequest) async throws -> Revision)?
     var bindingHandler: ((String) async throws -> Binding)?
     var idempotencyKeys: [String?] = []
+
+    func uploadSession(id: String) async throws -> UploadSession {
+        guard let uploadSessionHandler else { throw HubClientError.invalidRequest("upload state not stubbed") }
+        return try await uploadSessionHandler(id)
+    }
+    func createUpload(_ request: CreateUploadRequest, idempotencyKey: String?) async throws -> CreateUploadResponse {
+        guard let uploadHandler else { throw HubClientError.invalidRequest("upload not stubbed") }
+        return try await uploadHandler(request, idempotencyKey)
+    }
+    func finalizeUpload(id: String, idempotencyKey: String?) async throws -> Job {
+        guard let finalizeUploadHandler else { throw HubClientError.invalidRequest("finalize not stubbed") }
+        return try await finalizeUploadHandler(id, idempotencyKey)
+    }
+    func putUploadBytes(_ body: Data, to urlString: String) async throws {
+        guard let putUploadHandler else { throw HubClientError.invalidRequest("PUT not stubbed") }
+        try await putUploadHandler(body, urlString)
+    }
 
     func login(_ request: LoginRequest) async throws -> LoginResponse {
         loginRequests.append(request)
@@ -529,6 +560,13 @@ final class FakeHub: HubAPI {
         if let meHandler { return try await meHandler() }
         return try meResult.get()
     }
+
+    func desiredState(deviceId: String) async throws -> DesiredState {
+        guard let desiredStateHandler else { throw HubClientError.invalidRequest("desired state not stubbed") }
+        return try await desiredStateHandler(deviceId)
+    }
+
+    func installationReadiness() async throws -> InstallationReadiness { installationReadinessCalls += 1; return try installationReadinessResult.get() }
 
     func createDevice(_ request: CreateDeviceRequest, idempotencyKey: String?) async throws -> Device {
         _ = request
@@ -610,6 +648,21 @@ final class FakeHub: HubAPI {
         return try patchBindingResult.get()
     }
 
+    func sync(since cursor: String) async throws -> SyncPage {
+        syncQueries.append(cursor)
+        guard let syncHandler else { throw HubClientError.invalidRequest("sync not stubbed") }
+        return try await syncHandler(cursor)
+    }
+
+    func listBindings(_ query: BindingListQuery) async throws -> BindingManagementPage {
+        bindingListQueries.append(query)
+        guard let bindingListHandler else { throw HubClientError.invalidRequest("binding list not stubbed") }
+        return try await bindingListHandler(query)
+    }
+    func deleteBinding(id: String, baseGeneration: String) async throws -> Binding {
+        conditionalDeleteGenerations.append(baseGeneration)
+        return try deleteBindingResult.get()
+    }
     func deleteBinding(id: String, idempotencyKey: String?) async throws -> Binding {
         _ = id
         _ = idempotencyKey
@@ -643,7 +696,7 @@ final class FakeHub: HubAPI {
     }
 
     func createBinding(_ request: BindingCreateRequest, idempotencyKey: String?) async throws -> Binding {
-        _ = idempotencyKey
+        bindingCreateKeys.append(idempotencyKey)
         bindingRequests.append(request)
         return try bindingResult.get()
     }
@@ -658,6 +711,7 @@ final class FakeHub: HubAPI {
         _ = bindingId
         idempotencyKeys.append(idempotencyKey)
         subscriptionRequests.append(request)
+        if let subscriptionIdentityHandler { return try await subscriptionIdentityHandler(deviceId, bindingId, request) }
         if let subscriptionHandler { return try await subscriptionHandler(request) }
         return try subscriptionResult.get()
     }

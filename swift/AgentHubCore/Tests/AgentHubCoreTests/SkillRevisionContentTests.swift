@@ -26,7 +26,7 @@ final class SkillRevisionContentTests: XCTestCase {
         guard case let .object(semantics)? = object["requiredSemantics"] else {
             return XCTFail("expected semantics")
         }
-        XCTAssertEqual(semantics["invocation"], .string("userOnly"))
+        XCTAssertEqual(semantics["invocation"], .string("modelSelectable"))
         XCTAssertEqual(semantics["toolAuthorization"], .bool(false))
         XCTAssertEqual(object["optionalExtensions"], .array([]))
         guard case let .array(files)? = object["files"], let file = files.first, case let .object(fileObject) = file else {

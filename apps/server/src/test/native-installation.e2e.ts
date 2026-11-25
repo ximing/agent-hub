@@ -130,7 +130,7 @@ try {
   const { encodeUstar } = await import('../uploads/bundle.js');
   const archive = encodeUstar(files.map((file) => ({ path: file.path, kind: 'file' as const, bytes: Buffer.from(file.text) })));
   const content = { kind: 'skill', description: '中文说明：原生安装回归', requiredSemantics: {
-    invocation: 'modelSelectable', toolAuthorization: false, subAgent: false, dynamicPreprocess: false,
+    invocation: useSwift ? 'userOnly' : 'modelSelectable', toolAuthorization: false, subAgent: false, dynamicPreprocess: false,
   }, optionalExtensions: [], files: files.map((file) => ({ relativePath: file.path, byteLength: Buffer.byteLength(file.text), digest: hash(file.text),
     mediaType: file.path.endsWith('.md') ? 'text/markdown' : 'text/plain', executable: false, text: file.text })) };
   const upload = await request<{ upload: { id: string }; put: { url: string } }>('POST', '/api/v1/uploads', token,

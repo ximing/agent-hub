@@ -46,10 +46,17 @@ public protocol HubAPI: AnyObject {
         _ request: BindingCreateRequest,
         idempotencyKey: String?
     ) async throws -> Binding
+    func listBindings(_ query: BindingListQuery) async throws -> BindingManagementPage
+    func deleteBinding(id: String, baseGeneration: String) async throws -> Binding
     func binding(id: String) async throws -> Binding
     func patchBinding(id: String, request: PatchBindingRequest, idempotencyKey: String?) async throws -> Binding
     func deleteBinding(id: String, idempotencyKey: String?) async throws -> Binding
     func job(id: String) async throws -> Job
+    func installationReadiness() async throws -> InstallationReadiness
+    func artifactDownloadTicket(artifactId: String) async throws -> ArtifactDownloadTicket
+    func compileRevision(assetId: String, revisionId: String, idempotencyKey: String?) async throws -> Job
+    func compileAsset(assetId: String, idempotencyKey: String?) async throws -> Job
+    func submitDeploymentReceipt(planId: String, request: SubmitDeploymentReceiptBody, idempotencyKey: String?) async throws -> DeploymentReceipt
     func createDeploymentPlan(
         _ request: CreateDeploymentPlanBody,
         idempotencyKey: String?
@@ -63,6 +70,7 @@ public protocol HubAPI: AnyObject {
     func sync(since cursor: String) async throws -> SyncPage
     func desiredState(deviceId: String) async throws -> DesiredState
     func createUpload(_ request: CreateUploadRequest, idempotencyKey: String?) async throws -> CreateUploadResponse
+    func uploadSession(id: String) async throws -> UploadSession
     func finalizeUpload(id: String, idempotencyKey: String?) async throws -> Job
     func putUploadBytes(_ body: Data, to urlString: String) async throws
     func putSubscription(
@@ -74,6 +82,31 @@ public protocol HubAPI: AnyObject {
 }
 
 extension HubAPI {
+    public func uploadSession(id: String) async throws -> UploadSession { throw HubClientError.invalidRequest("upload state is unavailable") }
+    public func installationReadiness() async throws -> InstallationReadiness {
+        throw HubClientError.invalidRequest("服务器尚未支持完整安装，请升级服务端后重试。")
+    }
+
+    public func artifactDownloadTicket(artifactId: String) async throws -> ArtifactDownloadTicket {
+        throw HubClientError.invalidRequest("服务端需要升级后才能下载已验证的安装包。")
+    }
+    public func compileRevision(assetId: String, revisionId: String, idempotencyKey: String?) async throws -> Job {
+        throw HubClientError.invalidRequest("服务端需要升级后才能准备指定版本的安装包。")
+    }
+    public func compileAsset(assetId: String, idempotencyKey: String?) async throws -> Job {
+        throw HubClientError.invalidRequest("服务端需要升级后才能编译安装包。")
+    }
+    public func submitDeploymentReceipt(planId: String, request: SubmitDeploymentReceiptBody, idempotencyKey: String?) async throws -> DeploymentReceipt {
+        throw HubClientError.invalidRequest("服务端需要升级后才能确认安装结果。")
+    }
+
+    public func listBindings(_ query: BindingListQuery) async throws -> BindingManagementPage {
+        throw HubClientError.invalidRequest("binding list is not available")
+    }
+    public func deleteBinding(id: String, baseGeneration: String) async throws -> Binding {
+        throw HubClientError.invalidRequest("conditional binding delete is not available")
+    }
+
     public func register(_ request: LoginRequest) async throws -> LoginResponse {
         throw HubClientError.invalidRequest("registration is not available")
     }
@@ -243,6 +276,12 @@ public final class LiveHubAPI: HubAPI {
         try await client.createBinding(request, idempotencyKey: idempotencyKey)
     }
 
+    public func listBindings(_ query: BindingListQuery) async throws -> BindingManagementPage {
+        try await client.listBindings(query)
+    }
+    public func deleteBinding(id: String, baseGeneration: String) async throws -> Binding {
+        try await client.deleteBinding(id: id, baseGeneration: baseGeneration)
+    }
     public func binding(id: String) async throws -> Binding {
         try await client.binding(id: id)
     }
@@ -266,6 +305,14 @@ public final class LiveHubAPI: HubAPI {
         try await client.createDeploymentPlan(request, idempotencyKey: idempotencyKey)
     }
 
+    public func submitDeploymentReceipt(planId: String, request: SubmitDeploymentReceiptBody, idempotencyKey: String?) async throws -> DeploymentReceipt {
+        try await client.submitDeploymentReceipt(planId: planId, request: request, idempotencyKey: idempotencyKey)
+    }
+
+    public func installationReadiness() async throws -> InstallationReadiness {
+        try await client.installationReadiness()
+    }
+
     public func artifactDownloadTicket(artifactId: String) async throws -> ArtifactDownloadTicket {
         try await client.artifactDownloadTicket(artifactId: artifactId)
     }
@@ -278,6 +325,9 @@ public final class LiveHubAPI: HubAPI {
         return url
     }
 
+    public func compileRevision(assetId: String, revisionId: String, idempotencyKey: String?) async throws -> Job {
+        try await client.compileRevision(assetId: assetId, revisionId: revisionId, idempotencyKey: idempotencyKey)
+    }
     public func compileAsset(assetId: String, idempotencyKey: String? = nil) async throws -> Job {
         try await client.compileAsset(assetId: assetId, idempotencyKey: idempotencyKey)
     }
@@ -292,6 +342,8 @@ public final class LiveHubAPI: HubAPI {
     ) async throws -> CreateUploadResponse {
         try await client.createUpload(request, idempotencyKey: idempotencyKey)
     }
+
+    public func uploadSession(id: String) async throws -> UploadSession { try await client.uploadSession(id: id) }
 
     public func finalizeUpload(id: String, idempotencyKey: String? = nil) async throws -> Job {
         try await client.finalizeUpload(id: id, idempotencyKey: idempotencyKey)

@@ -6,10 +6,12 @@ public enum UstarArchive {
     public struct File: Sendable, Equatable {
         public var path: String
         public var bytes: Data
+        public var executable: Bool
 
-        public init(path: String, bytes: Data) {
+        public init(path: String, bytes: Data, executable: Bool = false) {
             self.path = path
             self.bytes = bytes
+            self.executable = executable
         }
     }
 
@@ -31,7 +33,7 @@ public enum UstarArchive {
             guard !name.isEmpty, name.count <= 100 else { throw ArchiveError.nameTooLong(file.path) }
             var header = Data(count: block)
             header.replaceSubrange(0..<name.count, with: name)
-            writeOctal(&header, 100, 8, 0o644)
+            writeOctal(&header, 100, 8, file.executable ? 0o755 : 0o644)
             writeOctal(&header, 108, 8, 0)
             writeOctal(&header, 116, 8, 0)
             writeOctal(&header, 124, 12, file.bytes.count)

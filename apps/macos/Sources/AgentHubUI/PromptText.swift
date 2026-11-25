@@ -5,17 +5,14 @@ public struct VariableDraft: Equatable, Identifiable, Sendable {
     public var value: String
     public var required: Bool
     public var detail: String?
-    /// True when the row was added by hand and is not only a `{{name}}` match.
-    public var manual: Bool
 
     public var id: String { name }
 
-    public init(name: String, value: String, required: Bool, detail: String?, manual: Bool) {
+    public init(name: String, value: String, required: Bool, detail: String?) {
         self.name = name
         self.value = value
         self.required = required
         self.detail = detail
-        self.manual = manual
     }
 }
 

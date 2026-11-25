@@ -15,12 +15,7 @@ public enum SkillRevisionContent {
         return .object([
             "kind": .string("skill"),
             "description": .string(description),
-            "requiredSemantics": .object([
-                "invocation": .string("userOnly"),
-                "toolAuthorization": .bool(false),
-                "subAgent": .bool(false),
-                "dynamicPreprocess": .bool(false),
-            ]),
+            "requiredSemantics": try SkillInvocationSemantics.requiredSemantics(for: skill.text),
             "optionalExtensions": .array([]),
             "files": .array(files),
         ])

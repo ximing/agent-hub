@@ -89,6 +89,6 @@ final class PromptTextAdditionalTests: XCTestCase {
     }
 
     private func draft(_ name: String, value: String, required: Bool = false) -> VariableDraft {
-        VariableDraft(name: name, value: value, required: required, detail: nil, manual: false)
+        VariableDraft(name: name, value: value, required: required, detail: nil)
     }
 }

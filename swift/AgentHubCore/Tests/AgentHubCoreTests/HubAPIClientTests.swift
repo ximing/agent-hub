@@ -11,6 +11,77 @@ final class HubAPIClientTests: XCTestCase {
     private let assetID = "22222222-2222-4222-8222-222222222222"
     private let revisionID = "33333333-3333-4333-8333-333333333333"
 
+    func testUploadStateReadUsesOwnedAuthenticatedPathAndRejectsIdentityMismatch() async throws {
+        let data = try fixtureValue("upload-session.json")
+        let upload = try JSONDecoder().decode(UploadSession.self, from:data)
+        let transport = ScriptTransport([{ request in
+            self.expect(request,method:"GET",path:"/api/v1/uploads/\(upload.id.raw)")
+            XCTAssertEqual(request.value(forHTTPHeaderField:"Authorization"),"Bearer test")
+            XCTAssertNil(request.httpBody)
+            return self.json(request,status:200,body:String(decoding:data,as:UTF8.self))
+        }, { request in self.json(request,status:200,body:String(decoding:data,as:UTF8.self)) }])
+        let client = HubAPIClient(baseURL:base,bearerToken:"test",transport:transport)
+        let result = try await client.uploadSession(id:upload.id.raw)
+        XCTAssertEqual(result,upload)
+        do { _ = try await client.uploadSession(id:assetID); XCTFail("mismatched upload must be rejected") }
+        catch HubClientError.decoding { }
+    }
+
+    func testInstallationReadinessIsAuthenticatedAndPreservesUnknownTargets() async throws {
+        let transport = ScriptTransport([{ request in
+            self.expect(request, method: "GET", path: "/api/v1/installation-readiness")
+            XCTAssertEqual(request.value(forHTTPHeaderField: "Authorization"), "Bearer test")
+            XCTAssertNil(request.httpBody)
+            return self.json(request, status: 200, body: String(decoding: try self.fixtureValue("installation-readiness-unknown-target.json"), as: UTF8.self))
+        }])
+        let client = HubAPIClient(baseURL: base, bearerToken: "test", transport: transport)
+        let readiness = try await client.installationReadiness()
+        XCTAssertEqual(readiness.protocolVersion, 1)
+        XCTAssertEqual(readiness.nativeSkillEntry, "native-skill-directory")
+        XCTAssertEqual(readiness.nativeSkillTargets.first?.product, .unknown("future"))
+        XCTAssertEqual(readiness.nativeSkillTargets.first?.deploymentEnabled, false)
+    }
+
+    func testCompilePinnedRevisionUsesExactRevisionPathAndExistingJobContract() async throws {
+        let transport = ScriptTransport([{ request in
+            self.expect(request, method: "POST", path: "/api/v1/assets/\(self.assetID)/revisions/\(self.revisionID)/compile")
+            XCTAssertEqual(request.value(forHTTPHeaderField: "Authorization"), "Bearer test")
+            XCTAssertEqual(request.value(forHTTPHeaderField: "Idempotency-Key"), "compile-exact")
+            XCTAssertNil(request.httpBody)
+            return self.json(request, status: 202, body: String(decoding: try self.fixtureValue("job.json"), as: UTF8.self))
+        }])
+        let client = HubAPIClient(baseURL: base, bearerToken: "test", transport: transport)
+        let job = try await client.compileRevision(assetId: assetID, revisionId: revisionID, idempotencyKey: "compile-exact")
+        XCTAssertEqual(job.payload["revisionId"], .string(revisionID))
+    }
+
+    func testBindingListQueryAndConditionalDeleteKeepDecimalStrings() async throws {
+        let transport = ScriptTransport([
+            { request in
+                self.expect(request, method: "GET", path: HubAPIClient.Path.bindings)
+                let items = URLComponents(url: request.url!, resolvingAgainstBaseURL: false)?.queryItems ?? []
+                let query = Dictionary(uniqueKeysWithValues: items.map { ($0.name, $0.value ?? "") })
+                XCTAssertEqual(query["q"], "中文 %_ /test")
+                XCTAssertEqual(query["enabled"], "false")
+                XCTAssertEqual(query["snapshotCursor"], self.cursor)
+                XCTAssertEqual(query["includeDeleted"], "true")
+                XCTAssertNil(request.httpBody)
+                return self.json(request, status: 200,
+                    body: "{\"items\":[],\"nextCursor\":null,\"total\":0,\"deviceId\":null,\"snapshotCursor\":\"\(self.cursor)\"}")
+            },
+            { request in
+                self.expect(request, method: "DELETE", path: HubAPIClient.Path.binding(self.assetID))
+                XCTAssertEqual(request.value(forHTTPHeaderField: "If-Match"), "\"\(self.generation)\"")
+                return self.json(request, status: 200, body: self.bindingJSON)
+            },
+        ])
+        let client = HubAPIClient(baseURL: base, bearerToken: "test", transport: transport)
+        let page = try await client.listBindings(BindingListQuery(q: "中文 %_ /test", enabled: false,
+            includeDeleted: true, cursor: "1", snapshotCursor: cursor))
+        XCTAssertEqual(page.snapshotCursor.raw, cursor)
+        _ = try await client.deleteBinding(id: assetID, baseGeneration: generation)
+    }
+
     func testHTTP404And409PreserveServerCode() async throws {
         let transport = ScriptTransport([
             { request in

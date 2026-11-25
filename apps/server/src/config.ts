@@ -61,4 +61,3 @@ assertDatabaseAllowed(
 assertStorageBucket(parsed.ATTACHMENT_S3_BUCKET, parsed.NODE_ENV);
 
 export const config = parsed;
-export type Config = typeof config;

@@ -97,7 +97,7 @@ public final class PromptUseModel {
         revision = loadedRevision
         body = content.body
         variables = content.variables.map {
-            VariableDraft(name: $0.name, value: "", required: $0.required, detail: $0.description, manual: false)
+            VariableDraft(name: $0.name, value: "", required: $0.required, detail: $0.description)
         }
         phase = .ready
         failure = nil

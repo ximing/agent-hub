@@ -12,7 +12,7 @@ import SwiftUI
 struct SettingsView: View {
     @Environment(\.hubPalette) private var palette
     @AppStorage(HubLocalPreferences.showSummaries) private var showSummaries = true
-    @AppStorage(HubLocalPreferences.defaultKind) private var defaultKind = "prompt"
+    @AppStorage(HubLocalPreferences.defaultKind) private var defaultKind = "skill"
     @AppStorage(HubLocalPreferences.serviceURL) private var savedServiceURL = ""
     @State private var serviceURLDraft = ""
     @State private var password = ""
@@ -46,15 +46,9 @@ struct SettingsView: View {
             .tag(SettingsPane.connection)
 
             settingsPanel {
-                devicesContent
-            }
-            .tabItem { Label("设备与令牌", systemImage: "laptopcomputer") }
-            .tag(SettingsPane.devices)
-
-            settingsPanel {
                 localStateContent
             }
-            .tabItem { Label("本地状态", systemImage: "internaldrive") }
+            .tabItem { Label("更新与诊断", systemImage: "arrow.triangle.2.circlepath") }
             .tag(SettingsPane.localState)
         }
         .frame(minWidth: 660, idealWidth: 740, minHeight: 540, idealHeight: 620)
@@ -68,13 +62,6 @@ struct SettingsView: View {
 
     @ViewBuilder
     private var generalContent: some View {
-        Section("打开应用") {
-            Text("这份应用没有 Developer ID，也没有 Apple 公证。macOS 第一次拦截时，在 Finder 里按住 Control 点应用，选择「打开」，再点「打开」。")
-                .settingsSupportingText()
-            Text("若系统仍拦截，打开「系统设置 → 隐私与安全性」，在页面下方点「仍要打开」。这只表示你信任这一份应用。")
-                .settingsSupportingText()
-        }
-
         Section("外观") {
             LabeledContent("应用外观") {
                 HubRadioGroup(title: "应用外观", selection: $appearance,
@@ -97,12 +84,7 @@ struct SettingsView: View {
                 .settingsSupportingText()
         }
 
-        Section("通知") {
-            SettingsCapabilityRow(
-                title: "部署与后台编译通知",
-                detail: "目标能力：部署需要人工处理或后台编译失败时通知。当前不会发送系统通知，也没有可保存的通知偏好。"
-            )
-        }
+
     }
 
     @ViewBuilder
@@ -169,6 +151,16 @@ struct SettingsView: View {
                 HubErrorBanner(failure: failure)
             }
             SessionControls(session: model.session)
+            if let detail = model.session.credentialFailureDetail {
+                Text(detail.diagnosticText)
+                    .font(.caption.monospaced())
+                    .textSelection(.enabled)
+                Button("复制凭据诊断") {
+                    let build = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "development"
+                    NSPasteboard.general.clearContents()
+                    NSPasteboard.general.setString(detail.diagnosticText + "; build=" + build, forType: .string)
+                }
+            }
             HStack {
                 Button("本地退出", action: logout)
                     .disabled(model.session.isBusy || !model.session.authenticated)
@@ -186,7 +178,7 @@ struct SettingsView: View {
         } header: {
             Text("账户")
         } footer: {
-            Text("Ready 表示账户验证完成。技能落盘已在编译门开放，命令、提示词和规则仍关闭。Ready 不等于本机 Agent 目录里的安装。本地退出不会远端吊销令牌；重新登录或退出前会先处理未保存的草稿。")
+            Text("登录后可管理服务端资产并安装到此 Mac。本地退出后，已经安装的文件会保留；重新登录或退出前会先处理未保存的草稿。")
         }
     }
 
@@ -221,70 +213,34 @@ struct SettingsView: View {
                 title: "PAT 列表与吊销",
                 detail: "此 Mac 可以吊销当前 credentialId。账户下其他设备的 PAT 列表仍未接入，界面不显示令牌明文。"
             )
-            Text("已验证的 PAT 仅保存到 GUI 专用钥匙串命名域。开发与正式应用相互隔离，不与 CLI 或 Helper 共享；密码不会保存。")
+            Text("登录凭据保存在系统钥匙串。开发与正式应用相互隔离，不与 CLI 或 Helper 共享。")
                 .settingsSupportingText()
         }
     }
 
     @ViewBuilder
     private var localStateContent: some View {
-        Section("部署") {
-            LabeledContent("正式部署") {
-                HubBadge(
-                    title: "技能已开放",
-                    tone: .success,
-                    systemImage: "checkmark.circle"
-                )
-            }
-            LabeledContent("仍关闭") {
-                Text("命令、提示词、规则")
-                    .foregroundStyle(palette.text)
-            }
-            Text(model.deploy.localGateMessage)
+        Section("资产更新") {
+            Text("安装时默认开启自动更新；在“已安装”中可单独关闭，为该安装固定版本。")
                 .settingsSupportingText()
-            Text("登录 Ready、绑定记录或服务端 begin 响应都不等于正式 Agent 安装或运行时验证。")
+            Text("应用运行并连接服务时检查更新，重新打开后会继续检查。退出应用后不运行更新任务。")
                 .settingsSupportingText()
-
-            LabeledContent("当前本地结果") {
-                Text(model.deploy.statusTitle)
-                    .foregroundStyle(palette.text)
-            }
-            if !model.deploy.serverMessage.isEmpty {
-                Text(model.deploy.serverMessage)
-                    .settingsSupportingText()
+            Button("现在检查更新") { Task { await model.installations.checkForUpdates() } }
+                .disabled(!model.session.authenticated || model.installations.isBusy)
+            if !model.installations.status.isEmpty {
+                Text(model.installations.status).settingsSupportingText()
             }
         }
-
-        Section("调试沙盒") {
-            LabeledContent("目标路径") {
-                Text(debugSandboxPath)
-                    .font(.caption.monospaced())
-                    .foregroundStyle(palette.text)
-                    .textSelection(.enabled)
-                    .multilineTextAlignment(.trailing)
-            }
-            if !model.deploy.sandboxPath.isEmpty {
-                LabeledContent("本次写入路径") {
-                    Text(model.deploy.sandboxPath)
-                        .font(.caption.monospaced())
-                        .foregroundStyle(palette.text)
-                        .textSelection(.enabled)
-                        .multilineTextAlignment(.trailing)
-                }
-            }
-            Text("该路径仅供显式调试部署使用。目标路径不代表目录已创建；写入调试目录也不代表已安装到已认证客户端。")
+        Section("此 Mac") {
+            Text("登录后自动维护电脑身份，用于区分多台电脑的安装和更新。项目路径只保存在本机。")
                 .settingsSupportingText()
+            DisclosureGroup("设备与凭据详情") { devicesContent }
         }
-
-        Section("恢复与后台任务") {
+        Section("诊断") {
             Button("导出本机诊断…", action: exportDiagnostics)
-            Text("导出应用版本、系统版本、连接状态、资源数量、活动结果和错误码；不包含凭据、正文或本机目录路径。")
+            Text("包含版本、连接状态、数量和错误码，不包含凭据、资产正文或本机目录路径。")
                 .settingsSupportingText()
             if let exportMessage { Text(exportMessage).settingsSupportingText() }
-            SettingsCapabilityRow(
-                title: "登录 Helper 与后台更新",
-                detail: "尚未接入 SMAppService。当前没有登录 Helper、自动检查待部署变更或对应开关；后台更新是目标能力。"
-            )
         }
     }
 

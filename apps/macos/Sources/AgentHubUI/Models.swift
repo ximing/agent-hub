@@ -49,9 +49,22 @@ public final class SessionModel {
     public let runtime: RuntimeDependencies
     private let profileRead = ReadTaskSlot()
     private let credentials: SessionCredentialConfiguration?
-    let installationStore: LocalInstallationStore?
+    let installationRepository: LocalInstallationRepository?
+    @ObservationIgnored private(set) var installationAccess = LocalInstallationAccess()
     private var currentCredential: (key: CredentialKey, version: ExpectedCredentialVersion)?
     private var didAttemptRestore = false
+    public private(set) var credentialFailureDetail: CredentialFailureDetail?
+    public private(set) var isSavingCredential = false
+    @ObservationIgnored private var pendingPersistence: PendingCredentialPersistence?
+    private struct PendingCredentialPersistence {
+        let key: CredentialKey
+        let credential: StoredCredential
+        let epoch: UInt64
+        var expectedVersion: ExpectedCredentialVersion?
+    }
+    public var canRetryCredentialSave: Bool {
+        authenticated && persistence == .notPersisted && pendingPersistence?.epoch == sessionEpoch && !isSavingCredential
+    }
 
     public init(
         runtime: RuntimeDependencies = .live,
@@ -62,7 +75,7 @@ public final class SessionModel {
         self.runtime = runtime
         self.makeClient = makeClient
         self.credentials = credentials
-        self.installationStore = installationStore
+        self.installationRepository = installationStore.map { LocalInstallationRepository(store: $0) }
     }
 
     public var presentsSuccess: Bool {
@@ -93,7 +106,13 @@ public final class SessionModel {
         do {
             let stored = try await credentials.store.read(key)
             try checkCurrent(epoch)
-            guard let stored else { phase = .signedOut; return }
+            guard let stored else {
+                phase = .signedOut
+                if credentials.preferences.needsCredentialBackendLogin(service: credentials.service) {
+                    failure = PresentedFailure(code: "KEYCHAIN_BACKEND_LOGIN_REQUIRED", message: "此发行方式未找到已保存登录。请显式登录以保存到系统钥匙串；旧版凭据已原样保留。", status: nil)
+                }
+                return
+            }
             readVersion = stored.credentialVersion
             currentCredential = (key, .equals(stored.credentialVersion))
             phase = .validatingMe
@@ -105,8 +124,11 @@ public final class SessionModel {
                 fail(code: "ACCOUNT_MISMATCH", message: "凭据所属账户与选择不符，已停止自动恢复。请显式登录。")
                 return
             }
-            if let installationStore {
-                thisDeviceID = try installationStore.deviceID(serviceURL: credentials.serviceURL.absoluteString, accountID: key.accountID)
+            if let installationRepository {
+                let deviceID = try await installationRepository.deviceID(serviceURL: credentials.serviceURL.absoluteString,
+                    accountID: key.accountID, access: installationAccess)
+                try checkCurrent(epoch)
+                thisDeviceID = deviceID
             }
             persistence = .persisted
             publish(profile, client: client)
@@ -242,24 +264,8 @@ public final class SessionModel {
         try checkCurrent(epoch)
         if let credentials {
             let key = try CredentialKey(serviceURL: credentials.serviceURL, accountID: profile.account.id.raw)
-            do {
-                let existing = try await credentials.store.read(key)
-                try checkCurrent(epoch)
-                let expected: ExpectedCredentialVersion = existing.map { .equals($0.credentialVersion) } ?? .absent
-                currentCredential = (key, expected)
-                let item = StoredCredential(token: issued.token)
-                let saved = try await credentials.store.save(item, for: key, epoch: epoch, expectedVersion: expected)
-                try checkCurrent(epoch)
-                guard saved == .applied else { phase = .signedOut; return }
-                currentCredential = (key, .equals(item.credentialVersion))
-                persistence = .persisted
-            } catch {
-                try checkCurrent(epoch)
-                persistence = .notPersisted
-                failure = PresentedFailure(code: "CREDENTIAL_NOT_SAVED", message: "本次登录可用，但凭据未持久化。请稍后显式重新登录以重试保存。", status: nil)
-                // Preserve any previous PAT; never delete before a replacement save.
-                if currentCredential == nil { currentCredential = (key, .absent) }
-            }
+            pendingPersistence = PendingCredentialPersistence(key: key, credential: StoredCredential(token: issued.token), epoch: epoch)
+            await savePendingCredential(epoch: epoch)
             try checkCurrent(epoch)
             credentials.preferences.didSignIn(key)
         }
@@ -270,9 +276,81 @@ public final class SessionModel {
         publish(profile, client: pat)
     }
 
+    /// Reuses the verified PAT. Never logs in, issues a token, or registers a device.
+    public func retryCredentialSave() async {
+        guard canRetryCredentialSave, let intent = pendingPersistence, let api else { return }
+        let epoch = sessionEpoch
+        isSavingCredential = true
+        defer { if sessionEpoch == epoch { isSavingCredential = false } }
+        do {
+            let profile = try await api.me()
+            try checkCurrent(epoch)
+            guard profile.account.id.raw == intent.key.accountID else {
+                credentials?.preferences.disableAutomaticRestore(intent.key)
+                _ = beginSessionChange()
+                failure = PresentedFailure(code: "ACCOUNT_MISMATCH", message: "账户已经变化，请显式登录。", status: nil)
+                phase = .failed
+                return
+            }
+            await savePendingCredential(epoch: epoch)
+        } catch {
+            guard isCurrent(epoch) else { return }
+            if HubFailureMap.isCancellation(error) { return }
+            let presented = sessionFailure(error)
+            if presented.status == 401 {
+                credentials?.preferences.disableAutomaticRestore(intent.key)
+                _ = beginSessionChange()
+                phase = .failed
+            }
+            failure = presented
+        }
+    }
+
+    private func savePendingCredential(epoch: UInt64) async {
+        guard let credentials, var intent = pendingPersistence, intent.epoch == epoch, isCurrent(epoch) else { return }
+        do {
+            if intent.expectedVersion == nil {
+                let existing = try await credentials.store.read(intent.key)
+                try checkCurrent(epoch)
+                intent.expectedVersion = existing.map { .equals($0.credentialVersion) } ?? .absent
+                pendingPersistence = intent
+                currentCredential = (intent.key, intent.expectedVersion!)
+            }
+            let result = try await credentials.store.save(intent.credential, for: intent.key, epoch: epoch,
+                expectedVersion: intent.expectedVersion!)
+            try checkCurrent(epoch)
+            guard result == .applied else {
+                pendingPersistence = nil
+                persistence = .notPersisted
+                failure = PresentedFailure(code: "CREDENTIAL_SUPERSEDED", message: "钥匙串凭据已被更新，已停止保存。请显式登录以确认账户。", status: nil)
+                return
+            }
+            currentCredential = (intent.key, .equals(intent.credential.credentialVersion))
+            persistence = .persisted
+            pendingPersistence = nil
+            credentialFailureDetail = nil
+            failure = nil
+        } catch {
+            guard isCurrent(epoch) else { return }
+            persistence = .notPersisted
+            credentialFailureDetail = Self.credentialDetail(error)
+            let recovery = credentialFailureDetail?.recoveryMessage ?? "请检查钥匙串访问权限后点击重试保存。"
+            failure = PresentedFailure(code: "CREDENTIAL_NOT_SAVED", message: "本次登录可用，尚未保存登录状态。" + recovery, status: nil)
+        }
+    }
+
+    private static func credentialDetail(_ error: Error) -> CredentialFailureDetail? {
+        if case let CredentialStoreError.system(detail) = error { return detail }
+        return nil
+    }
+
     /// Invalidates in-flight session publication; credential lifecycle belongs to the session coordinator.
     public func cancelReads() {
+        installationAccess.invalidate()
+        installationAccess = LocalInstallationAccess()
         sessionEpoch += 1
+        pendingPersistence = nil
+        isSavingCredential = false
         profileRead.cancel()
         if isBusy { phase = .signedOut }
         if let credentials {
@@ -308,6 +386,7 @@ public final class SessionModel {
             if result == .superseded { cleanupFailed(); return }
         } catch {
             guard isCurrent(epoch) else { settleCancellation(epoch); return }
+            credentialFailureDetail = Self.credentialDetail(error)
             cleanupFailed()
         }
     }
@@ -318,6 +397,7 @@ public final class SessionModel {
         api = nil; authenticated = false; accountName = nil; accountID = nil
         devices = []; thisDeviceID = nil; failure = nil; currentCredential = nil
         persistence = .memoryOnly
+        credentialFailureDetail = nil
         phase = .signedOut
         return sessionEpoch
     }
@@ -328,17 +408,21 @@ public final class SessionModel {
     }
     private func settleCancellation(_ epoch: UInt64) {
         guard sessionEpoch == epoch else { return }
+        pendingPersistence = nil
+        isSavingCredential = false
         phase = .signedOut; failure = nil
     }
     /// Reuses the device id stored for this Mac. Creates one server device when the record is missing.
     private func resolveThisDevice(sessionClient: any HubAPI, epoch: UInt64) async throws -> String? {
-        guard let installationStore, let credentials else { return nil }
+        guard let installationRepository, let credentials else { return nil }
+        let access = installationAccess
         let profile = try await readProfile(sessionClient, epoch: epoch)
         try checkCurrent(epoch)
         let accountID = profile.account.id.raw
         let serviceURL = credentials.serviceURL.absoluteString
-        if let existing = try installationStore.deviceID(serviceURL: serviceURL, accountID: accountID),
-           profile.devices.contains(where: { $0.id.raw == existing }) {
+        let existing = try await installationRepository.deviceID(serviceURL: serviceURL, accountID: accountID, access: access)
+        try checkCurrent(epoch)
+        if let existing, profile.devices.contains(where: { $0.id.raw == existing }) {
             thisDeviceID = existing
             return existing
         }
@@ -347,7 +431,8 @@ public final class SessionModel {
             idempotencyKey: runtime.idempotencyKey()
         )
         try checkCurrent(epoch)
-        try installationStore.record(serviceURL: serviceURL, accountID: accountID, deviceID: created.id.raw)
+        try await installationRepository.record(serviceURL: serviceURL, accountID: accountID, deviceID: created.id.raw, access: access)
+        try checkCurrent(epoch)
         thisDeviceID = created.id.raw
         return created.id.raw
     }
@@ -392,7 +477,10 @@ public final class SessionModel {
     }
     private func sessionFailure(_ error: Error) -> PresentedFailure {
         if let error = error as? CredentialStoreError {
+            credentialFailureDetail = Self.credentialDetail(error)
             switch error {
+            case let .system(detail):
+                return PresentedFailure(code: "KEYCHAIN_" + detail.category.rawValue.uppercased(), message: detail.recoveryMessage.replacingOccurrences(of: "重试保存", with: "重试恢复"), status: nil)
             case .locked: return PresentedFailure(code: "KEYCHAIN_LOCKED", message: "钥匙串暂不可用。解锁后重试恢复。", status: nil)
             case .denied: return PresentedFailure(code: "KEYCHAIN_DENIED", message: "钥匙串访问被拒绝。允许访问后重试恢复。", status: nil)
             default: return PresentedFailure(code: "KEYCHAIN_UNAVAILABLE", message: "无法读取已保存的凭据。可重试或显式登录。", status: nil)
@@ -622,9 +710,8 @@ public final class PromptDraftModel {
     public var summary = ""
     public var body = "Review {{topic}}"
     public var variables: [VariableDraft] = [
-        VariableDraft(name: "topic", value: "", required: true, detail: nil, manual: false),
+        VariableDraft(name: "topic", value: "", required: true, detail: nil),
     ]
-    public var manualName = ""
     public private(set) var assetID: String?
     public private(set) var revisionSaved = false
     public private(set) var failure: PresentedFailure?
@@ -657,24 +744,10 @@ public final class PromptDraftModel {
             if let existing = variables.first(where: { $0.name == name }) {
                 next.append(existing)
             } else {
-                next.append(VariableDraft(name: name, value: "", required: true, detail: nil, manual: false))
+                next.append(VariableDraft(name: name, value: "", required: true, detail: nil))
             }
         }
-        for extra in variables where extra.manual && !found.contains(extra.name) {
-            next.append(extra)
-        }
         variables = next
-    }
-
-    public func addManualVariable() {
-        let name = manualName.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard PromptText.isVariableName(name), !variables.contains(where: { $0.name == name }) else {
-            failure = PresentedFailure(code: "INVALID_REQUEST", message: "变量名必须是字母、数字或下划线，且不能重复。", status: nil)
-            return
-        }
-        variables.append(VariableDraft(name: name, value: "", required: false, detail: nil, manual: true))
-        manualName = ""
-        failure = nil
     }
 
     public func updateValue(name: String, value: String) {
@@ -991,6 +1064,30 @@ public final class BindingModel {
     private let checkouts: LocalCheckoutStore
     /// Confirmed generation of this binding's subscription. Nil until the first PUT succeeds, so that PUT uses "0".
     private var subscriptionGeneration: String?
+    private var pendingCreateBody: BindingCreateRequest?
+    private var pendingCreateKey: String?
+    private var pendingCreateSignature: CreateIntent?
+    private var confirmedCreateSignature: CreateIntent?
+    private var subscriptionUncertain = false
+
+    /// Only user-controlled choices identify an intent. Observing a newer Head must not
+    /// replace a saved request body/key or turn a subscription retry into another POST.
+    private struct CreateIntent: Equatable {
+        let assetID: String?
+        let scope: String
+        let projectID: String
+        let product: String
+        let nativeEntry: String
+        let revisionMode: BindingRevisionMode
+        let pinnedRevisionID: String?
+    }
+
+    private func createSignature(assetID: String?, nativeEntry: String? = nil) -> CreateIntent {
+        CreateIntent(assetID: assetID, scope: scope,
+            projectID: projectID.trimmingCharacters(in: .whitespacesAndNewlines),
+            product: product, nativeEntry: nativeEntry ?? self.nativeEntry,
+            revisionMode: revisionMode, pinnedRevisionID: pinnedRevisionID)
+    }
     private var requestID = 0
     private let reads = ReadTaskSlot()
     public private(set) var pendingMutations = 0
@@ -1000,6 +1097,13 @@ public final class BindingModel {
         self.session = session
         self.activity = activity
         self.checkouts = checkouts ?? .applicationSupport()
+    }
+
+    public func canRetrySubscription(for asset: Asset) -> Bool {
+        guard accepted, currentBinding?.assetId.raw == asset.id.raw, subscriptionID == nil,
+              case let .known(kind) = asset.kind,
+              let entry = Self.installEntry(kind: kind, product: product) else { return false }
+        return confirmedCreateSignature == createSignature(assetID: asset.id.raw, nativeEntry: entry)
     }
 
     public var statusTitle: String { "未安装" }
@@ -1040,6 +1144,10 @@ public final class BindingModel {
             return
         }
         nativeEntry = entry
+        if canRetrySubscription(for: asset) {
+            await subscribeThisDevice()
+            return
+        }
         await submit(assetID: asset.id.raw, headRevisionID: asset.headRevisionId?.raw)
         if accepted {
             await subscribeThisDevice()
@@ -1048,6 +1156,12 @@ public final class BindingModel {
 
     /// Creates only a binding. Pinned defaults to `headRevisionID`, then to a real `GET asset` Head lookup.
     public func submit(assetID: String?, headRevisionID: String?) async {
+        guard pendingMutations == 0 else { return }
+        let epoch = session.sessionEpoch
+        let signature = createSignature(assetID: assetID)
+        if pendingCreateSignature != signature {
+            pendingCreateBody = nil; pendingCreateKey = nil; pendingCreateSignature = signature
+        }
         cancelReads()
         pendingMutations += 1
         defer { pendingMutations -= 1 }
@@ -1072,13 +1186,17 @@ public final class BindingModel {
         let requestedProduct = product
         let requestedEntry = nativeEntry
         do {
+            let body: BindingCreateRequest
+            if let pendingCreateBody { body = pendingCreateBody }
+            else {
             let selector = try await resolveSelector(
                 api: api,
                 assetID: assetID,
                 headRevisionID: headRevisionID,
                 mode: revisionMode
             )
-            let body = BindingCreateRequest(
+            guard session.sessionEpoch == epoch else { return }
+            body = BindingCreateRequest(
                 assetId: assetID,
                 scope: requestedScope,
                 projectId: requestedScope == "user" ? nil : (requestedProjectID.isEmpty ? nil : requestedProjectID),
@@ -1090,7 +1208,14 @@ public final class BindingModel {
                 generation: "0",
                 requiredSemantics: nil
             )
-            let binding = try await api.createBinding(body, idempotencyKey: session.runtime.idempotencyKey())
+            pendingCreateBody = body
+            pendingCreateKey = session.runtime.idempotencyKey()
+            }
+            let binding = try await api.createBinding(body, idempotencyKey: pendingCreateKey)
+            guard session.sessionEpoch == epoch else { return }
+            pendingCreateBody = nil; pendingCreateKey = nil; pendingCreateSignature = nil
+            confirmedCreateSignature = signature
+            subscriptionUncertain = false
             cancelReads()
             confirmedBindings[binding.id.raw] = binding
             accepted = true
@@ -1103,6 +1228,7 @@ public final class BindingModel {
                 outcome: .succeeded
             )
         } catch {
+            guard session.sessionEpoch == epoch else { return }
             accepted = false
             fail(HubFailureMap.present(error), action: "binding.create", resourceID: assetID)
         }
@@ -1110,6 +1236,8 @@ public final class BindingModel {
 
     /// Subscribes this Mac to the accepted binding. A subscription is not an installation.
     public func subscribeThisDevice() async {
+        guard pendingMutations == 0 else { return }
+        let epoch = session.sessionEpoch
         guard let api = session.api else {
             fail(PresentedFailure(code: "MISSING_CREDENTIAL", message: "未登录。", status: nil), action: "subscription.put")
             return
@@ -1151,6 +1279,23 @@ public final class BindingModel {
         defer { pendingMutations -= 1 }
         failure = nil
         do {
+            if subscriptionUncertain {
+                let page = try await api.listBindings(BindingListQuery(assetId: binding.assetId.raw,
+                    includeDeleted: true, deviceId: deviceID))
+                guard session.sessionEpoch == epoch else { return }
+                guard let actual = page.items.first(where: { $0.binding.id.raw == bindingID }) else {
+                    throw HubClientError.invalidRequest("尚未读到这条绑定，请先刷新云端绑定列表。")
+                }
+                if let existing = actual.subscription {
+                    guard existing.tombstonedAt == nil else { throw HubClientError.invalidRequest("此 Mac 订阅已终止，不能自动恢复。") }
+                    subscriptionGeneration = existing.generation.raw
+                    if existing.enabled, existing.localInstanceIds.map(\.raw) == [instanceID] {
+                        subscriptionID = existing.id.raw; subscriptionUncertain = false
+                        subscriptionStatus = "已订阅到此 Mac；这不是安装。"; return
+                    }
+                }
+                subscriptionUncertain = false
+            }
             let subscription = try await api.putSubscription(
                 deviceId: deviceID,
                 bindingId: bindingID,
@@ -1162,6 +1307,7 @@ public final class BindingModel {
                 ),
                 idempotencyKey: session.runtime.idempotencyKey()
             )
+            guard session.sessionEpoch == epoch else { return }
             subscriptionID = subscription.id.raw
             subscriptionGeneration = subscription.generation.raw
             subscriptionStatus = "已订阅到此 Mac；这不是安装。"
@@ -1172,14 +1318,18 @@ public final class BindingModel {
                 outcome: .succeeded
             )
         } catch {
+            guard session.sessionEpoch == epoch else { return }
             subscriptionID = nil
-            subscriptionStatus = ""
-            fail(HubFailureMap.present(error), action: "subscription.put", resourceID: bindingID)
+            let presented = HubFailureMap.present(error)
+            subscriptionUncertain = subscriptionUncertain || ["TRANSPORT", "CANCELLED", "DECODING"].contains(presented.code)
+            subscriptionStatus = "绑定已创建，订阅未确认；重试仅处理此 Mac 订阅。"
+            fail(presented, action: "subscription.put", resourceID: bindingID)
         }
     }
 
     @discardableResult
     public func refreshBinding(id: String? = nil) async -> Binding? {
+        let epoch = session.sessionEpoch
         guard let api = session.api else {
             fail(PresentedFailure(code: "MISSING_CREDENTIAL", message: "未登录。", status: nil), action: "binding.load")
             return nil
@@ -1199,7 +1349,7 @@ public final class BindingModel {
                 guard let self, self.requestID == request, self.reads.isCurrent(read.id) else { return }
                 self.cancelReads()
             }
-            guard requestID == request else { return nil }
+            guard requestID == request, session.sessionEpoch == epoch else { return nil }
             confirmedBindings[binding.id.raw] = binding
             currentBinding = binding
             bindingID = binding.id.raw
@@ -1207,7 +1357,7 @@ public final class BindingModel {
             activity?.record(action: "binding.load", summary: "绑定已读取；未安装。", resourceID: id, outcome: .succeeded)
             return binding
         } catch {
-            guard requestID == request else { return nil }
+            guard requestID == request, session.sessionEpoch == epoch else { return nil }
             if HubFailureMap.isCancellation(error) { return nil }
             fail(HubFailureMap.present(error), action: "binding.load", resourceID: id)
             return nil
@@ -1251,7 +1401,8 @@ public final class BindingModel {
     /// DELETE returns the tombstoned Binding. It never claims to uninstall local files.
     @discardableResult
     public func remove() async -> Binding? {
-        guard let api = session.api, let bindingID else {
+        let epoch = session.sessionEpoch
+        guard let api = session.api, let bindingID, let currentBinding else {
             fail(saveBindingFailure(), action: "binding.delete")
             return nil
         }
@@ -1260,10 +1411,16 @@ public final class BindingModel {
         defer { pendingMutations -= 1 }
         failure = nil
         do {
-            let binding = try await api.deleteBinding(id: bindingID, idempotencyKey: session.runtime.idempotencyKey())
+            let latest = try await api.binding(id: bindingID)
+            guard session.sessionEpoch == epoch else { return nil }
+            guard latest.generation == currentBinding.generation else {
+                throw HubClientError.invalidRequest("绑定已变化，请刷新后重新确认目标。")
+            }
+            let binding = try await api.deleteBinding(id: bindingID, baseGeneration: currentBinding.generation.raw)
+            guard session.sessionEpoch == epoch else { return nil }
             cancelReads()
             confirmedBindings[binding.id.raw] = binding
-            currentBinding = binding
+            self.currentBinding = binding
             accepted = false
             activity?.record(
                 action: "binding.delete",
@@ -1273,6 +1430,7 @@ public final class BindingModel {
             )
             return binding
         } catch {
+            guard session.sessionEpoch == epoch else { return nil }
             fail(HubFailureMap.present(error), action: "binding.delete", resourceID: bindingID)
             return nil
         }
@@ -1283,6 +1441,7 @@ public final class BindingModel {
         target: Binding? = nil,
         body: (String) -> PatchBindingRequest
     ) async -> Binding? {
+        let epoch = session.sessionEpoch
         guard let api = session.api, let binding = target ?? currentBinding else {
             fail(saveBindingFailure(), action: action)
             return nil
@@ -1298,6 +1457,7 @@ public final class BindingModel {
                 request: body(generation),
                 idempotencyKey: session.runtime.idempotencyKey()
             )
+            guard session.sessionEpoch == epoch else { return nil }
             cancelReads()
             confirmedBindings[updated.id.raw] = updated
             currentBinding = updated
@@ -1305,6 +1465,7 @@ public final class BindingModel {
             activity?.record(action: action, summary: "绑定已更新；未安装。", resourceID: updated.id.raw, outcome: .succeeded)
             return updated
         } catch {
+            guard session.sessionEpoch == epoch else { return nil }
             fail(HubFailureMap.present(error), action: action, resourceID: binding.id.raw)
             return nil
         }
@@ -1823,6 +1984,8 @@ public final class AppModel {
     public private(set) var prompt: PromptDraftModel
     public private(set) var revisions: RevisionListModel
     public private(set) var binding: BindingModel
+    public private(set) var installations: InstallationModel
+    public private(set) var bindingManagement: BindingManagementModel
     public private(set) var deploy: DeployModel
     public private(set) var editor: AssetEditorModel
     public private(set) var promptUse: PromptUseModel
@@ -1843,6 +2006,8 @@ public final class AppModel {
         prompt = PromptDraftModel(session: session, activity: activity)
         revisions = RevisionListModel(session: session, activity: activity)
         binding = BindingModel(session: session, activity: activity)
+        installations = InstallationModel(session: session)
+        bindingManagement = BindingManagementModel(session: session)
         deploy = DeployModel(session: session)
         let editor = AssetEditorModel(session: session, activity: activity)
         self.editor = editor
@@ -1866,28 +2031,36 @@ public final class AppModel {
         }
     }
 
-    private func pollSyncOnce() async {
-        guard let api = session.api, let accountID = session.accountID, let credentialsURL = session.rememberedServiceURL else { return }
-        let since: String
-        if let store = session.installationStore {
-            since = (try? store.syncCursor(serviceURL: credentialsURL, accountID: accountID)) ?? "0"
-        } else {
-            since = "0"
+    func pollSyncOnce() async {
+        guard let api = session.api, let accountID = session.accountID,
+              let serviceURL = session.rememberedServiceURL else { return }
+        let epoch = session.sessionEpoch
+        let repository = session.installationRepository
+        let access = session.installationAccess
+        func isCurrent() -> Bool {
+            !Task.isCancelled && session.sessionEpoch == epoch && session.accountID == accountID &&
+                session.rememberedServiceURL == serviceURL && session.api === api && access.isActive
         }
         do {
+            let since = try await repository?.syncCursor(serviceURL: serviceURL, accountID: accountID, access: access) ?? "0"
+            guard isCurrent() else { return }
             let page = try await api.sync(since: since)
-            if let store = session.installationStore {
-                try? store.setSyncCursor(page.cursor.raw, serviceURL: credentialsURL, accountID: accountID)
+            guard isCurrent() else { return }
+            if page.cursor.raw != since, let repository {
+                try await repository.setSyncCursorIfChanged(page.cursor.raw, serviceURL: serviceURL,
+                    accountID: accountID, access: access)
+                guard isCurrent() else { return }
             }
             if page.resetRequired, let deviceID = session.thisDeviceID {
-                _ = try? await api.desiredState(deviceId: deviceID)
+                _ = try await api.desiredState(deviceId: deviceID)
+                guard isCurrent() else { return }
             }
             if page.resetRequired || !page.changes.isEmpty {
                 await browser.load()
+                guard isCurrent() else { return }
             }
-        } catch is CancellationError {
-            return
         } catch {
+            // Sync failure never clears the local inventory or advances an unconfirmed cursor.
             return
         }
     }
@@ -1897,7 +2070,7 @@ public final class AppModel {
     /// draft coordinator resolves model.editor dynamically and checks its UUID.
     private func invalidateAccountScope() {
         let kind = browser.kind
-        browser.cancelReads(); revisions.cancelReads(); binding.cancelReads()
+        browser.cancelReads(); revisions.cancelReads(); binding.cancelReads(); bindingManagement.invalidateAccountScope(); installations.invalidateAccountScope()
         deploy.cancelReads(); editor.cancelReads(); promptUse.cancelReads(); activity.cancelReads()
         let activity = ActivityModel(session: session)
         self.activity = activity
@@ -1906,6 +2079,8 @@ public final class AppModel {
         prompt = PromptDraftModel(session: session, activity: activity)
         revisions = RevisionListModel(session: session, activity: activity)
         binding = BindingModel(session: session, activity: activity)
+        installations = InstallationModel(session: session)
+        bindingManagement = BindingManagementModel(session: session)
         deploy = DeployModel(session: session)
         editor = AssetEditorModel(session: session, activity: activity)
         promptUse = PromptUseModel(editor: editor)
@@ -1921,6 +2096,7 @@ public final class AppModel {
     /// Explicit boundary for a later account/service coordinator. Confirmed mutations are not canceled here.
     public func cancelReads() {
         session.cancelReads()
+        installations.cancelReadsOrOperations()
         browser.cancelReads()
         revisions.cancelReads()
         binding.cancelReads()

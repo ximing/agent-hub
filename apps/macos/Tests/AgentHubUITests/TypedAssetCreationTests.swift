@@ -34,7 +34,7 @@ final class TypedAssetCreationTests: XCTestCase {
         XCTAssertEqual(fake.revisionRequests.count, 1)
         let content = try requestContent(SkillContentRequest.self, from: fake.revisionRequests[0]).content
         XCTAssertEqual(content.description, "Review code 🙂")
-        XCTAssertEqual(content.requiredSemantics.invocation.raw, "userOnly")
+        XCTAssertEqual(content.requiredSemantics.invocation.raw, "modelSelectable")
         XCTAssertFalse(content.requiredSemantics.toolAuthorization)
         XCTAssertFalse(content.requiredSemantics.subAgent)
         XCTAssertFalse(content.requiredSemantics.dynamicPreprocess)
@@ -85,7 +85,7 @@ final class TypedAssetCreationTests: XCTestCase {
         XCTAssertNil(app.editor.skillIntakeMessage)
         let content = try requestContent(SkillContentRequest.self, from: fake.revisionRequests[0]).content
         XCTAssertEqual(content.description, "Review code")
-        XCTAssertEqual(content.requiredSemantics.invocation.raw, "userOnly")
+        XCTAssertEqual(content.requiredSemantics.invocation.raw, "modelSelectable")
         XCTAssertEqual(content.files.count, 2)
         let skillFile = try XCTUnwrap(content.files.first { $0.relativePath == "SKILL.md" })
         let scriptFile = try XCTUnwrap(content.files.first { $0.relativePath == "scripts/run.sh" })

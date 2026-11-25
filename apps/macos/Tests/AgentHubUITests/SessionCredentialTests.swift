@@ -176,6 +176,152 @@ final class SessionCredentialTests: XCTestCase {
         XCTAssertEqual(remaining, old)
     }
 
+    func testExplicitRetrySavesSamePATWithoutLoginIssuanceOrDeviceRegistrationAndRestoresAfterRestart() async throws {
+        let (store, prefs, _) = try seeded()
+        await store.setSaveError(.denied)
+        let fake = try hub()
+        let session = SessionModel(credentials: try config(store, prefs)) { _ in fake }
+        await session.signIn(displayName: "same display name", password: "test-password")
+        let loginCount = fake.loginRequests.count
+        let mutationKeys = fake.idempotencyKeys
+        XCTAssertTrue(session.canRetryCredentialSave)
+        await store.setSaveError(nil)
+        await session.retryCredentialSave()
+        XCTAssertEqual(session.persistence, .persisted)
+        XCTAssertFalse(session.canRetryCredentialSave)
+        XCTAssertNil(session.failure)
+        XCTAssertEqual(fake.loginRequests.count, loginCount)
+        XCTAssertEqual(fake.idempotencyKeys, mutationKeys)
+        let saved = try await store.read(try key())
+        XCTAssertEqual(saved?.token, "test-new-pat-0123456789")
+        let restarted = SessionModel(credentials: try config(store, prefs)) { _ in fake }
+        await restarted.restoreIfNeeded()
+        XCTAssertTrue(restarted.authenticated)
+        XCTAssertEqual(restarted.persistence, .persisted)
+        XCTAssertEqual(fake.loginRequests.count, loginCount)
+        XCTAssertEqual(fake.idempotencyKeys, mutationKeys)
+    }
+
+    func testRetryAfterInitialReadFailureEstablishesVersionWithoutReissuingPAT() async throws {
+        let (store, prefs, _) = try seeded()
+        await store.setReadError(.locked)
+        let fake = try hub()
+        let session = SessionModel(credentials: try config(store, prefs)) { _ in fake }
+        await session.signIn(displayName: "same display name", password: "test-password")
+        XCTAssertEqual(session.persistence, .notPersisted)
+        await store.setReadError(nil)
+        await session.retryCredentialSave()
+        XCTAssertEqual(session.persistence, .persisted)
+        XCTAssertEqual(fake.loginRequests.count, 1)
+    }
+
+    func testRetryDoesNotRebaseOverNewerCredentialVersion() async throws {
+        let (store, prefs, old) = try seeded()
+        await store.setSaveError(.denied)
+        let fake = try hub()
+        let session = SessionModel(credentials: try config(store, prefs)) { _ in fake }
+        await session.signIn(displayName: "same display name", password: "test-password")
+        await store.setSaveError(nil)
+        let newer = StoredCredential(token: "test-newer-external")
+        _ = try await store.save(newer, for: key(), epoch: session.sessionEpoch, expectedVersion: .equals(old.credentialVersion))
+        await session.retryCredentialSave()
+        XCTAssertEqual(session.failure?.code, "CREDENTIAL_SUPERSEDED")
+        XCTAssertFalse(session.canRetryCredentialSave)
+        let saved = try await store.read(try key())
+        XCTAssertEqual(saved, newer)
+        XCTAssertTrue(session.authenticated)
+    }
+
+    func testRepeatedRetryClicksCoalesceAndLogoutRejectsLateRetry() async throws {
+        let (store, prefs, _) = try seeded()
+        await store.setSaveError(.denied)
+        let fake = try hub()
+        let session = SessionModel(credentials: try config(store, prefs)) { _ in fake }
+        await session.signIn(displayName: "same display name", password: "test-password")
+        await store.setSaveError(nil)
+        let gate = CredentialGate<Me>()
+        fake.meHandler = { try await gate.wait() }
+        let retry = Task { await session.retryCredentialSave() }
+        await fulfillment(of: [gate.entered], timeout: 2)
+        await session.retryCredentialSave()
+        let savesBeforeLogout = await store.saves
+        XCTAssertEqual(savesBeforeLogout, 1)
+        await session.logout()
+        await gate.resolve(.success(try profile(id: account)))
+        await retry.value
+        XCTAssertFalse(session.authenticated)
+        XCTAssertFalse(session.canRetryCredentialSave)
+        let saved = try await store.read(try key())
+        XCTAssertNil(saved)
+        let finalSaves = await store.saves
+        XCTAssertEqual(finalSaves, 1)
+        XCTAssertTrue(prefs.isAutomaticRestoreDisabled(try key()))
+    }
+
+    func testSwitchAccountWhileRetryIsSavingCannotWriteBackOrPublishOldState() async throws {
+        let (store, prefs, _) = try seeded()
+        await store.setSaveError(.denied)
+        let first = try hub()
+        let second = try hub(id: other, token: "test-other-pat-0123456789")
+        let session = SessionModel(credentials: try config(store, prefs)) { _ in first }
+        await session.signIn(displayName: "first", password: "test-password")
+        await store.setSaveError(nil)
+        let gate = CredentialGate<Void>()
+        await store.setSaveGate(gate)
+        let retry = Task { await session.retryCredentialSave() }
+        await fulfillment(of: [gate.entered], timeout: 2)
+        first.meResult = second.meResult
+        first.issueResult = second.issueResult
+        await session.signIn(displayName: "second", password: "test-password")
+        await gate.resolve(.success(()))
+        await retry.value
+        XCTAssertEqual(session.accountID, other)
+        XCTAssertEqual(session.persistence, .persisted)
+        let old = try await store.read(try key())
+        XCTAssertEqual(old?.token, "test-old-pat")
+        let otherKey = try CredentialKey(serviceURL: service, accountID: other)
+        let newer = try await store.read(otherKey)
+        XCTAssertEqual(newer?.token, "test-other-pat-0123456789")
+    }
+
+    func testRetryExpiredSessionRequiresLoginWithoutIssuingAnotherToken() async throws {
+        let (store, prefs, old) = try seeded()
+        await store.setSaveError(.denied)
+        let fake = try hub()
+        let session = SessionModel(credentials: try config(store, prefs)) { _ in fake }
+        await session.signIn(displayName: "first", password: "test-password")
+        fake.meResult = .failure(http(401))
+        await session.retryCredentialSave()
+        XCTAssertFalse(session.authenticated)
+        XCTAssertNil(session.api)
+        XCTAssertEqual(session.phase, .failed)
+        XCTAssertEqual(session.failure?.status, 401)
+        XCTAssertFalse(session.canRetryCredentialSave)
+        XCTAssertEqual(fake.loginRequests.count, 1)
+        XCTAssertTrue(prefs.isAutomaticRestoreDisabled(try key()))
+        let retained = try await store.read(try key())
+        XCTAssertEqual(retained, old)
+    }
+
+    func testLegacyBackendChoiceRequestsExplicitLoginWithoutReadingOrDeletingOldBackend() async throws {
+        let suite = "credential-migration-test-" + UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        defaults.set([try key().service: ["lastAccountID": account]], forKey: "fake.gui.session.accounts")
+        let prefs = DefaultsSessionAccountPreferences(defaults: defaults, namespace: "fake")
+        let store = ControlledCredentialStore()
+        let fake = try hub()
+        let session = SessionModel(credentials: try config(store, prefs)) { _ in fake }
+        await session.restoreIfNeeded()
+        XCTAssertEqual(session.failure?.code, "KEYCHAIN_BACKEND_LOGIN_REQUIRED")
+        XCTAssertFalse(session.authenticated)
+        XCTAssertTrue(fake.loginRequests.isEmpty)
+        let saves = await store.saves
+        XCTAssertEqual(saves, 0)
+        await session.signIn(displayName: "first", password: "test-password")
+        XCTAssertFalse(prefs.needsCredentialBackendLogin(service: try key().service))
+    }
+
     func testLoginSavesOnlyAfterPATMeAndUsesStableID() async throws {
         let store = ControlledCredentialStore()
         let prefs = MemorySessionAccountPreferences()

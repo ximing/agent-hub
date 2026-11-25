@@ -21,7 +21,7 @@ enum GUISessionConfiguration {
         guard supportsPersistence(bundleIdentifier: Bundle.main.bundleIdentifier) else { return nil }
         return try? SessionCredentialConfiguration(
             serviceURL: serviceURL,
-            store: KeychainCredentialStore(namespace: namespace),
+            store: KeychainCredentialStore(namespace: namespace, backend: .fileBased),
             preferences: DefaultsSessionAccountPreferences(defaults: .standard, namespace: namespace)
         )
     }

@@ -8,6 +8,11 @@ public protocol SessionAccountPreferences: AnyObject {
     func isAutomaticRestoreDisabled(_ key: CredentialKey) -> Bool
     func didSignIn(_ key: CredentialKey)
     func disableAutomaticRestore(_ key: CredentialKey)
+    func needsCredentialBackendLogin(service: String) -> Bool
+}
+
+public extension SessionAccountPreferences {
+    func needsCredentialBackendLogin(service: String) -> Bool { false }
 }
 
 @MainActor
@@ -31,6 +36,9 @@ public final class DefaultsSessionAccountPreferences: SessionAccountPreferences 
     }
     private var records: [String: [String: Any]] { defaults.dictionary(forKey: storageKey) as? [String: [String: Any]] ?? [:] }
     public func lastAccountID(service: String) -> String? { records[service]?["lastAccountID"] as? String }
+    public func needsCredentialBackendLogin(service: String) -> Bool {
+        lastAccountID(service: service) != nil && records[service]?["credentialBackendVersion"] as? String != "fileBased-v1"
+    }
     public func isAutomaticRestoreDisabled(_ key: CredentialKey) -> Bool {
         (records[key.service]?["disabledAccountIDs"] as? [String] ?? []).contains(key.accountID)
     }
@@ -38,6 +46,7 @@ public final class DefaultsSessionAccountPreferences: SessionAccountPreferences 
         var all = records
         var record = all[key.service] ?? [:]
         record["lastAccountID"] = key.accountID
+        record["credentialBackendVersion"] = "fileBased-v1"
         record["disabledAccountIDs"] = (record["disabledAccountIDs"] as? [String] ?? []).filter { $0 != key.accountID }
         all[key.service] = record
         defaults.set(all, forKey: storageKey)

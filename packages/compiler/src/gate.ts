@@ -2,7 +2,7 @@ import { AGENT_PRODUCTS, ASSET_KINDS, type AgentProduct, type AssetKind, type Su
 import type { DeploymentDecision } from './types.js';
 
 /**
- * Counts from docs/validation/2026-11-24/cli/README.md.
+ * Counts from docs/archive/validation/probes/2026-11-24/cli/README.md.
  * This module does not invoke a client.
  */
 export const CAPABILITY_EVIDENCE = {

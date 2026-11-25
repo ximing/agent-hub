@@ -57,6 +57,41 @@ public enum CredentialMutationResult: Equatable, Sendable { case applied, supers
 
 public enum CredentialStoreError: Error, Equatable, Sendable {
     case invalidIdentity, locked, denied, corruptItem, unavailable(Int32)
+    case system(CredentialFailureDetail)
+}
+
+public enum KeychainBackend: String, Sendable, Codable { case fileBased, dataProtection }
+public enum CredentialOperation: String, Sendable, Codable { case read, add, update, delete }
+public enum CredentialFailureCategory: String, Sendable, Codable {
+    case interactionNotAllowed, notAvailable, authenticationFailed, userCanceled, missingEntitlement
+    case ambiguousIdentity, corruptItem, systemError
+}
+
+/// Only these non-sensitive fields may be displayed or copied for diagnostics.
+public struct CredentialFailureDetail: Error, Equatable, Sendable, Codable {
+    public let backend: KeychainBackend
+    public let operation: CredentialOperation
+    public let category: CredentialFailureCategory
+    public let osStatus: Int32?
+
+    public init(backend: KeychainBackend, operation: CredentialOperation, category: CredentialFailureCategory, osStatus: Int32? = nil) {
+        self.backend = backend; self.operation = operation; self.category = category; self.osStatus = osStatus
+    }
+    public var diagnosticText: String {
+        "backend=\(backend.rawValue); operation=\(operation.rawValue); category=\(category.rawValue); OSStatus=\(osStatus.map(String.init) ?? "none")"
+    }
+    public var recoveryMessage: String {
+        switch category {
+        case .interactionNotAllowed: "钥匙串当前不允许交互。解锁登录钥匙串后，点击重试保存。"
+        case .notAvailable: "系统钥匙串暂不可用。检查钥匙串状态后重试保存。"
+        case .authenticationFailed: "钥匙串授权被拒绝。允许此应用访问后重试保存。"
+        case .userCanceled: "已取消系统钥匙串授权。点击重试保存可再次授权。"
+        case .missingEntitlement: "当前安装包与凭据存储权限不匹配。请安装修复版本，并保留系统错误码；反复登录无法修复此问题。"
+        case .ambiguousIdentity: "发现多个同身份钥匙串项，已停止修改。请在钥匙串访问中核实重复项。"
+        case .corruptItem: "已有凭据格式无法读取，已保留原项。请显式重新登录或在钥匙串访问中核实该项。"
+        case .systemError: "钥匙串操作失败。请保留系统错误码并稍后重试。"
+        }
+    }
 }
 
 /// Single GUI writer contract. Implementations must check epoch AND version in

@@ -15,7 +15,6 @@ struct LoginView: View {
     @State private var password = ""
     @State private var confirmPassword = ""
     @State private var formError: PresentedFailure?
-    @State private var passwordToRemember: String?
     @State private var openingOidc = false
     @State private var oidcBrowser = OidcBrowser()
     var model: AppModel
@@ -109,16 +108,8 @@ struct LoginView: View {
         .task { await model.session.refreshOidcStatus() }
         .onChange(of: model.session.authenticated) { _, loggedIn in
             if loggedIn {
-                if let passwordToRemember, !passwordToRemember.isEmpty {
-                    LoginPasswordKeychain.save(
-                        password: passwordToRemember,
-                        serviceURL: HubEndpoint.baseURL(),
-                        displayName: model.session.displayName
-                    )
-                }
                 password = ""
                 confirmPassword = ""
-                passwordToRemember = nil
             }
         }
     }
@@ -170,7 +161,6 @@ struct LoginView: View {
         guard !model.session.isBusy else { return }
         formError = nil
         let entered = password
-        passwordToRemember = entered
         if mode == .register {
             if entered.count < 8 {
                 formError = PresentedFailure(code: "INVALID_REQUEST", message: "密码至少 8 位。", status: nil)
@@ -180,9 +170,24 @@ struct LoginView: View {
                 formError = PresentedFailure(code: "INVALID_REQUEST", message: "两次输入的密码不一致。", status: nil)
                 return
             }
-            Task { await model.session.register(displayName: model.session.displayName, password: entered) }
-        } else {
-            Task { await model.session.signIn(displayName: model.session.displayName, password: entered) }
+        }
+        let isRegistering = mode == .register
+        let session = model.session
+        let submittedName = session.displayName.trimmingCharacters(in: .whitespacesAndNewlines)
+        let submittedService = HubEndpoint.baseURL()
+        Task {
+            let expectedEpoch = session.sessionEpoch &+ 1
+            if isRegistering { await session.register(displayName: submittedName, password: entered) }
+            else { await session.signIn(displayName: submittedName, password: entered) }
+            guard session.sessionEpoch == expectedEpoch, session.authenticated else { return }
+            // Observation invalidates queued work before a later session/input
+            // mutation; the background queue never waits synchronously on UI.
+            let authorization = LoginPasswordAuthorization.trackingChanges {
+                _ = session.sessionEpoch
+                _ = session.displayName
+            }
+            await LoginPasswordKeychain.save(password: entered, serviceURL: submittedService,
+                displayName: submittedName, authorization: authorization)
         }
     }
 }

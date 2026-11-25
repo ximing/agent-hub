@@ -1145,7 +1145,9 @@ private func parseScalar(_ raw: String) -> SkillParse<SkillYAMLScalar> {
     if raw.rangeOfCharacter(from: CharacterSet(charactersIn: "[]{},&*!|>%@`#:")) != nil {
         return .failure("YAML flow or tagged scalar is rejected")
     }
-    if raw.range(of: #"^[A-Za-z0-9][A-Za-z0-9 ._+/-]*$"#, options: .regularExpression) == nil {
+    // Keep in sync with compiler/src/yaml.ts: Unicode text without controls or
+    // line separators. The guard above still rejects YAML structural indicators.
+    if raw.range(of: #"\A[\p{L}\p{N}][\p{L}\p{M}\p{N}\p{P}\p{S} ]*\z"#, options: .regularExpression) == nil {
         return .failure("YAML plain scalar is rejected")
     }
     return .success(.string(raw))

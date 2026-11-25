@@ -610,22 +610,15 @@ export const syncChanges = pgTable(
 );
 
 export type UserRow = typeof users.$inferSelect;
-export type SessionRow = typeof sessions.$inferSelect;
 export type DeviceRow = typeof devices.$inferSelect;
 export type AccessTokenRow = typeof accessTokens.$inferSelect;
 export type AssetRow = typeof assets.$inferSelect;
 export type RevisionRow = typeof revisions.$inferSelect;
 export type JobRow = typeof jobs.$inferSelect;
 export type UploadSessionRow = typeof uploadSessions.$inferSelect;
-export type IdempotencyKeyRow = typeof idempotencyKeys.$inferSelect;
-export type ProjectRow = typeof projects.$inferSelect;
 export type DeviceProjectRow = typeof deviceProjects.$inferSelect;
 export type BindingRow = typeof bindings.$inferSelect;
 export type DeviceSubscriptionRow = typeof deviceSubscriptions.$inferSelect;
 export type AgentProfileRow = typeof agentProfiles.$inferSelect;
 export type ArtifactRow = typeof artifacts.$inferSelect;
 export type DeploymentPlanRow = typeof deploymentPlans.$inferSelect;
-export type DeploymentAttemptRow = typeof deploymentAttempts.$inferSelect;
-export type DeploymentReceiptRow = typeof deploymentReceipts.$inferSelect;
-export type OwnerObservationRow = typeof ownerObservations.$inferSelect;
-export type SyncChangeRow = typeof syncChanges.$inferSelect;

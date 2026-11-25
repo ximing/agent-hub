@@ -39,12 +39,6 @@ let discoveryCache: { issuer: string; doc: Discovery; at: number } | undefined;
 const jwksByUri = new Map<string, ReturnType<typeof createRemoteJWKSet>>();
 const startBuckets = new Map<string, { count: number; resetAt: number }>();
 
-export function resetOidcCaches(): void {
-  discoveryCache = undefined;
-  jwksByUri.clear();
-  startBuckets.clear();
-}
-
 function enabledConfig(): OidcConfig | null {
   const resolved = resolveOidcConfig(config);
   return resolved.enabled ? resolved.config : null;

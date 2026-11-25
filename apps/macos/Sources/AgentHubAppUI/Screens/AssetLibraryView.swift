@@ -2,7 +2,7 @@ import AgentHubContract
 import AgentHubUI
 import SwiftUI
 
-/// Read-only asset details, Prompt use, and access to type-specific editors.
+/// Cloud asset details, native installation, Prompt use, and type-specific editing.
 /// MainView owns asset browsing and the technical Inspector; this view owns only the Detail content.
 struct AssetLibraryView: View {
     @Environment(\.hubPalette) private var palette
@@ -11,6 +11,7 @@ struct AssetLibraryView: View {
     @State private var copiedBody: String?
     @State private var detailTab = AssetDetailTab.content
     @State private var promptUseRequest: PromptUseRequest?
+    @State private var installationRequest: Asset?
     @State private var revisionCache: [String: Revision] = [:]
     @State private var revisionFailures: [String: PresentedFailure] = [:]
     @State private var loadingRevisionAssetID: String?
@@ -33,6 +34,13 @@ struct AssetLibraryView: View {
             }
             .onChange(of: model.focusToken) { _, _ in
                 applyFocus(model.focus)
+            }
+            .sheet(isPresented: SwiftUI.Binding(get: { installationRequest != nil }, set: { if !$0 { installationRequest = nil } })) {
+                if let asset = installationRequest {
+                    AssetInstallationSheet(model: model, inventory: shell.inventory, asset: asset) {
+                        shell.destination = .localAssets
+                    }
+                }
             }
             .sheet(item: $promptUseRequest) { request in
                 PromptUseSheet(model: model, asset: request.asset, revision: request.revision)
@@ -67,7 +75,7 @@ struct AssetLibraryView: View {
             HubEmptyState(
                 systemImage: "square.stack.3d.up",
                 title: "选择一个资产",
-                message: "从左侧真实资产列表选择一项以查看元数据和可用内容。远端正文或绑定不可读取时会明确标注未接入。"
+                message: "从左侧选择资产，查看内容、编辑版本或安装到 Agent。"
             )
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background(palette.background)
@@ -104,6 +112,12 @@ struct AssetLibraryView: View {
                     HubAction(title: "编辑", label: "编辑 \(asset.title)", role: .secondary) {
                         openAssetEditor(asset.id.raw, model: model, shell: shell, asSheet: true)
                     }
+                    if case .known(.skill) = asset.kind {
+                        HubAction(title: "安装…", label: "将 \(asset.title) 安装到 Agent", systemImage: "arrow.down.to.line") {
+                            installationRequest = asset
+                        }
+                        .disabled(asset.headRevisionId == nil || model.installations.isBusy)
+                    }
                     if case .known(.prompt) = asset.kind {
                         HubAction(title: "使用 Prompt", label: "填写变量并使用 \(asset.title)", systemImage: "doc.on.doc") {
                             promptUseRequest = PromptUseRequest(asset: asset, revision: selectedRevision)
@@ -116,18 +130,18 @@ struct AssetLibraryView: View {
                     HubBadge(title: "已收藏", tone: .accent, systemImage: "star.fill")
                 }
                 HubBadge(
-                    title: asset.headRevisionId.map { "Head \(shortRevisionID($0.raw))" } ?? "无 Head",
+                    title: asset.headRevisionId.map { "版本 \(shortRevisionID($0.raw))" } ?? "尚无版本",
                     tone: asset.headRevisionId == nil ? .warning : .neutral
                 )
                 if selectedRevision != nil {
                     HubBadge(title: "正文已读取", tone: .success)
                 } else {
-                    HubBadge(title: "正文未接入或不可读", tone: .warning)
+                    HubBadge(title: "正在读取正文", tone: .warning)
                 }
             }
             HubSegmentedControl(
                 title: "资产详情标签", selection: $detailTab,
-                options: [("正文", .content), ("变量", .variables), ("绑定", .bindings), ("兼容性", .compatibility)]
+                options: [("正文", .content), ("变量", .variables), ("安装", .bindings), ("兼容性", .compatibility)]
             )
             .padding(.top, 5)
         }
@@ -339,70 +353,28 @@ struct AssetLibraryView: View {
     }
 
     private func bindingsTab(_ asset: Asset) -> some View {
-        VStack(alignment: .leading, spacing: 14) {
-            HubSection(title: "已有绑定与订阅", label: "已有绑定读取状态") {
-                HubBadge(title: "列表未接入", tone: .warning, systemImage: "minus.circle")
-                Text("AppModel / HubAPI 没有按资产列出 binding 或 deviceSubscription 的接口，因此这里不显示数量、目标、范围、Pinned / Follow latest 或订阅状态。BindingModel 只保存最近一次创建结果，不能当作远端列表。")
-                    .font(.callout)
+        VStack(alignment: .leading, spacing: 16) {
+            if case .known(.skill) = asset.kind {
+                Text("选择 Agent 以及全局或项目范围，安装后默认跟随服务端新版本。")
                     .foregroundStyle(palette.secondaryText)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-
-            HubSection(title: "创建绑定记录", label: "为选中资产创建绑定并订阅此 Mac") {
-                Text("选择全局或一个项目，以及 Claude 或 Grok。应用填写 nativeEntry 并订阅这台 Mac。这不是安装。Prompt 只复制正文。技能门已开放，但这里不会写入 Agent 目录。")
-                    .font(.caption)
-                    .foregroundStyle(palette.secondaryText)
-                    .fixedSize(horizontal: false, vertical: true)
-                HubSegmentedControl(title: "范围", selection: Bindable(model.binding).scope,
-                    options: [("项目", "project"), ("用户", "user")])
-                .accessibilityLabel("绑定范围")
-                HubSelect(title: "产品", selection: Bindable(model.binding).product,
-                    options: [("Claude", "claude"), ("Grok", "grok"), ("Codex", "codex"), ("Antigravity", "antigravity")])
-                .accessibilityLabel("绑定产品")
-                if model.binding.scope == "project" {
-                    HubSelect(
-                        title: "项目",
-                        selection: Bindable(model.binding).projectID,
-                        options: [("选择项目", "")] + model.projects.projects.map { ("\($0.name)", $0.id.raw) }
-                    )
-                    .accessibilityLabel("绑定项目")
+                Button("安装到 Agent…") { installationRequest = asset }
+                    .buttonStyle(HubActionButtonStyle(role: .primary))
+                    .disabled(asset.headRevisionId == nil || model.installations.isBusy)
+                let records = model.installations.records.filter { $0.assetID == asset.id.raw }
+                if records.isEmpty {
+                    Text("此 Mac 还没有这份资产的安装记录。")
+                        .font(.callout).foregroundStyle(palette.secondaryText)
                 }
-                Text(libraryPlannedInstallText(asset))
-                    .font(.caption)
-                    .foregroundStyle(palette.secondaryText)
-                    .fixedSize(horizontal: false, vertical: true)
-                if let reason = libraryBindingBlockedReason(asset) {
-                    Text(reason)
-                        .font(.caption)
-                        .foregroundStyle(palette.warning)
-                        .fixedSize(horizontal: false, vertical: true)
+                ForEach(records) { record in
+                    ManagedInstallationRow(record: record, installations: model.installations)
                 }
-                if model.binding.accepted, let bindingID = model.binding.bindingID {
-                    Label("已接受绑定 \(bindingID)。不是已安装。", systemImage: "link")
-                        .foregroundStyle(palette.success)
-                        .accessibilityLabel("绑定已接受，不是已安装")
+                if !records.isEmpty {
+                    Button("查看此 Mac 的安装和更新") { shell.destination = .localAssets }
                 }
-                if !model.binding.subscriptionStatus.isEmpty {
-                    Text(model.binding.subscriptionStatus)
-                        .font(.caption)
-                        .foregroundStyle(palette.secondaryText)
-                }
-                if let failure = model.binding.failure {
-                    HubErrorBanner(failure: failure)
-                }
-                HubAction(
-                    title: "创建绑定并订阅此 Mac",
-                    label: "为 \(asset.title) 创建绑定并订阅此 Mac，不写入 Agent 目录",
-                    enabled: libraryBindingBlockedReason(asset) == nil
-                ) {
-                    Task {
-                        await model.projects.refreshProjects()
-                        await model.binding.submitAndSubscribe(asset: asset)
-                    }
-                }
-            }
-            .task {
-                await model.projects.refreshProjects()
+            } else if case .known(.prompt) = asset.kind {
+                Text("Prompt 可填写变量并复制正文。")
+            } else {
+                Text("这个类型的原生安装尚未开放。你仍可在资产库管理内容和版本。")
             }
         }
     }
@@ -420,7 +392,12 @@ struct AssetLibraryView: View {
             } else {
                 capabilityRow("正文 / 包读取", selectedRevision == nil ? "未读取" : "只读", "仅展示已解码的真实 revision content。", tone: selectedRevision == nil ? .warning : .info)
                 capabilityRow("类型专属创建与编辑", "受限", "需要完整内容模型；不会转换为 Prompt。", tone: .warning)
-                capabilityRow("Agent 部署与运行验证", "未验证", "请在部署流程中分别检查计划、回执、发现和运行状态。", tone: .neutral)
+                if case .known(.skill) = asset.kind {
+                    capabilityRow("安装到 Agent", "可安装", "选择 Agent 及全局或项目范围；文件校验与写入完成后显示安装记录。", tone: .info)
+                    capabilityRow("Agent 运行结果", "未知", "文件安装成功不表示 Agent 已在某次会话中加载或执行。", tone: .neutral)
+                } else {
+                    capabilityRow("原生安装", "尚未开放", "当前类型只在资产库中管理，不生成替代类型文件。", tone: .neutral)
+                }
             }
         }
     }
@@ -547,41 +524,11 @@ struct AssetLibraryView: View {
         }
     }
 
-    private func libraryPlannedInstallText(_ asset: Asset) -> String {
-        guard case .known(.skill) = asset.kind else {
-            if case .known(.prompt) = asset.kind {
-                return "Prompt 只复制正文，没有安装路径。"
-            }
-            return "命令和规则仍关闭，这里不会写入 Agent 目录。"
-        }
-        if model.binding.scope == "user" {
-            return "逻辑根 agentsUserSkills / \(asset.slug)。技能门已开放。这个界面仍不会写入该目录。"
-        }
-        let projectID = model.binding.projectID.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !projectID.isEmpty, let directory = model.projects.rememberedDirectory(projectID: projectID) else {
-            return "这台 Mac 还没有记下该项目的目录。技能门已开放。这个界面仍不会写入。"
-        }
-        return "计划路径 \(directory)/.agents/skills/\(asset.slug)。技能门已开放。这个界面仍不会写入该目录。"
-    }
-
-    private func libraryBindingBlockedReason(_ asset: Asset) -> String? {
-        guard case let .known(kind) = asset.kind else {
-            return "这个类型还不能安装到所选 Agent。Prompt 只复制正文。"
-        }
-        guard BindingModel.installEntry(kind: kind, product: model.binding.product) != nil else {
-            return "这个类型还不能安装到所选 Agent。Prompt 只复制正文。"
-        }
-        if model.binding.scope == "project", model.binding.projectID.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-            return "先选择一个项目。"
-        }
-        return nil
-    }
-
     private func applyFocus(_ target: HubFocusTarget?) {
         switch target {
         case .binding:
             detailTab = .bindings
-            focus = model.binding.scope == "project" ? .projectID : .nativeEntry
+            focus = nil
         default:
             break
         }
@@ -756,11 +703,9 @@ private struct PromptUseSheet: View {
                 name: $0.name,
                 value: previousValues[$0.name] ?? "",
                 required: $0.required,
-                detail: $0.description,
-                manual: false
+                detail: $0.description
             )
         }
-        model.prompt.manualName = ""
         attemptedCopy = false
         prepared = true
     }
