@@ -1,6 +1,8 @@
 import {
   accountSchema,
   assetKindSchema,
+  assetStorageModeSchema,
+  externalReferenceRequestSchema,
   assetSchema,
   cursorSchema,
   deviceSchema,
@@ -19,6 +21,13 @@ const sourceRequestSchema = z
     externalId: z.string().max(200).nullable(),
   })
   .strict();
+
+const referenceRequestSchema = externalReferenceRequestSchema.superRefine((value, ctx) => {
+  if (Object.keys(value.locatorHints).length > 16) {
+    ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['locatorHints'], message: 'At most 16 locator hints are allowed.' });
+  }
+});
+const assetFields = assetSchema.innerType().shape;
 
 export const loginRequestSchema = z
   .object({
@@ -59,24 +68,40 @@ export const createDeviceRequestSchema = z
 export const createAssetRequestSchema = z
   .object({
     kind: assetKindSchema,
-    slug: assetSchema.shape.slug.max(200),
-    title: assetSchema.shape.title.max(500),
+    storageMode: assetStorageModeSchema.default('hosted'),
+    externalReference: referenceRequestSchema.nullable().optional(),
+    slug: assetFields.slug.max(200),
+    title: assetFields.title.max(500),
     description: z.string().max(4000).nullable().optional(),
-    tags: assetSchema.shape.tags.max(50).optional(),
-    favorite: assetSchema.shape.favorite.optional(),
+    tags: assetFields.tags.max(50).optional(),
+    favorite: assetFields.favorite.optional(),
     source: sourceRequestSchema.nullable().optional(),
   })
-  .strict();
+  .strict()
+  .superRefine((value, ctx) => {
+    if (value.storageMode === 'externalReference' && (value.kind !== 'skill' || value.externalReference == null)) {
+      ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['externalReference'], message: 'External references require a skill and reference metadata.' });
+    }
+    if (value.storageMode === 'hosted' && value.externalReference != null) {
+      ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['externalReference'], message: 'Hosted assets cannot have reference metadata.' });
+    }
+  });
 export type CreateAssetRequest = z.infer<typeof createAssetRequestSchema>;
 
 export const updateAssetRequestSchema = z
   .object({
-    slug: assetSchema.shape.slug.max(200).optional(),
-    title: assetSchema.shape.title.max(500).optional(),
+    slug: assetFields.slug.max(200).optional(),
+    title: assetFields.title.max(500).optional(),
     description: z.string().max(4000).nullable().optional(),
-    tags: assetSchema.shape.tags.max(50).optional(),
-    favorite: assetSchema.shape.favorite.optional(),
+    tags: assetFields.tags.max(50).optional(),
+    favorite: assetFields.favorite.optional(),
     source: sourceRequestSchema.nullable().optional(),
+    externalReference: externalReferenceRequestSchema.omit({ pluginId: true, externalId: true }).partial().strict()
+      .superRefine((value, ctx) => {
+        if (value.locatorHints && Object.keys(value.locatorHints).length > 16) {
+          ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['locatorHints'], message: 'At most 16 locator hints are allowed.' });
+        }
+      }).optional(),
   })
   .strict()
   .refine((value) => Object.keys(value).length > 0, { message: 'At least one field is required.' });
@@ -93,6 +118,7 @@ export type CreateRevisionRequest = z.infer<typeof createRevisionRequestSchema>;
 export const listAssetsQuerySchema = z
   .object({
     kind: assetKindSchema.optional(),
+    storageMode: assetStorageModeSchema.optional(),
     q: z.string().min(1).max(200).optional(),
     tag: z.string().min(1).max(100).optional(),
     favorite: z.enum(['true', 'false']).optional(),

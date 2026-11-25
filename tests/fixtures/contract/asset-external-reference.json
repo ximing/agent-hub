@@ -1,0 +1,31 @@
+{
+  "name": "asset-external-reference",
+  "schema": "Asset",
+  "expect": "accept",
+  "value": {
+    "id": "22222222-2222-4222-8222-222222222222",
+    "kind": "skill",
+    "slug": "ah-review",
+    "title": "Review",
+    "description": null,
+    "tags": [
+      "command"
+    ],
+    "favorite": false,
+    "headRevisionId": null,
+    "source": null,
+    "createdAt": "2026-11-22T12:00:00.000Z",
+    "updatedAt": "2026-11-22T12:05:00.000Z",
+    "storageMode": "externalReference",
+    "externalReference": {
+      "pluginId": "example-skills",
+      "externalId": "1001",
+      "externalName": "example-skill",
+      "upstreamVersion": "1.0.0",
+      "expectedDigest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "locatorHints": {
+        "spaceId": "12"
+      }
+    }
+  }
+}

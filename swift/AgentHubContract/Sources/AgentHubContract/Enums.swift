@@ -16,6 +16,10 @@ public enum AssetKind: String, Equatable, Sendable, CaseIterable {
     case command, skill, prompt, rule
 }
 
+public enum AssetStorageMode: String, Codable, Equatable, Sendable {
+    case hosted, externalReference
+}
+
 public enum SupportStatus: String, Equatable, Sendable, CaseIterable {
     case native
     case nativeLimited = "native_limited"

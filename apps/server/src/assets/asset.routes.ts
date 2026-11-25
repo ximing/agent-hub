@@ -14,6 +14,7 @@ import { jobSchema } from '@agent-hub/dto';
 import { enqueueCompile } from '../jobs/compile-artifact.js';
 import { getJob } from '../jobs/job.service.js';
 import { createAsset, deleteAsset, getAsset, listAssets, updateAsset } from './asset.service.js';
+import { assertServerInstallable } from './storage-mode-logic.js';
 
 export function registerAssetRoutes(app: FastifyInstance): void {
   const pat = requireAuth('pat');
@@ -44,6 +45,7 @@ export function registerAssetRoutes(app: FastifyInstance): void {
     const params = parseBody(idParamSchema, request.params);
     const userId = getPrincipal(request).userId;
     const asset = await getAsset(userId, params.id);
+    assertServerInstallable(asset);
     if (!asset.headRevisionId) {
       reply.status(409);
       return { error: { code: 'PENDING_COMPILATION', message: 'Asset has no revision to compile.', details: null } };

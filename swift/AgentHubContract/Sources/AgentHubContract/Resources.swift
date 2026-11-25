@@ -128,9 +128,59 @@ public struct AssetSource: Equatable, Sendable, Decodable {
     enum CodingKeys: String, CodingKey { case name, externalId }
 }
 
+public struct ExternalReference: Equatable, Sendable, Codable {
+    public let pluginId: String
+    public let externalId: String
+    public let externalName: String
+    public let upstreamVersion: String?
+    public let expectedDigest: Sha256Hex?
+    public let locatorHints: [String: String]
+
+    public init(pluginId: String, externalId: String, externalName: String, upstreamVersion: String?, expectedDigest: Sha256Hex?, locatorHints: [String: String]) throws {
+        guard matches(pluginId, pattern: #"^[a-z0-9]+(?:-[a-z0-9]+)*$"#), pluginId.utf16.count <= 100,
+              !externalId.isEmpty, externalId.utf16.count <= 256,
+              !externalName.isEmpty, externalName.utf16.count <= 256,
+              upstreamVersion.map({ !$0.isEmpty && $0.utf16.count <= 128 }) ?? true,
+              locatorHints.allSatisfy({ !$0.key.isEmpty && $0.key.utf16.count <= 64 && $0.value.utf16.count <= 256 })
+        else { throw corrupt("invalid external reference") }
+        self.pluginId = pluginId
+        self.externalId = externalId
+        self.externalName = externalName
+        self.upstreamVersion = upstreamVersion
+        self.expectedDigest = expectedDigest
+        self.locatorHints = locatorHints
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        try self.init(
+            pluginId: container.decodeRequired(String.self, forKey: .pluginId),
+            externalId: container.decodeRequired(String.self, forKey: .externalId),
+            externalName: container.decodeRequired(String.self, forKey: .externalName),
+            upstreamVersion: container.decodeRequiredNullable(String.self, forKey: .upstreamVersion),
+            expectedDigest: container.decodeRequiredNullable(Sha256Hex.self, forKey: .expectedDigest),
+            locatorHints: container.decodeRequired([String: String].self, forKey: .locatorHints)
+        )
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(pluginId, forKey: .pluginId)
+        try container.encode(externalId, forKey: .externalId)
+        try container.encode(externalName, forKey: .externalName)
+        try container.encodeNullable(upstreamVersion, forKey: .upstreamVersion)
+        try container.encodeNullable(expectedDigest, forKey: .expectedDigest)
+        try container.encode(locatorHints, forKey: .locatorHints)
+    }
+
+    enum CodingKeys: String, CodingKey { case pluginId, externalId, externalName, upstreamVersion, expectedDigest, locatorHints }
+}
+
 public struct Asset: Equatable, Sendable, Decodable {
     public let id: Id
     public let kind: PreservedValue<AssetKind>
+    public let storageMode: PreservedValue<AssetStorageMode>
+    public let externalReference: ExternalReference?
     public let slug: String
     public let title: String
     public let description: String?
@@ -145,6 +195,13 @@ public struct Asset: Equatable, Sendable, Decodable {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         id = try container.decodeRequired(Id.self, forKey: .id)
         kind = try container.decodePreserved(AssetKind.self, forKey: .kind, strict: false)
+        storageMode = container.contains(.storageMode)
+            ? try container.decodePreserved(AssetStorageMode.self, forKey: .storageMode, strict: false)
+            : .known(.hosted)
+        externalReference = container.contains(.externalReference)
+            ? try container.decodeRequiredNullable(ExternalReference.self, forKey: .externalReference)
+            : nil
+        guard !storageMode.raw.isEmpty else { throw corrupt("empty asset storage mode") }
         slug = try container.decodeRequired(String.self, forKey: .slug)
         title = try container.decodeRequired(String.self, forKey: .title)
         description = try container.decodeRequiredNullable(String.self, forKey: .description)
@@ -156,10 +213,18 @@ public struct Asset: Equatable, Sendable, Decodable {
         updatedAt = try container.decodeRequired(IsoDateTime.self, forKey: .updatedAt)
         guard matches(slug, pattern: #"^[a-z0-9]+(?:-[a-z0-9]+)*$"#), !title.isEmpty else { throw corrupt("invalid asset") }
         guard tags.allSatisfy({ !$0.isEmpty }) else { throw corrupt("empty tag") }
+        if storageMode == .known(.hosted), externalReference != nil {
+            throw corrupt("hosted assets cannot have an external reference")
+        }
+        if storageMode == .known(.externalReference) {
+            guard externalReference != nil, kind == .known(.skill), headRevisionId == nil else {
+                throw corrupt("external references require a skill, reference metadata and no revision")
+            }
+        }
     }
 
     enum CodingKeys: String, CodingKey {
-        case id, kind, slug, title, description, tags, favorite, headRevisionId, source, createdAt, updatedAt
+        case id, kind, storageMode, externalReference, slug, title, description, tags, favorite, headRevisionId, source, createdAt, updatedAt
     }
 }
 

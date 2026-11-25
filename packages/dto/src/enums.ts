@@ -1,6 +1,10 @@
 import { z } from 'zod';
 
 export const ASSET_KINDS = ['command', 'skill', 'prompt', 'rule'] as const;
+export const ASSET_STORAGE_MODES = ['hosted', 'externalReference'] as const;
+export type AssetStorageMode = (typeof ASSET_STORAGE_MODES)[number];
+export const assetStorageModeSchema = requestEnum(ASSET_STORAGE_MODES);
+export const assetStorageModeResponseSchema = preservedEnum(ASSET_STORAGE_MODES);
 export const SUPPORT_STATUSES = ['native', 'native_limited', 'unsupported', 'unknown'] as const;
 export const EVIDENCE_KINDS = ['docs', 'source', 'runtime'] as const;
 export const DEPLOYMENT_PHASES = [

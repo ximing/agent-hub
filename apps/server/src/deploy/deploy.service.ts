@@ -1,4 +1,5 @@
 import { NATIVE_SKILL_DIRECTORY_ENTRY } from '@agent-hub/dto';
+import { assertServerInstallable } from '../assets/storage-mode-logic.js';
 import { randomUUID } from 'node:crypto';
 import {
   agentProfileSchema,
@@ -219,6 +220,7 @@ export async function createBinding(userId: string, input: BindingRequest, idemp
   if (input.generation !== '0') throw generationConflict('0');
   const asset = await ownedAsset(userId, input.assetId);
   if (!asset) throw notFound('Asset not found.');
+  assertServerInstallable(asset);
   if (input.projectId !== null && !(await ownedProject(userId, input.projectId))) throw notFound('Project not found.');
   const resolvedRevisionId = await resolveSelector(userId, asset, input.revisionSelector);
   try { return await db.transaction(async (tx) => {
@@ -287,6 +289,7 @@ export async function patchBinding(userId: string, id: string, input: PatchBindi
     const nextSemantics = input.requiredSemantics === undefined ? existing.requiredSemantics : input.requiredSemantics;
     const asset = await ownedAsset(userId, existing.assetId);
     if (!asset) throw notFound('Asset not found.');
+    assertServerInstallable(asset);
     if (nextProjectId !== null && !(await ownedProject(userId, nextProjectId))) throw notFound('Project not found.');
     const onlyDisabling = input.enabled === false && Object.keys(input).every(key => key === 'baseGeneration' || key === 'enabled');
     const resolvedRevisionId = onlyDisabling ? existing.resolvedRevisionId : await resolveSelector(userId, asset, nextSelector);
@@ -992,6 +995,7 @@ function collectOwners(
       if (coversPath(asset.kind, binding.scope, asset.slug, [target.product], slot, logicalPath, true)) products.add(target.product);
     }
     if (products.size === 0) continue;
+    assertServerInstallable(asset);
     const revision = binding.resolvedRevisionId ? revisionsById.get(binding.resolvedRevisionId) ?? null : null;
     const artifact = revision ? newestArtifact(bundle.artifacts, revision.id) : null;
     const ready = revision !== null && revision.sourceObjectKey !== null && PUBLISHED_SOURCE.test(revision.sourceObjectKey);

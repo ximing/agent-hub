@@ -11,6 +11,7 @@ import {
   agentProductResponseSchema,
   agentProductSchema,
   assetKindResponseSchema,
+  assetStorageModeResponseSchema,
   bindingScopeResponseSchema,
   bindingScopeSchema,
   classifyPreserved,
@@ -92,9 +93,22 @@ export const revokeAccessTokenResponseSchema = z.object({
 });
 export type RevokeAccessTokenResponse = z.infer<typeof revokeAccessTokenResponseSchema>;
 
+export const externalReferenceSchema = z.object({
+  pluginId: z.string().regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/).max(100),
+  externalId: z.string().min(1).max(256),
+  externalName: z.string().min(1).max(256),
+  upstreamVersion: z.string().min(1).max(128).nullable(),
+  expectedDigest: sha256HexSchema.nullable(),
+  locatorHints: z.record(z.string().min(1).max(64), z.string().max(256)),
+});
+export type ExternalReference = z.infer<typeof externalReferenceSchema>;
+export const externalReferenceRequestSchema = externalReferenceSchema.strict();
+
 export const assetSchema = z.object({
   id: idSchema,
   kind: assetKindResponseSchema,
+  storageMode: assetStorageModeResponseSchema,
+  externalReference: externalReferenceSchema.nullable(),
   slug: z.string().regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/),
   title: z.string().min(1),
   description: z.string().nullable(),
@@ -104,6 +118,15 @@ export const assetSchema = z.object({
   source: sourceSchema.nullable(),
   createdAt: isoDateTimeSchema,
   updatedAt: isoDateTimeSchema,
+}).superRefine((value, ctx) => {
+  if (value.storageMode === 'hosted' && value.externalReference !== null) {
+    fail(ctx, 'hosted assets cannot have an external reference', ['externalReference']);
+  }
+  if (value.storageMode === 'externalReference') {
+    if (value.externalReference === null) fail(ctx, 'external reference is required', ['externalReference']);
+    if (value.kind !== 'skill') fail(ctx, 'external references must be skills', ['kind']);
+    if (value.headRevisionId !== null) fail(ctx, 'external references cannot have a revision', ['headRevisionId']);
+  }
 });
 export type Asset = z.infer<typeof assetSchema>;
 

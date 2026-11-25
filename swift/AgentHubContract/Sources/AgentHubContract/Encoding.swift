@@ -247,6 +247,8 @@ extension Asset: Encodable {
         var container = encoder.container(keyedBy: CodingKeys.self)
         try container.encode(id, forKey: .id)
         try container.encodePreserved(kind, forKey: .kind)
+        try container.encodePreserved(storageMode, forKey: .storageMode)
+        try container.encodeNullable(externalReference, forKey: .externalReference)
         try container.encode(slug, forKey: .slug)
         try container.encode(title, forKey: .title)
         try container.encodeNullable(description, forKey: .description)

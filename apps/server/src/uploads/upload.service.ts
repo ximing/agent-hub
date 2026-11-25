@@ -2,6 +2,7 @@ import { uploadSessionSchema, type AssetKind, type Job, type UploadSession } fro
 import { and, eq } from 'drizzle-orm';
 import { randomUUID } from 'node:crypto';
 import { db, type DbTx } from '../db/index.js';
+import { assertHostedContent } from '../assets/storage-mode-logic.js';
 import { isUniqueViolation } from '../db/pg-error.js';
 import { assets, idempotencyKeys, jobs, revisions, uploadSessions, type UploadSessionRow } from '../db/schema.js';
 import { AppError, notFound } from '../errors.js';
@@ -23,6 +24,7 @@ export async function createUpload(
 ): Promise<{ upload: UploadSession; put: { method: 'PUT'; url: string; expiresAt: string; contentType: typeof BUNDLE_CONTENT_TYPE } }> {
   const asset = await findOwnedAsset(userId, input.assetId);
   if (!asset) throw notFound('Asset not found.');
+  assertHostedContent(asset);
   const content = parseRevisionContent(asset.kind, input.content);
   if (input.baseRevisionId !== null) {
     const [base] = await db
@@ -205,9 +207,9 @@ function readJobId(value: unknown): string {
 async function findOwnedAsset(
   userId: string,
   assetId: string,
-): Promise<{ id: string; kind: AssetKind; headRevisionId: string | null } | undefined> {
+): Promise<{ id: string; kind: AssetKind; headRevisionId: string | null; storageMode: string } | undefined> {
   const [row] = await db
-    .select({ id: assets.id, kind: assets.kind, headRevisionId: assets.headRevisionId })
+    .select({ id: assets.id, kind: assets.kind, headRevisionId: assets.headRevisionId, storageMode: assets.storageMode })
     .from(assets)
     .where(and(eq(assets.id, assetId), eq(assets.userId, userId)))
     .limit(1);
@@ -215,7 +217,7 @@ async function findOwnedAsset(
   if (row.kind !== 'command' && row.kind !== 'skill' && row.kind !== 'prompt' && row.kind !== 'rule') {
     throw new AppError(500, 'INTERNAL', 'Stored asset kind is invalid.', null);
   }
-  return { id: row.id, kind: row.kind, headRevisionId: row.headRevisionId };
+  return { id: row.id, kind: row.kind, headRevisionId: row.headRevisionId, storageMode: row.storageMode };
 }
 
 async function findOwnedUpload(userId: string, uploadId: string): Promise<UploadSessionRow | undefined> {

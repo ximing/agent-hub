@@ -10,6 +10,10 @@ import {
   contractSchemas,
   parseContract,
   type OwnerSetMember,
+  assetSchema,
+  externalReferenceRequestSchema,
+  assetStorageModeSchema,
+  assetStorageModeResponseSchema,
 } from './index.js';
 
 const fixturesDir = join(
@@ -107,6 +111,16 @@ describe('contract fixtures', () => {
 });
 
 describe('response compatibility', () => {
+  it('exposes reference metadata and preserves future storage modes only in responses', () => {
+    const asset = assetSchema.parse(accepted('asset-external-reference'));
+    expect(asset.storageMode).toBe('externalReference');
+    expect(asset.externalReference?.pluginId).toBe('example-skills');
+    expect(asset.headRevisionId).toBeNull();
+    expect(assetStorageModeSchema.safeParse('future-storage').success).toBe(false);
+    expect(assetStorageModeResponseSchema.parse('future-storage')).toBe('future-storage');
+    expect(assetSchema.parse({ ...asset, storageMode: 'future-storage' }).storageMode).toBe('future-storage');
+    expect(externalReferenceRequestSchema.safeParse({ ...asset.externalReference, body: 'extra content' }).success).toBe(false);
+  });
   it('leaves unknown support as a string and classifies it without coercing', () => {
     const profile = accepted('agent-profile-experimental') as { support: string };
     expect(profile.support).toBe('experimental_support');

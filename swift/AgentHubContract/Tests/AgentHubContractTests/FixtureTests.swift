@@ -3,6 +3,54 @@ import XCTest
 @testable import AgentHubContract
 
 final class FixtureTests: XCTestCase {
+    func testExternalReferenceRoundTripAndLegacyDefaults() throws {
+        let external = try decodeFixture(Asset.self, name: "asset-external-reference")
+        XCTAssertEqual(external.storageMode, .known(.externalReference))
+        XCTAssertEqual(external.externalReference?.pluginId, "example-skills")
+        XCTAssertNil(external.headRevisionId)
+        XCTAssertEqual(try JSONDecoder().decode(Asset.self, from: JSONEncoder().encode(external)), external)
+
+        let hosted = try decodeFixture(Asset.self, name: "asset")
+        var object = try encodedObject(hosted)
+        object.removeValue(forKey: "storageMode")
+        object.removeValue(forKey: "externalReference")
+        let legacy = try JSONDecoder().decode(Asset.self, from: JSONSerialization.data(withJSONObject: object))
+        XCTAssertEqual(legacy.storageMode, .known(.hosted))
+        XCTAssertNil(legacy.externalReference)
+
+        for invalid in [NSNull(), 123, ""] as [Any] {
+            object["storageMode"] = invalid
+            XCTAssertThrowsError(try JSONDecoder().decode(Asset.self, from: JSONSerialization.data(withJSONObject: object)))
+        }
+        object["storageMode"] = "future-storage"
+        let future = try JSONDecoder().decode(Asset.self, from: JSONSerialization.data(withJSONObject: object))
+        XCTAssertEqual(future.storageMode, .unknown("future-storage"))
+        object["storageMode"] = "hosted"
+        object["externalReference"] = "invalid"
+        XCTAssertThrowsError(try JSONDecoder().decode(Asset.self, from: JSONSerialization.data(withJSONObject: object)))
+    }
+
+    func testExternalReferenceValidationAndExplicitNullableFields() throws {
+        let asset = try decodeFixture(Asset.self, name: "asset-external-reference")
+        let reference = try XCTUnwrap(asset.externalReference)
+        var object = try encodedObject(reference)
+        for (key, invalid) in [
+            ("pluginId", "Invalid_ID"), ("externalId", ""), ("externalName", String(repeating: "a", count: 257)),
+            ("upstreamVersion", ""), ("expectedDigest", "bad-digest")
+        ] {
+            var invalidObject = object
+            invalidObject[key] = invalid
+            XCTAssertThrowsError(try JSONDecoder().decode(ExternalReference.self, from: JSONSerialization.data(withJSONObject: invalidObject)))
+        }
+        object.removeValue(forKey: "upstreamVersion")
+        XCTAssertThrowsError(try JSONDecoder().decode(ExternalReference.self, from: JSONSerialization.data(withJSONObject: object)))
+        let nullable = try ExternalReference(pluginId: "example-skills", externalId: "1001", externalName: "skill", upstreamVersion: nil, expectedDigest: nil, locatorHints: [:])
+        let encoded = try encodedObject(nullable)
+        XCTAssertTrue(encoded["upstreamVersion"] is NSNull)
+        XCTAssertTrue(encoded["expectedDigest"] is NSNull)
+        XCTAssertEqual(try JSONDecoder().decode(ExternalReference.self, from: JSONEncoder().encode(nullable)), nullable)
+    }
+
     func testSharedFixtures() throws {
         let root = try repositoryRoot()
         let directory = root.appendingPathComponent("tests/fixtures/contract")

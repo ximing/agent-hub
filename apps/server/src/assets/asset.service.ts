@@ -1,4 +1,4 @@
-import { assetSchema, type Asset } from '@agent-hub/dto';
+import { assetSchema, externalReferenceRequestSchema, type Asset } from '@agent-hub/dto';
 import { and, desc, eq, sql } from 'drizzle-orm';
 import { db } from '../db/index.js';
 import { isUniqueViolation } from '../db/pg-error.js';
@@ -11,22 +11,27 @@ import { ilikeContainsPattern } from './asset-logic.js';
 
 export async function createAsset(userId: string, input: CreateAssetRequest): Promise<Asset> {
   try {
-    const [row] = await db
-      .insert(assets)
-      .values({
-        userId,
-        kind: input.kind,
-        slug: input.slug,
-        title: input.title,
-        description: input.description ?? null,
-        tags: input.tags ?? [],
-        favorite: input.favorite ?? false,
-        sourceName: input.source?.name ?? null,
-        sourceExternalId: input.source?.externalId ?? null,
-      })
-      .returning();
-    if (!row) throw new AppError(500, 'INTERNAL', 'Could not create asset.', null);
-    return toAsset(row);
+    return await db.transaction(async tx => {
+      const [row] = await tx
+        .insert(assets)
+        .values({
+          userId,
+          kind: input.kind,
+          storageMode: input.storageMode,
+          externalReference: input.externalReference ?? null,
+          slug: input.slug,
+          title: input.title,
+          description: input.description ?? null,
+          tags: input.tags ?? [],
+          favorite: input.favorite ?? false,
+          sourceName: input.source?.name ?? null,
+          sourceExternalId: input.source?.externalId ?? null,
+        })
+        .returning();
+      if (!row) throw new AppError(500, 'INTERNAL', 'Could not create asset.', null);
+      await appendSync(tx, userId, { resource: 'asset', resourceId: row.id, revisionId: null, op: 'upsert' });
+      return toAsset(row);
+    });
   } catch (error) {
     if (error instanceof AppError) throw error;
     if (isUniqueViolation(error)) throw new AppError(409, 'CONFLICT', 'Slug is already taken.', { field: 'slug' });
@@ -53,6 +58,15 @@ export async function updateAsset(userId: string, id: string, input: UpdateAsset
   }
   try {
     return await db.transaction(async tx => {
+      if (input.externalReference !== undefined) {
+        const [existing] = await tx.select().from(assets)
+          .where(and(eq(assets.id, id), eq(assets.userId, userId))).for('update');
+        if (!existing) throw notFound('Asset not found.');
+        if (existing.storageMode !== 'externalReference' || existing.externalReference === null) {
+          throw new AppError(400, 'VALIDATION', 'Only external references can update reference metadata.', null);
+        }
+        patch.externalReference = externalReferenceRequestSchema.parse({ ...existing.externalReference, ...input.externalReference });
+      }
       const [row] = await tx.update(assets).set(patch)
         .where(and(eq(assets.id, id), eq(assets.userId, userId))).returning();
       if (!row) throw notFound('Asset not found.');
@@ -81,6 +95,7 @@ export async function listAssets(
 ): Promise<{ items: Asset[]; nextCursor: string | null }> {
   const filters = [eq(assets.userId, userId)];
   if (query.kind !== undefined) filters.push(eq(assets.kind, query.kind));
+  if (query.storageMode !== undefined) filters.push(eq(assets.storageMode, query.storageMode));
   if (query.favorite !== undefined) filters.push(eq(assets.favorite, query.favorite === 'true'));
   if (query.tag !== undefined) filters.push(sql`${query.tag} = any(${assets.tags})`);
   if (query.q !== undefined) filters.push(searchFilter(query.q));
@@ -138,6 +153,8 @@ export function toAsset(row: AssetRow): Asset {
   return assetSchema.parse({
     id: row.id,
     kind: row.kind,
+    storageMode: row.storageMode,
+    externalReference: row.externalReference,
     slug: row.slug,
     title: row.title,
     description: row.description,

@@ -7,6 +7,7 @@ import {
 } from '@agent-hub/dto';
 import { and, asc, desc, eq, isNull } from 'drizzle-orm';
 import { db, type DbTx } from '../db/index.js';
+import { assertHostedContent } from '../assets/storage-mode-logic.js';
 import { artifacts, assets, revisions, type RevisionRow } from '../db/schema.js';
 import { AppError, notFound } from '../errors.js';
 import { toIso } from '../http/parse.js';
@@ -27,6 +28,7 @@ export async function createRevision(
 ): Promise<Revision> {
   const existing = await findAssetKind(userId, assetId);
   if (!existing) throw notFound('Asset not found.');
+  assertHostedContent(existing);
   const content = parseRevisionContent(existing.kind, input.content);
   const created = await db.transaction(async (tx) => {
     const row = await commitRevision(tx, userId, assetId, {
@@ -55,17 +57,18 @@ export async function commitRevision(
     sourceObjectKey: string | null;
   },
 ): Promise<RevisionRow> {
-  const canonical = canonicalJson(input.content);
-  const stored = JSON.parse(canonical) as AssetContent;
-  const digest = sha256Hex(canonical);
-  const manifest = manifestFor(stored);
-  if (input.sourceObjectKey !== null) assertPublishedKey(input.sourceObjectKey);
   const [locked] = await tx
     .select()
     .from(assets)
     .where(and(eq(assets.id, assetId), eq(assets.userId, userId)))
     .for('update');
   if (!locked) throw notFound('Asset not found.');
+  assertHostedContent(locked);
+  const canonical = canonicalJson(input.content);
+  const stored = JSON.parse(canonical) as AssetContent;
+  const digest = sha256Hex(canonical);
+  const manifest = manifestFor(stored);
+  if (input.sourceObjectKey !== null) assertPublishedKey(input.sourceObjectKey);
   if ((locked.headRevisionId ?? null) !== input.baseRevisionId) {
     throw new AppError(409, 'CONFLICT', 'The asset head does not match baseRevisionId.', {
       headRevisionId: locked.headRevisionId,
@@ -202,9 +205,9 @@ export async function createArtifactDownload(
   };
 }
 
-async function findAssetKind(userId: string, assetId: string): Promise<{ kind: AssetKind } | undefined> {
+async function findAssetKind(userId: string, assetId: string): Promise<{ kind: AssetKind; storageMode: string } | undefined> {
   const [row] = await db
-    .select({ kind: assets.kind })
+    .select({ kind: assets.kind, storageMode: assets.storageMode })
     .from(assets)
     .where(and(eq(assets.id, assetId), eq(assets.userId, userId)))
     .limit(1);
@@ -212,7 +215,7 @@ async function findAssetKind(userId: string, assetId: string): Promise<{ kind: A
   if (row.kind !== 'command' && row.kind !== 'skill' && row.kind !== 'prompt' && row.kind !== 'rule') {
     throw new AppError(500, 'INTERNAL', 'Stored asset kind is invalid.', null);
   }
-  return { kind: row.kind };
+  return { kind: row.kind, storageMode: row.storageMode };
 }
 
 function manifestFor(content: AssetContent): Revision['manifest'] {

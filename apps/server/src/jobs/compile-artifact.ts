@@ -7,6 +7,8 @@ import { canonicalJson } from '../revisions/canonical.js';
 import { putVerifiedObject } from '../storage/client.js';
 import { publishedObjectKey } from '../storage/keys.js';
 import { enqueueJobNow } from './enqueue.js';
+import { assertServerInstallable } from '../assets/storage-mode-logic.js';
+import { notFound } from '../errors.js';
 
 const ADAPTER_VERSION = '2026-11-22';
 
@@ -40,6 +42,11 @@ function packArtifact(
 }
 
 export async function enqueueCompile(userId: string, revisionId: string): Promise<string> {
+  const [asset] = await db.select({ storageMode: assets.storageMode }).from(revisions)
+    .innerJoin(assets, eq(assets.id, revisions.assetId))
+    .where(and(eq(revisions.id, revisionId), eq(revisions.userId, userId), eq(assets.userId, userId))).limit(1);
+  if (!asset) throw notFound('Revision not found.');
+  assertServerInstallable(asset);
   const job = await enqueueJobNow({
     userId,
     type: 'compile_artifact',
@@ -77,6 +84,7 @@ async function compileHeld(job: JobRow, leaseId: string): Promise<void> {
     .where(and(eq(assets.id, revision.assetId), eq(assets.userId, job.userId)))
     .limit(1);
   if (!asset) throw new Error('ASSET_MISSING');
+  assertServerInstallable(asset);
 
   const canonical = Buffer.from(canonicalJson(revision.content), 'utf8');
   if (revision.sourceObjectKey === null) {

@@ -1,4 +1,5 @@
 import { sql } from 'drizzle-orm';
+import type { ExternalReference } from '@agent-hub/dto';
 import {
   boolean,
   check,
@@ -137,6 +138,8 @@ export const assets = pgTable(
       .notNull()
       .references(() => users.id, { onDelete: 'cascade' }),
     kind: text('kind').notNull(),
+    storageMode: text('storage_mode').notNull().default('hosted'),
+    externalReference: jsonb('external_reference').$type<ExternalReference>(),
     slug: text('slug').notNull(),
     title: text('title').notNull(),
     description: text('description'),
@@ -154,6 +157,13 @@ export const assets = pgTable(
   (table) => [
     uniqueIndex('assets_user_slug_uidx').on(table.userId, table.slug),
     index('assets_user_updated_idx').on(table.userId, table.updatedAt),
+    index('assets_user_storage_mode_idx').on(table.userId, table.storageMode),
+    check('assets_storage_mode_check', sql`${table.storageMode} in ('hosted', 'externalReference')`),
+    check('assets_external_reference_consistency_check', sql`(
+      (${table.storageMode} = 'hosted' AND ${table.externalReference} IS NULL)
+      OR (${table.storageMode} = 'externalReference' AND ${table.externalReference} IS NOT NULL
+        AND ${table.kind} = 'skill' AND ${table.headRevisionId} IS NULL)
+    )`),
     check('assets_kind_check', sql`${table.kind} in ('command', 'skill', 'prompt', 'rule')`),
   ],
 );

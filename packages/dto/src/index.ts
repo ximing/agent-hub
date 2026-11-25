@@ -1,5 +1,8 @@
 export {
   ASSET_KINDS,
+  ASSET_STORAGE_MODES,
+  assetStorageModeSchema,
+  assetStorageModeResponseSchema,
   SUPPORT_STATUSES,
   EVIDENCE_KINDS,
   DEPLOYMENT_PHASES,
@@ -76,6 +79,7 @@ export {
 } from './enums.js';
 export type {
   AssetKind,
+  AssetStorageMode,
   SupportStatus,
   EvidenceKind,
   DeploymentPhase,
@@ -170,6 +174,8 @@ export {
   issueAccessTokenResponseSchema,
   revokeAccessTokenResponseSchema,
   assetSchema,
+  externalReferenceSchema,
+  externalReferenceRequestSchema,
   assetPageSchema,
   manifestEntrySchema,
   revisionSchema,
@@ -195,6 +201,7 @@ export type {
   IssueAccessTokenResponse,
   RevokeAccessTokenResponse,
   Asset,
+  ExternalReference,
   AssetPage,
   Revision,
   UploadSession,

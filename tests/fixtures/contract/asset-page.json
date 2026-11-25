@@ -17,7 +17,9 @@
         "headRevisionId": "33333333-3333-4333-8333-333333333333",
         "source": null,
         "createdAt": "2026-11-22T12:00:00.000Z",
-        "updatedAt": "2026-11-22T12:05:00.000Z"
+        "updatedAt": "2026-11-22T12:05:00.000Z",
+        "storageMode": "hosted",
+        "externalReference": null
       },
       {
         "id": "23232323-2323-4232-8232-232323232323",
@@ -35,7 +37,9 @@
           "externalId": null
         },
         "createdAt": "2026-11-22T12:00:00.000Z",
-        "updatedAt": "2026-11-22T12:05:00.000Z"
+        "updatedAt": "2026-11-22T12:05:00.000Z",
+        "storageMode": "hosted",
+        "externalReference": null
       },
       {
         "id": "24242424-2424-4242-8242-242424242424",
@@ -50,7 +54,9 @@
         "headRevisionId": "33333333-3333-4333-8333-333333333333",
         "source": null,
         "createdAt": "2026-11-22T12:00:00.000Z",
-        "updatedAt": "2026-11-22T12:05:00.000Z"
+        "updatedAt": "2026-11-22T12:05:00.000Z",
+        "storageMode": "hosted",
+        "externalReference": null
       },
       {
         "id": "25252525-2525-4252-8252-252525252525",
@@ -65,7 +71,9 @@
         "headRevisionId": "33333333-3333-4333-8333-333333333333",
         "source": null,
         "createdAt": "2026-11-22T12:00:00.000Z",
-        "updatedAt": "2026-11-22T12:05:00.000Z"
+        "updatedAt": "2026-11-22T12:05:00.000Z",
+        "storageMode": "hosted",
+        "externalReference": null
       }
     ],
     "nextCursor": "20"
