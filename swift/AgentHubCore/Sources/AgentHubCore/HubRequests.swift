@@ -61,6 +61,8 @@ public struct AssetSourceBody: Encodable, Equatable, Sendable {
 
 /// `POST /api/v1/assets` body. Server-assigned id and timestamps are not sent. No create-asset schema exists in the DTO.
 public struct CreateAssetRequest: Encodable, Equatable, Sendable {
+    public var storageMode: AssetStorageMode
+    public var externalReference: ExternalReference?
     public var kind: String
     public var slug: String
     public var title: String
@@ -76,7 +78,9 @@ public struct CreateAssetRequest: Encodable, Equatable, Sendable {
         description: String?,
         tags: [String],
         favorite: Bool,
-        source: AssetSourceBody?
+        source: AssetSourceBody?,
+        storageMode: AssetStorageMode = .hosted,
+        externalReference: ExternalReference? = nil
     ) {
         self.kind = kind
         self.slug = slug
@@ -85,10 +89,21 @@ public struct CreateAssetRequest: Encodable, Equatable, Sendable {
         self.tags = tags
         self.favorite = favorite
         self.source = source
+        self.storageMode = storageMode
+        self.externalReference = externalReference
     }
 
     public func encode(to encoder: Encoder) throws {
+        guard (storageMode == .externalReference && kind == "skill" && externalReference != nil)
+            || (storageMode == .hosted && externalReference == nil) else {
+            throw EncodingError.invalidValue(self, .init(codingPath: encoder.codingPath, debugDescription: "Inconsistent asset storage mode"))
+        }
+        guard (externalReference?.locatorHints.count ?? 0) <= 16 else {
+            throw EncodingError.invalidValue(self, .init(codingPath: encoder.codingPath, debugDescription: "At most 16 locator hints are allowed"))
+        }
         var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(storageMode, forKey: .storageMode)
+        try container.encodeIfPresent(externalReference, forKey: .externalReference)
         try container.encode(kind, forKey: .kind)
         try container.encode(slug, forKey: .slug)
         try container.encode(title, forKey: .title)
@@ -99,7 +114,7 @@ public struct CreateAssetRequest: Encodable, Equatable, Sendable {
     }
 
     enum CodingKeys: String, CodingKey {
-        case kind, slug, title, description, tags, favorite, source
+        case kind, slug, title, description, tags, favorite, source, storageMode, externalReference
     }
 }
 
@@ -112,6 +127,7 @@ public enum NullablePatch<Value: Encodable & Equatable & Sendable>: Equatable, S
 
 /// `PATCH /api/v1/assets/{id}` body. Unset fields are omitted rather than sent as null.
 public struct UpdateAssetRequest: Encodable, Equatable, Sendable {
+    public var externalReference: ExternalReferenceUpdate?
     public var slug: String?
     public var title: String?
     public var description: NullablePatch<String>
@@ -125,7 +141,8 @@ public struct UpdateAssetRequest: Encodable, Equatable, Sendable {
         description: NullablePatch<String> = .unchanged,
         tags: [String]? = nil,
         favorite: Bool? = nil,
-        source: NullablePatch<AssetSourceBody> = .unchanged
+        source: NullablePatch<AssetSourceBody> = .unchanged,
+        externalReference: ExternalReferenceUpdate? = nil
     ) {
         self.slug = slug
         self.title = title
@@ -133,11 +150,13 @@ public struct UpdateAssetRequest: Encodable, Equatable, Sendable {
         self.tags = tags
         self.favorite = favorite
         self.source = source
+        self.externalReference = externalReference
     }
 
     public func encode(to encoder: Encoder) throws {
         var container = encoder.container(keyedBy: CodingKeys.self)
         try container.encodeIfPresent(slug, forKey: .slug)
+        try container.encodeIfPresent(externalReference, forKey: .externalReference)
         try container.encodeIfPresent(title, forKey: .title)
         switch description {
         case .unchanged:
@@ -159,10 +178,50 @@ public struct UpdateAssetRequest: Encodable, Equatable, Sendable {
         }
     }
 
-    enum CodingKeys: String, CodingKey { case slug, title, description, tags, favorite, source }
+    enum CodingKeys: String, CodingKey { case slug, title, description, tags, favorite, source, externalReference }
+}
+
+/// Mutable reference metadata only; pluginId, externalId and storageMode cannot be patched.
+public struct ExternalReferenceUpdate: Encodable, Equatable, Sendable {
+    public var externalName: String?
+    public var upstreamVersion: NullablePatch<String>
+    public var expectedDigest: NullablePatch<Sha256Hex>
+    public var locatorHints: [String: String]?
+
+    public init(externalName: String? = nil, upstreamVersion: NullablePatch<String> = .unchanged,
+                expectedDigest: NullablePatch<Sha256Hex> = .unchanged, locatorHints: [String: String]? = nil) {
+        self.externalName = externalName; self.upstreamVersion = upstreamVersion
+        self.expectedDigest = expectedDigest; self.locatorHints = locatorHints
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        guard externalName.map({ !$0.isEmpty && $0.utf16.count <= 256 }) ?? true,
+              (locatorHints?.count ?? 0) <= 16,
+              locatorHints?.allSatisfy({ !$0.key.isEmpty && $0.key.utf16.count <= 64 && $0.value.utf16.count <= 256 }) ?? true else {
+            throw EncodingError.invalidValue(self, .init(codingPath: encoder.codingPath, debugDescription: "Invalid reference metadata"))
+        }
+        if case .value(let version) = upstreamVersion, version.isEmpty || version.utf16.count > 128 {
+            throw EncodingError.invalidValue(version, .init(codingPath: encoder.codingPath, debugDescription: "Invalid upstream version"))
+        }
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encodeIfPresent(externalName, forKey: .externalName)
+        try container.encodeIfPresent(locatorHints, forKey: .locatorHints)
+        switch upstreamVersion {
+        case .unchanged: break
+        case .null: try container.encodeNil(forKey: .upstreamVersion)
+        case .value(let value): try container.encode(value, forKey: .upstreamVersion)
+        }
+        switch expectedDigest {
+        case .unchanged: break
+        case .null: try container.encodeNil(forKey: .expectedDigest)
+        case .value(let value): try container.encode(value, forKey: .expectedDigest)
+        }
+    }
+    enum CodingKeys: String, CodingKey { case externalName, upstreamVersion, expectedDigest, locatorHints }
 }
 
 public struct AssetListQuery: Equatable, Sendable {
+    public var storageMode: AssetStorageMode?
     public var kind: String?
     public var q: String?
     public var tag: String?
@@ -178,7 +237,8 @@ public struct AssetListQuery: Equatable, Sendable {
         tag: String? = nil,
         favorite: Bool? = nil,
         cursor: String? = nil,
-        limit: Int? = nil
+        limit: Int? = nil,
+        storageMode: AssetStorageMode? = nil
     ) {
         self.kind = kind
         self.q = q
@@ -186,6 +246,7 @@ public struct AssetListQuery: Equatable, Sendable {
         self.favorite = favorite
         self.cursor = cursor
         self.limit = limit
+        self.storageMode = storageMode
     }
 }
 

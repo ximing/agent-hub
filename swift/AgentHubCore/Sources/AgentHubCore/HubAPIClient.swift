@@ -331,6 +331,9 @@ public struct HubAPIClient: Sendable {
 
     public func listAssets(_ query: AssetListQuery = AssetListQuery()) async throws -> AssetPage {
         var items: [URLQueryItem] = []
+        if let mode = query.storageMode {
+            items.append(URLQueryItem(name: "storageMode", value: mode.rawValue))
+        }
         if let kind = query.kind {
             items.append(URLQueryItem(name: "kind", value: kind))
         }
