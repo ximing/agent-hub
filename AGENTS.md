@@ -23,10 +23,11 @@ pnpm --filter @agent-hub/compiler test
 pnpm --filter @agent-hub/dto build
 pnpm --filter @agent-hub/compiler build
 pnpm --filter @agent-hub/server typecheck
-pnpm --filter @agent-hub/server test
+# 无测试桶密钥时按 CI 排除 S3 上传集成测试：
+(cd apps/server && pnpm exec vitest run $(find src -name '*.test.ts' ! -path 'src/test/upload.integration.test.ts' | sort))
 ```
 
-`@agent-hub/server` 的 `test` 是 `vitest run`，会包含 `apps/server/src/test/upload.integration.test.ts`。没有测试桶密钥时不要跑这个文件，也不要跑不带文件列表的 `pnpm exec vitest run`。CI 的无密钥 job 在 `apps/server` 里用 `find` 列出除该文件以外的 `*.test.ts`，再对这些路径执行 `pnpm exec vitest run`（`.github/workflows/ci.yml`）。带密钥的 job 只跑 `pnpm exec vitest run src/test/upload.integration.test.ts`，桶必须是 `agent-hub-test`，端点不能包含 `inwit`。服务端测试需要可连接的 PostgreSQL。`NODE_ENV=test` 时只读 `apps/server/.env.test`，不回落到 `apps/server/.env`（`apps/server/src/config.ts`）。
+`@agent-hub/server` 的 `package.json` 脚本 `pnpm --filter @agent-hub/server test` 运行全量 `vitest run`，会包含 `apps/server/src/test/upload.integration.test.ts`。没有测试桶密钥时不要跑这个脚本，也不要跑不带文件列表的 `pnpm exec vitest run`。CI 的无密钥 job 在 `apps/server` 里排除该文件后再执行 `pnpm exec vitest run`（`.github/workflows/ci.yml`）；带密钥的 job 只跑 `pnpm exec vitest run src/test/upload.integration.test.ts`，桶必须是 `agent-hub-test`，端点不能包含 `inwit`。服务端测试需要可连接的 PostgreSQL。`NODE_ENV=test` 时只读 `apps/server/.env.test`，不回落到 `apps/server/.env`（`apps/server/src/config.ts`）。
 
 Swift 包各自是独立的 SwiftPM 工程，不在 pnpm 里：
 
@@ -64,10 +65,18 @@ macOS 应用：`swift run --package-path apps/macos`，或打开 `apps/macos/Age
 ## 不能做的事
 
 - 编译器只转换同一种原生类型。不要用 Skill 冒充 Command，不要把按路径触发的 Rule 写成 `AGENTS.md`、`CLAUDE.md`、`GEMINI.md` 或其他常驻启动指令。`unsupported` 和 `unknown` 不生成替代文件。`packages/compiler/src/gate.ts` 的 `deploymentEnabled` 只放行原生且运行时已验证的 skill。命令、提示词、规则保持关闭。不要为了凑齐四端把这个门改宽。
-- 产品入口不落盘。`swift/AgentHubCLI/Sources/AgentHubCLICore/Run.swift` 的 `deploy apply` 调用 `DeploymentCore.apply`；`swift/AgentHubCore/Sources/AgentHubCore/DeploymentCore.swift` 写明这个入口没有载荷、不写文件。技能 profile 在门禁里可以是开放的，也不要因此改这条路径去写本机 Agent 目录。
+- 产品入口按用户 2026-11-25 确认的新目标开放正式安装与自动更新：由用户选择资产、Agent 及全局／项目范围，通过 AgentHubCore 的正式能力完成下载校验、落盘、安装记录和更新。路径只从本机选择或已记住的映射解析；首次不接管既有同名文件，后续仅更新具有本账户／设备／安装归属且未被外部修改的目标。文件保全、锁、恢复日志和原生能力门禁继续生效；不得通过 debug／fixture 入口旁路实现产品安装，也不得把意图、下载或计划成功显示为已安装。
 - 服务器计划不能携带任意绝对路径或任意 shell。未授权时，不要因为同名或哈希相同就删除用户文件。
 - 不要把令牌、密码或 PAT 写进仓库、`skills/agent-hub/SKILL.md` 或命令示例。`.gitignore` 忽略 `.env` 和 `.env.*`，只保留 `*.example`。
 - 生产依赖不要用浮动的 latest。Swift 包里已经钉死的版本保持 exact，例如 ArgumentParser `1.8.2`、TOMLDecoder `0.4.5`。客户端不要再携带一份 Node 编译器。
 - `skills/agent-hub/SKILL.md` 是发给用户的管理技能，不是本仓库的编码技能，并且带有 Claude 专用字段。不要把它移到 `.agents/skills/`，不要改它的 frontmatter，不要为它生成 Claude 副本。
 - `tests/fixtures/**/SKILL.md` 和 `packages/compiler/fixtures/**/SKILL.md` 是测试夹具。不要把它们当成项目技能搬走或改写。`tools/reuse-poc/` 是对照实验，不是运行时依赖。
 - 不要新增 `CLAUDE.md`、`GEMINI.md`、`AGENTS.override.md`、`.claude/AGENTS.md`、`.agents/AGENTS.md`，也不要新增 `Agents.md`、`AGENT.md`、`Claude.md` 这类别名。子目录 `AGENTS.md` 只写相对本文件的增量；没有增量就不要建。
+
+## 局部规则
+
+这些目录另有增量约定。Codex 在仓库根启动时不会自动加载它们：
+
+- `apps/server/AGENTS.md`
+- `apps/macos/AGENTS.md`
+- `swift/AgentHubCore/AGENTS.md`
