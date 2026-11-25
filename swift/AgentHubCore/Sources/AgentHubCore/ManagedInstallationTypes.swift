@@ -3,6 +3,8 @@ import FileBackend
 import Foundation
 
 public struct ManagedInstallationIdentity: Codable, Equatable, Sendable {
+    public static let localOnly = ManagedInstallationIdentity(serviceURL: "https://local.agenthub.invalid",
+        accountID: "00000000-0000-4000-8000-000000000001", deviceID: "00000000-0000-4000-8000-000000000002")
     public let serviceURL: String
     public let accountID: String
     public let deviceID: String
@@ -10,6 +12,13 @@ public struct ManagedInstallationIdentity: Codable, Equatable, Sendable {
         self.serviceURL = LocalInstallationStore.normalizeServiceURL(serviceURL)
         self.accountID = accountID; self.deviceID = deviceID
     }
+}
+
+public enum ManagedInstallationOrigin: Codable, Equatable, Sendable {
+    case hubRevision(assetID: String, revisionID: String, bindingID: String?, planID: String,
+                     operationID: String, attemptID: String, ownerSetDigest: String, targetGroupID: String)
+    case externalPlugin(pluginID: String, externalID: String, externalName: String, hubAssetID: String?,
+                        upstreamVersion: String?, contentDigest: String)
 }
 
 /// A local target selection, not a server-supplied path or an inventory read grant.
@@ -120,6 +129,21 @@ public struct ManagedInstallationRecord: Identifiable, Codable, Equatable, Senda
     public let ownerSetDigest: String
     public let targetGroupID: String
     public var receiptPending: Bool
+    // Optional on disk only for lossless schema-1 decoding. All schema-2 writes
+    // persist an explicit origin while retaining every legacy field.
+    var persistedOrigin: ManagedInstallationOrigin? = nil
+    var manifestReferenceOwned: Bool? = nil
+    public var origin: ManagedInstallationOrigin {
+        get { persistedOrigin ?? .hubRevision(assetID: assetID, revisionID: revisionID, bindingID: bindingID,
+            planID: planID, operationID: operationID, attemptID: attemptID, ownerSetDigest: ownerSetDigest, targetGroupID: targetGroupID) }
+        set { persistedOrigin = newValue }
+    }
+    enum CodingKeys: String, CodingKey {
+        case id, identity, assetID, assetName, slug, bindingID, revisionID, automaticUpdates, product, scope
+        case homeDirectory, projectDirectory, configurationRoot, rootURL, entityURL, logicalRoot, outputDigest
+        case fileHashes, filesystemIdentity, fileIdentities, updatedAt, planID, operationID, attemptID
+        case ownerSetDigest, targetGroupID, receiptPending, persistedOrigin = "origin", manifestReferenceOwned
+    }
 }
 
 public enum ManagedInstallationStatus: String, Codable, Sendable { case intact, modified, missing, unreadable }

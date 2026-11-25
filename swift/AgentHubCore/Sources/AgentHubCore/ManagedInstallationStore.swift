@@ -26,15 +26,35 @@ public actor ManagedInstallationStore {
         body.records[index].receiptPending = false
         try files.save(body)
     }
+    /// Link a successfully synchronized metadata reference after local install.
+    /// This changes no installed bytes and creates no Hub installation receipt.
+    public func setExternalHubAssetID(id: String, identity: ManagedInstallationIdentity, hubAssetID: String?) throws {
+        guard hubAssetID == nil || Id.isValid(hubAssetID!) else { throw ManagedInstallationError.invalidIdentity }
+        let files = ManagedRecordFiles(directory: directory), lock = try files.lock(); defer { lock.release() }
+        var body = try files.load()
+        guard let index = body.records.firstIndex(where: { $0.id == id && $0.identity == identity }),
+              case .externalPlugin(let plugin, let external, let name, _, let version, let digest) = body.records[index].origin else { throw ManagedInstallationError.ownershipMismatch }
+        body.records[index].origin = .externalPlugin(pluginID: plugin, externalID: external, externalName: name,
+            hubAssetID: hubAssetID, upstreamVersion: version, contentDigest: digest)
+        try files.save(body)
+    }
     public func hasPendingRecovery(identity: ManagedInstallationIdentity? = nil) throws -> Bool {
-        try ManagedRecordFiles(directory: directory).load().pending.contains { $0.phase != "abandoned" && (identity == nil || $0.draft.identity == identity) }
+        let body = try ManagedRecordFiles(directory: directory).load()
+        return body.pending.contains { $0.phase != "abandoned" && (identity == nil || $0.draft.identity == identity) }
+            || (body.removals ?? []).contains { identity == nil || $0.record.identity == identity }
     }
 }
 
 struct ManagedRecordBody: Codable {
-    var schemaVersion = 1
+    var schemaVersion = 2
     var records: [ManagedInstallationRecord] = []
     var pending: [ManagedPendingInstallation] = []
+    var removals: [ManagedPendingRemoval]? = nil
+}
+
+struct ManagedPendingRemoval: Codable {
+    let record: ManagedInstallationRecord
+    let capturedName: String
 }
 
 struct ManagedPendingInstallation: Codable {
@@ -54,7 +74,7 @@ struct ManagedRecordFiles {
         do { root = try ManagedDirectory(url: directory, create: false) }
         catch ManagedInstallationError.missingTarget { return ManagedRecordBody() }
         guard let data = try root.read(Self.fileName, limit: 16_777_216) else { return ManagedRecordBody() }
-        guard let body = try? JSONDecoder().decode(ManagedRecordBody.self, from: data), body.schemaVersion == 1,
+        guard var body = try? JSONDecoder().decode(ManagedRecordBody.self, from: data), [1, 2].contains(body.schemaVersion),
               Set(body.records.map(\.id)).count == body.records.count,
               Set(body.pending.filter { $0.phase != "abandoned" }.map { $0.draft.id }).count == body.pending.filter({ $0.phase != "abandoned" }).count else { throw ManagedInstallationError.corruptState }
         for record in body.records { try validateManagedRecord(record) }
@@ -62,9 +82,20 @@ struct ManagedRecordFiles {
             try validateManagedRecord(pending.draft, pending: true)
             if let initial = pending.initialStage, !initial.hasPrefix(".agenthub-stage-") || initial.contains("/") { throw ManagedInstallationError.corruptState }
         }
+        for removal in body.removals ?? [] {
+            try validateManagedRecord(removal.record)
+            guard removal.capturedName.hasPrefix(".agenthub-removed-"), !removal.capturedName.contains("/") else { throw ManagedInstallationError.corruptState }
+        }
+        for index in body.records.indices { body.records[index].persistedOrigin = body.records[index].origin }
+        for index in body.pending.indices { body.pending[index].draft.persistedOrigin = body.pending[index].draft.origin }
+        body.schemaVersion = 2
         return body
     }
     func save(_ body: ManagedRecordBody) throws {
+        var body = body
+        body.schemaVersion = 2
+        for index in body.records.indices { body.records[index].persistedOrigin = body.records[index].origin }
+        for index in body.pending.indices { body.pending[index].draft.persistedOrigin = body.pending[index].draft.origin }
         let root = try ManagedDirectory(url: directory, create: true)
         let encoder = JSONEncoder(); encoder.outputFormatting = [.sortedKeys]
         try root.write(Self.fileName, data: encoder.encode(body))
@@ -89,6 +120,15 @@ func validateManagedRecord(_ record: ManagedInstallationRecord, pending: Bool = 
           record.fileHashes.allSatisfy({ !unsafeRelative($0.key) && $0.key.split(separator: "/").allSatisfy { $0 != "." } && Sha256Hex.isValid($0.value) }),
           pending || (record.filesystemIdentity.kind == .directory && Set(record.fileIdentities.keys) == Set(record.fileHashes.keys)) else {
         throw ManagedInstallationError.corruptState
+    }
+    switch record.origin {
+    case .hubRevision(let asset, let revision, let binding, let plan, let operation, let attempt, let owners, let group):
+        guard asset == record.assetID, revision == record.revisionID, binding == record.bindingID, plan == record.planID,
+              operation == record.operationID, attempt == record.attemptID, owners == record.ownerSetDigest, group == record.targetGroupID else { throw ManagedInstallationError.corruptState }
+    case .externalPlugin(let plugin, let external, let name, let hub, _, let digest):
+        guard PluginManifestValidator.validID(plugin), !external.isEmpty, !name.isEmpty, external.utf8.count <= 256,
+              name.utf8.count <= 256, hub == nil || Id.isValid(hub!), Sha256Hex.isValid(digest), digest == record.outputDigest,
+              !record.receiptPending else { throw ManagedInstallationError.corruptState }
     }
 }
 
