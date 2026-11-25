@@ -1,0 +1,19 @@
+{
+  "claude": {
+    "source": "https://claude.com/icon.svg",
+    "processing": "Official Claude symbol, unchanged; converted to vector PDF."
+  },
+  "codex": {
+    "source": "https://openai.com/favicon.svg",
+    "identityReference": "https://marketplace.visualstudio.com/items?itemName=OpenAI.chatgpt",
+    "processing": "OpenAI blossom used by the official Codex extension. Removed favicon background; preserved symbol geometry, converted to vector PDF and rendered in the theme foreground color."
+  },
+  "grok": {
+    "source": "https://grok.com/",
+    "processing": "Extracted the two official header SVG paths with id=mark, excluding the wordmark. Preserved geometry, converted to vector PDF and rendered in the theme foreground color."
+  },
+  "antigravity": {
+    "source": "https://antigravity.google/assets/image/antigravity-logo.png",
+    "processing": "Official multicolor symbol; trimmed transparent padding for the bundled PNG."
+  }
+}

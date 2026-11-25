@@ -57,7 +57,8 @@ public struct AgentHubApplication: App {
     @NSApplicationDelegateAdaptor(HubApplicationDelegate.self) private var applicationDelegate
     @State private var model = AppModel(
         credentials: GUISessionConfiguration.live(serviceURL: HubEndpoint.baseURL()),
-        installationStore: LocalInstallationStore.applicationSupport()
+        installationStore: LocalInstallationStore.applicationSupport(),
+        githubTokenStore: KeychainGitHubTokenStore.live()
     ) { token in
         LiveHubAPI(baseURL: HubEndpoint.baseURL(), bearerToken: token)
     }
@@ -93,7 +94,7 @@ public struct AgentHubApplication: App {
         }
         .defaultSize(width: 1450, height: 860)
         .windowResizability(.contentMinSize)
-        .windowToolbarStyle(.unified)
+        .windowStyle(.hiddenTitleBar)
         .commands {
             HubCommands(model: model, shell: shell)
         }
@@ -224,14 +225,17 @@ struct AuthPanelHeightKey: PreferenceKey {
 struct RootView: View {
     @State private var didActivateApplication = false
     @State private var authPanelHeight: CGFloat = 400
+    @State private var isFullScreen = false
     var model: AppModel
     var shell: HubShellState
 
     var body: some View {
         Group {
             MainView(model: model, shell: shell)
+                .environment(\.hubUsesIntegratedTitlebar, true)
+                .environment(\.hubTitlebarLeadingInset, isFullScreen ? 0 : HubLayout.trafficLightLeadingInset)
         }
-        .background(HubWindowAppearance())
+        .background(HubWindowAppearance(isFullScreen: $isFullScreen))
         .background(HubWindowSize(authenticated: true, compactHeight: authPanelHeight))
         .background(DraftMainWindowAdapter(lifecycle: shell.closeLifecycle))
         .modifier(DraftTransitionPrompt(transitions: shell.draftTransitions))
@@ -255,6 +259,7 @@ struct RootView: View {
             minHeight: 700,
             idealHeight: 860
         )
+        .ignoresSafeArea(.all, edges: .top)
         .onPreferenceChange(AuthPanelHeightKey.self) { authPanelHeight = $0 }
         .onAppear {
             guard !didActivateApplication else { return }
@@ -312,21 +317,77 @@ private struct HubWindowSize: NSViewRepresentable {
     }
 }
 
-/// Keep the accessible window name while the toolbar owns the visible brand.
+/// Keep the accessible window name while the integrated column headers own the top bar.
 private struct HubWindowAppearance: NSViewRepresentable {
+    @SwiftUI.Binding var isFullScreen: Bool
+
     final class WindowView: NSView {
+        var onFullScreenChanged: ((Bool) -> Void)?
+        private weak var observedWindow: NSWindow?
+
         override func viewDidMoveToWindow() {
             super.viewDidMoveToWindow()
-            window?.titleVisibility = .hidden
-            window?.titlebarAppearsTransparent = true
+            applyWindowStyle()
+            attachObservers()
+        }
+
+        func applyWindowStyle() {
+            guard let window else { return }
+            if !window.styleMask.contains(.fullSizeContentView) {
+                window.styleMask.insert(.fullSizeContentView)
+            }
+            window.titleVisibility = .hidden
+            window.titlebarAppearsTransparent = true
+            let fullScreen = window.styleMask.contains(.fullScreen)
+            DispatchQueue.main.async { [weak self] in
+                self?.onFullScreenChanged?(fullScreen)
+            }
+        }
+
+        private func attachObservers() {
+            guard observedWindow !== window else { return }
+            let center = NotificationCenter.default
+            center.removeObserver(self)
+            observedWindow = window
+            guard let window else { return }
+            let names: [NSNotification.Name] = [
+                NSWindow.willEnterFullScreenNotification,
+                NSWindow.didEnterFullScreenNotification,
+                NSWindow.willExitFullScreenNotification,
+                NSWindow.didExitFullScreenNotification,
+            ]
+            for name in names {
+                center.addObserver(self, selector: #selector(handleFullScreenNotification(_:)), name: name, object: window)
+            }
+        }
+
+        @objc private func handleFullScreenNotification(_ notification: Notification) {
+            let name = notification.name
+            let exiting = name == NSWindow.willExitFullScreenNotification
+                || name == NSWindow.didExitFullScreenNotification
+            let entering = name == NSWindow.willEnterFullScreenNotification
+                || name == NSWindow.didEnterFullScreenNotification
+                || (window?.styleMask.contains(.fullScreen) ?? false)
+            onFullScreenChanged?(exiting ? false : entering)
         }
     }
 
-    func makeNSView(context: Context) -> WindowView { WindowView() }
+    func makeNSView(context: Context) -> WindowView {
+        let view = WindowView()
+        let binding = _isFullScreen
+        view.onFullScreenChanged = { value in
+            if binding.wrappedValue != value { binding.wrappedValue = value }
+        }
+        return view
+    }
+
     func updateNSView(_ nsView: WindowView, context: Context) {
+        let binding = _isFullScreen
+        nsView.onFullScreenChanged = { value in
+            if binding.wrappedValue != value { binding.wrappedValue = value }
+        }
         DispatchQueue.main.async {
-            nsView.window?.titleVisibility = .hidden
-            nsView.window?.titlebarAppearsTransparent = true
+            nsView.applyWindowStyle()
         }
     }
 }

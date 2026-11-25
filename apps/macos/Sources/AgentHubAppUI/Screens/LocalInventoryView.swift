@@ -14,13 +14,26 @@ struct LocalInventoryView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            header
-            Divider()
-            filters
+            statusAndActionsStrip
+            HubDivider(opacity: 0.75)
+            filtersBar
+            HubDivider()
+
             if let failure = inventory.failure {
-                Text(failure).font(.callout).foregroundStyle(palette.warning)
-                    .frame(maxWidth: .infinity, alignment: .leading).padding(10)
+                HStack(spacing: 8) {
+                    Image(systemName: "exclamationmark.triangle.fill")
+                        .foregroundStyle(palette.warning)
+                    Text(failure)
+                        .font(.callout)
+                        .foregroundStyle(palette.text)
+                    Spacer()
+                }
+                .padding(.horizontal, 20)
+                .padding(.vertical, 9)
+                .background(palette.warningSurface)
+                .overlay(alignment: .bottom) { HubDivider() }
             }
+
             if agentView {
                 agentContent
             } else {
@@ -34,182 +47,399 @@ struct LocalInventoryView: View {
         .onChange(of: inventory.searchFocusRequest) { _, _ in searching = true }
     }
 
-    private var header: some View {
-        HStack(alignment: .center, spacing: 12) {
-            VStack(alignment: .leading, spacing: 5) {
-                Text(agentView ? "Agent 的资产与读取入口" : "此 Mac 上的资产")
-                    .font(.title2.weight(.semibold))
-                Text(inventory.coverageSummary).font(.caption).foregroundStyle(palette.secondaryText)
-                if inventory.isScanning, let progress = inventory.scanProgress {
-                    Text("已检查 \(progress.completed) / \(progress.total) 个范围")
-                        .font(.caption).foregroundStyle(palette.secondaryText)
-                    if let rootID = inventory.activeRootID, let root = inventory.roots.first(where: { $0.id == rootID }) {
-                        Text(root.directory.path).font(.caption2).foregroundStyle(palette.secondaryText).lineLimit(1)
+    private var statusAndActionsStrip: some View {
+        HStack(spacing: 12) {
+            HStack(spacing: 8) {
+                if inventory.isScanning {
+                    ProgressView().controlSize(.small)
+                    if let progress = inventory.scanProgress {
+                        Text("正在检查 \(progress.completed)/\(progress.total) 个范围")
+                            .font(.system(size: 12, weight: .medium))
+                            .foregroundStyle(palette.text)
+                    } else {
+                        Text("正在扫描本机资产…")
+                            .font(.system(size: 12, weight: .medium))
+                            .foregroundStyle(palette.text)
+                    }
+                    if let rootID = inventory.activeRootID,
+                       let root = inventory.roots.first(where: { $0.id == rootID }) {
+                        Text(abbreviatedHomePath(root.directory.path))
+                            .font(.system(size: 11, design: .monospaced))
+                            .foregroundStyle(palette.tertiaryText)
+                            .lineLimit(1)
+                    }
+                } else {
+                    HubBadge(title: inventory.coverageSummary, tone: .neutral, systemImage: "checkmark.circle")
+                    if let date = inventory.snapshot?.createdAt {
+                        Text("更新于 \(date.formatted(date: .omitted, time: .shortened))")
+                            .font(.system(size: 11.5))
+                            .foregroundStyle(palette.tertiaryText)
                     }
                 }
-                if let date = inventory.snapshot?.createdAt {
-                    Text("最后检查 \(date.formatted(date: .abbreviated, time: .standard))")
-                        .font(.caption2).foregroundStyle(palette.secondaryText)
-                }
             }
+
             Spacer(minLength: 8)
+
             if inventory.isScanning {
-                ProgressView().controlSize(.small)
-                Button("取消扫描") { inventory.cancel() }
+                HubAction(title: "取消扫描", label: "取消本机扫描", role: .secondary) {
+                    inventory.cancel()
+                }
             } else {
-                Button { Task { await inventory.refresh() } } label: {
-                    Label("刷新本机资产", systemImage: "arrow.clockwise")
+                HubAction(title: "刷新盘点", label: "刷新本机资产", role: .secondary, systemImage: "arrow.clockwise") {
+                    Task { await inventory.refresh() }
                 }
             }
-            Button("发现设置…") { inventory.presentsAuthorization = true }
-            Button { showsCoverage = true } label: { Image(systemName: "info.circle") }
-                .help("扫描范围、覆盖状态与入口异常").accessibilityLabel("查看扫描诊断")
+            HubAction(title: "发现设置…", label: "打开本机发现设置", role: .secondary, systemImage: "slider.horizontal.3") {
+                inventory.presentsAuthorization = true
+            }
+            Button {
+                showsCoverage = true
+            } label: {
+                Image(systemName: "info.circle")
+                    .font(.system(size: 13.5))
+            }
+            .buttonStyle(HubToolbarButtonStyle())
+            .help("扫描范围、覆盖状态与入口异常")
+            .accessibilityLabel("查看扫描诊断")
         }
-        .padding(16).background(palette.surface)
+        .padding(.horizontal, 20)
+        .frame(height: HubLayout.subBarHeight)
+        .background(palette.background)
     }
 
-    private var filters: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack {
-                TextField("搜索名称、说明、路径或 Agent", text: $inventory.query)
-                    .textFieldStyle(.roundedBorder).focused($searching)
-                    .accessibilityLabel("搜索本机资产").frame(minWidth: 200)
-                Picker("类型", selection: $inventory.kindFilter) {
-                    Text("所有类型").tag("all")
-                    ForEach(LocalAssetKind.allCases, id: \.self) { Text(localKindTitle($0)).tag($0.rawValue) }
-                }.frame(maxWidth: 160)
+    private var filtersBar: some View {
+        VStack(alignment: .leading, spacing: 9) {
+            HStack(spacing: 10) {
+                HStack(spacing: 7) {
+                    Image(systemName: "magnifyingglass")
+                        .font(.system(size: 12, weight: .medium))
+                        .foregroundStyle(palette.tertiaryText)
+                    TextField("搜索名称、说明、路径或 Agent…", text: $inventory.query)
+                        .textFieldStyle(.plain)
+                        .font(.system(size: 12.5))
+                        .focused($searching)
+                        .accessibilityLabel("搜索本机资产")
+                    if !inventory.query.isEmpty {
+                        Button { inventory.query = "" } label: {
+                            Image(systemName: "xmark.circle.fill")
+                                .font(.system(size: 12))
+                                .foregroundStyle(palette.tertiaryText)
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+                .padding(.horizontal, 10)
+                .frame(minWidth: 220, maxWidth: 320, minHeight: 30, maxHeight: 30)
+                .background(palette.field, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                .overlay {
+                    RoundedRectangle(cornerRadius: 8, style: .continuous)
+                        .stroke(searching ? palette.focus : palette.separator, lineWidth: 1)
+                }
+
+                // Semantic kind filter chips
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 6) {
+                        HubFilterChip(title: "全部类型", isSelected: inventory.kindFilter == "all") {
+                            inventory.kindFilter = "all"
+                        }
+                        ForEach(LocalAssetKind.allCases, id: \.self) { kind in
+                            HubFilterChip(
+                                title: localKindTitle(kind),
+                                isSelected: inventory.kindFilter == kind.rawValue,
+                                dotColor: palette.localKindTint(kind)
+                            ) {
+                                inventory.kindFilter = kind.rawValue
+                            }
+                        }
+                    }
+                }
+
+                Spacer(minLength: 4)
+
                 Picker("范围", selection: $inventory.projectFilter) {
-                    Text("所有来源").tag("all")
+                    Text("所有范围").tag("all")
                     Text("全局").tag("global")
                     ForEach(inventory.projects) { Text($0.name).tag($0.id) }
-                }.frame(maxWidth: 220)
+                }
+                .labelsHidden()
+                .pickerStyle(.menu)
+                .buttonStyle(.automatic)
+                .controlSize(.small)
+                .frame(maxWidth: 150)
             }
+
             if !agentView {
-                HStack {
+                HStack(spacing: 10) {
                     Picker("Agent", selection: $inventory.selectedProfileID) {
                         Text("全部 Agent").tag(String?.none)
                         ForEach(inventory.profiles) { Text($0.label).tag(Optional($0.id)) }
-                    }.frame(maxWidth: 240)
+                    }
+                    .pickerStyle(.menu)
+                    .buttonStyle(.automatic)
+                    .controlSize(.small)
+                    .frame(maxWidth: 210)
+
                     Picker("来源", selection: $inventory.sourceFilter) {
                         Text("所有来源").tag("all")
-                        ForEach(inventory.sourceOptions, id: \.self) {
-                            Text($0).tag($0)
-                        }
-                    }.frame(maxWidth: 230)
+                        ForEach(inventory.sourceOptions, id: \.self) { Text($0).tag($0) }
+                    }
+                    .pickerStyle(.menu)
+                    .buttonStyle(.automatic)
+                    .controlSize(.small)
+                    .frame(maxWidth: 200)
+
                     Picker("状态", selection: $inventory.statusFilter) {
                         Text("全部状态").tag("all")
                         Text("存在问题").tag("issues")
                         Text("待重新确认").tag("stale")
                         Text("同名独立副本").tag("duplicate")
-                    }.frame(maxWidth: 220)
+                    }
+                    .pickerStyle(.menu)
+                    .buttonStyle(.automatic)
+                    .controlSize(.small)
+                    .frame(maxWidth: 170)
+
+                    Spacer()
+
+                    Text("\(inventory.filteredAssets.count) 项匹配")
+                        .font(.system(size: 11.5, weight: .medium))
+                        .foregroundStyle(palette.tertiaryText)
                 }
             } else if inventory.projectFilter == "all" {
-                Text("所有来源为各项目入口的汇总；不表示一次会话同时加载全部项目。")
-                    .font(.caption).foregroundStyle(palette.secondaryText)
+                Text("当前汇总各项目及全局读取入口；不代表单次 Agent 会话同时加载全部项目。")
+                    .font(.system(size: 11))
+                    .foregroundStyle(palette.tertiaryText)
             } else if inventory.projectFilter != "global" {
-                Text("包含此项目及全局候选；没有优先级证据时保留全部入口。")
-                    .font(.caption).foregroundStyle(palette.secondaryText)
+                Text("包含所选项目及全局候选；未确认覆盖优先级时保留全部读取入口。")
+                    .font(.system(size: 11))
+                    .foregroundStyle(palette.tertiaryText)
             }
-        }.padding(.horizontal, 16).padding(.vertical, 10)
+        }
+        .padding(.horizontal, 20)
+        .padding(.vertical, 10)
+        .background(palette.surface.opacity(0.65))
     }
+
+    // MARK: - Local Assets Split View
 
     private var assetContent: some View {
         HSplitView {
             VStack(alignment: .leading, spacing: 0) {
-                Text("名称／类型、实体位置、关联 Agent、范围、来源及状态")
-                    .font(.caption).foregroundStyle(palette.secondaryText).padding(.horizontal, 14).padding(.vertical, 8)
-                ScrollViewReader { proxy in
-                    List(selection: $inventory.selectedAssetID) {
-                        if !inventory.unmatchedInstallationRecords.isEmpty {
-                            Section("安装记录（文件缺失或待核验，不计入已安装数量）") {
-                                ForEach(inventory.unmatchedInstallationRecords) { record in
-                                    VStack(alignment: .leading, spacing: 6) {
-                                        Label(record.entryURL.lastPathComponent, systemImage: "doc.text.magnifyingglass").font(.headline)
-                                        Text(record.state == .missing ? "记录存在，文件缺失" : "安装记录，状态待核验")
-                                            .font(.caption).foregroundStyle(palette.warning)
-                                        Text(record.entryURL.path).font(.callout).textSelection(.enabled)
-                                        Text(record.message).font(.caption).foregroundStyle(palette.secondaryText)
-                                    }.padding(.vertical, 8).tag("history:" + record.id)
+                if inventory.filteredAssets.isEmpty, inventory.unmatchedInstallationRecords.isEmpty {
+                    HubEmptyState(
+                        systemImage: inventory.isScanning ? "magnifyingglass" : "macbook",
+                        title: inventory.isScanning ? "正在读取本机资产…" : "没有匹配的本机资产",
+                        message: inventory.isScanning
+                            ? "正在自动核验已知 Agent 位置和本机安装记录。"
+                            : "可调整筛选条件或查看诊断；自定义位置可在「发现设置」中补充。"
+                    )
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                } else {
+                    ScrollViewReader { proxy in
+                        ScrollView {
+                            LazyVStack(alignment: .leading, spacing: 10) {
+                                if !inventory.unmatchedInstallationRecords.isEmpty {
+                                    Text("历史安装记录（文件缺失或待核验）")
+                                        .font(.system(size: 11.5, weight: .semibold))
+                                        .foregroundStyle(palette.secondaryText)
+                                        .padding(.top, 2)
+
+                                    ForEach(inventory.unmatchedInstallationRecords) { record in
+                                        let rowID = "history:" + record.id
+                                        let isSelected = inventory.selectedAssetID == rowID
+                                        Button {
+                                            inventory.selectedAssetID = rowID
+                                        } label: {
+                                            VStack(alignment: .leading, spacing: 6) {
+                                                HStack {
+                                                    Image(systemName: "exclamationmark.triangle.fill")
+                                                        .foregroundStyle(palette.warning)
+                                                    Text(record.entryURL.lastPathComponent)
+                                                        .font(.system(size: 13, weight: .semibold))
+                                                        .foregroundStyle(palette.text)
+                                                    Spacer()
+                                                    HubBadge(
+                                                        title: record.state == .missing ? "文件缺失" : "待核验",
+                                                        tone: .warning
+                                                    )
+                                                }
+                                                Text(abbreviatedHomePath(record.entryURL.path))
+                                                    .font(.system(size: 11.5, design: .monospaced))
+                                                    .foregroundStyle(palette.secondaryText)
+                                                Text(record.message)
+                                                    .font(.caption)
+                                                    .foregroundStyle(palette.tertiaryText)
+                                            }
+                                            .padding(12)
+                                            .frame(maxWidth: .infinity, alignment: .leading)
+                                            .background(palette.warningSurface.opacity(0.55), in: RoundedRectangle(cornerRadius: 11, style: .continuous))
+                                            .overlay {
+                                                RoundedRectangle(cornerRadius: 11, style: .continuous)
+                                                    .stroke(isSelected ? palette.warning : palette.warning.opacity(0.3), lineWidth: isSelected ? 1.5 : 1)
+                                            }
+                                            .contentShape(RoundedRectangle(cornerRadius: 11, style: .continuous))
+                                        }
+                                        .buttonStyle(.plain)
+                                        .id(rowID)
+                                    }
+                                }
+
+                                ForEach(inventory.filteredAssets) { asset in
+                                    InventoryAssetRow(
+                                        asset: asset,
+                                        inventory: inventory,
+                                        isSelected: inventory.selectedAssetID == asset.id,
+                                        onSelect: {
+                                            inventory.selectedAssetID = asset.id
+                                        },
+                                        openAgent: { exposure in
+                                            inventory.showAgent(for: exposure)
+                                            navigate(true)
+                                        }
+                                    )
+                                    .id(asset.id)
                                 }
                             }
+                            .padding(.horizontal, 16)
+                            .padding(.vertical, 14)
                         }
-                        ForEach(inventory.filteredAssets) { asset in
-                            InventoryAssetRow(asset: asset, inventory: inventory, openAgent: { exposure in
-                                inventory.showAgent(for: exposure); navigate(true)
-                            })
-                            .tag(asset.id).id(asset.id)
-                        }
-                    }
-                    .listStyle(.inset).scrollContentBackground(.hidden)
-                    .accessibilityLabel("本机资产列表")
-                    .onAppear { if let id = inventory.selectedAssetID { proxy.scrollTo(id, anchor: .center) } }
-                    .onChange(of: inventory.selectedAssetID) { _, id in if let id { proxy.scrollTo(id, anchor: .center) } }
-                    .overlay {
-                        if inventory.filteredAssets.isEmpty, inventory.unmatchedInstallationRecords.isEmpty {
-                            inventoryEmpty(inventory.isScanning ? "正在读取本机资产" : "没有匹配的本机资产", message: inventory.isScanning ? "自动核验已知 Agent 位置和本机安装记录，无需先选择目录。" : "可调整筛选或查看诊断；自定义位置可在发现设置中补充。")
-                        }
+                        .accessibilityLabel("本机资产列表")
+                        .onAppear { if let id = inventory.selectedAssetID { proxy.scrollTo(id, anchor: .center) } }
+                        .onChange(of: inventory.selectedAssetID) { _, id in if let id { proxy.scrollTo(id, anchor: .center) } }
                     }
                 }
-            }.frame(minWidth: 500, maxWidth: .infinity)
-            InstalledAssetDetailView(inventory: inventory, openAgent: { exposure in
-                inventory.showAgent(for: exposure); navigate(true)
-            }).frame(minWidth: 300, idealWidth: 360, maxWidth: 440)
+            }
+            .frame(minWidth: 500, maxWidth: .infinity)
+            .background(palette.background)
+
+            InstalledAssetDetailView(
+                inventory: inventory,
+                openAgent: { exposure in
+                    inventory.showAgent(for: exposure)
+                    navigate(true)
+                }
+            )
+            .frame(minWidth: 330, idealWidth: 380, maxWidth: 460)
         }
     }
+
+    // MARK: - By Agent View
 
     private var agentContent: some View {
         HSplitView {
-            List(selection: $inventory.selectedProfileID) {
-                ForEach(inventory.profiles) { profile in
-                    VStack(alignment: .leading, spacing: 6) {
-                        Text(profile.label).font(.headline)
-                        Text(profile.configurationRoot.path).font(.caption).textSelection(.enabled)
-                        Text("版本：\(profile.version ?? "未知")；程序未确认")
-                            .font(.caption).foregroundStyle(.secondary)
-                        if let index = inventory.index {
-                            let entries = (index.exposuresByProfile[profile.id] ?? []).filter { inventory.scopeMatches($0, inheritGlobal: true) }
-                            let present = index.confirmedInstanceIDs
-                            let candidates = Set(entries.filter { !$0.stale }.compactMap(\.instanceID)).intersection(present).count
-                            let known = Set(entries.filter { !$0.stale && $0.visibility == .discoverable }.compactMap(\.instanceID)).intersection(present).count
-                            Text("\(candidates) 个实体候选 · \(known) 个读取规则已确认")
-                                .font(.caption).foregroundStyle(.secondary)
-                        }
-                    }.padding(.vertical, 6).tag(profile.id)
+            ScrollView {
+                LazyVStack(spacing: 8) {
+                    ForEach(inventory.profiles) { profile in
+                        AgentProfileRow(
+                            profile: profile,
+                            inventory: inventory,
+                            isSelected: inventory.selectedProfileID == profile.id,
+                            onSelect: {
+                                inventory.selectedProfileID = profile.id
+                            }
+                        )
+                    }
                 }
-            }.listStyle(.sidebar).frame(minWidth: 220, idealWidth: 245, maxWidth: 310)
-                .accessibilityLabel("本机 Agent Profiles")
+                .padding(12)
+            }
+            .background(palette.source)
+            .frame(minWidth: 245, idealWidth: 270, maxWidth: 320)
+            .accessibilityLabel("本机 Agent Profiles")
+
             VStack(alignment: .leading, spacing: 0) {
                 if let profile = inventory.selectedProfile {
-                    VStack(alignment: .leading, spacing: 5) {
-                        Text(profile.label).font(.headline)
-                        Text("读取规则和运行状态分别判断；未知规则不会计为运行可用。")
-                            .font(.caption).foregroundStyle(palette.secondaryText)
-                    }.padding(14)
-                    ScrollViewReader { proxy in
-                        List(selection: $inventory.selectedExposureID) {
-                            ForEach(inventory.agentExposures) { exposure in
-                                AgentExposureRow(exposure: exposure, index: inventory.index, openAsset: {
-                                    inventory.showAsset(for: exposure); navigate(false)
-                                }).tag(exposure.id).id(exposure.id)
+                    HStack(spacing: 12) {
+                        HubAgentIconTile(product: profile.product, size: 36)
+                        VStack(alignment: .leading, spacing: 3) {
+                            HStack(spacing: 8) {
+                                Text(profile.label)
+                                    .font(.system(size: 16, weight: .bold))
+                                    .foregroundStyle(palette.text)
+                                HubBadge(
+                                    title: "版本 \(profile.version ?? "未知")",
+                                    tone: .neutral,
+                                    showsDot: false
+                                )
                             }
-                        }.listStyle(.inset).scrollContentBackground(.hidden)
+                            Text(abbreviatedHomePath(profile.configurationRoot.path))
+                                .font(.system(size: 11.5, design: .monospaced))
+                                .foregroundStyle(palette.secondaryText)
+                        }
+                        Spacer()
+                        HubBadge(title: "\(inventory.agentExposures.count) 个入口", tone: .info)
+                    }
+                    .padding(.horizontal, 18)
+                    .padding(.vertical, 14)
+                    .background(palette.surface)
+
+                    HubDivider()
+
+                    if inventory.agentExposures.isEmpty {
+                        HubEmptyState(
+                            systemImage: "cpu",
+                            title: "没有匹配的读取入口",
+                            message: "已自动检查该 Agent 的已知目录；可在「发现设置」中补充自定义路径。"
+                        )
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    } else {
+                        ScrollViewReader { proxy in
+                            ScrollView {
+                                LazyVStack(spacing: 10) {
+                                    ForEach(inventory.agentExposures) { exposure in
+                                        AgentExposureRow(
+                                            exposure: exposure,
+                                            index: inventory.index,
+                                            isSelected: inventory.selectedExposureID == exposure.id,
+                                            onSelect: {
+                                                inventory.selectedExposureID = exposure.id
+                                            },
+                                            openAsset: {
+                                                inventory.showAsset(for: exposure)
+                                                navigate(false)
+                                            }
+                                        )
+                                        .id(exposure.id)
+                                    }
+                                }
+                                .padding(.horizontal, 18)
+                                .padding(.vertical, 14)
+                            }
                             .accessibilityLabel("Agent 资产与入口列表")
                             .onAppear { if let id = inventory.selectedExposureID { proxy.scrollTo(id, anchor: .center) } }
                             .onChange(of: inventory.selectedExposureID) { _, id in if let id { proxy.scrollTo(id, anchor: .center) } }
-                            .overlay { if inventory.agentExposures.isEmpty { inventoryEmpty("没有匹配的读取入口", message: "已自动检查已知位置；可在发现设置中补充自定义位置。云端绑定不会生成本机资产。") } }
+                        }
                     }
                 } else {
-                    inventoryEmpty("选择一个 Agent Profile", message: "同产品的不同配置目录分别列出。项目上下文在上方选择。")
+                    HubEmptyState(
+                        systemImage: "cpu",
+                        title: "选择一个 Agent Profile",
+                        message: "从左侧选择 Claude、Codex、Grok 或 Antigravity 配置，查看其读取入口与实体映射。"
+                    )
                 }
-            }.frame(minWidth: 500, maxWidth: .infinity, maxHeight: .infinity)
+            }
+            .frame(minWidth: 500, maxWidth: .infinity, maxHeight: .infinity)
+            .background(palette.background)
         }
     }
 
+    // MARK: - Coverage Diagnostics Sheet
+
     private var coverageView: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack { Text("扫描范围与异常").font(.title2); Spacer(); Button("关闭") { showsCoverage = false }.keyboardShortcut(.cancelAction) }
-            Text("\(inventory.coverageSummary)。每个目录分别检查，并非文件系统原子快照。")
-                .font(.callout).foregroundStyle(palette.secondaryText)
+        VStack(alignment: .leading, spacing: 14) {
+            HStack {
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("扫描范围与诊断")
+                        .font(.title3.weight(.bold))
+                    Text("\(inventory.coverageSummary) · 每个目录独立检查，并非文件系统原子快照。")
+                        .font(.caption)
+                        .foregroundStyle(palette.secondaryText)
+                }
+                Spacer()
+                HubAction(title: "关闭", label: "关闭扫描诊断", role: .secondary) {
+                    showsCoverage = false
+                }
+                .keyboardShortcut(.cancelAction)
+            }
             List {
                 if !inventory.startupIssues.isEmpty {
                     Section("启动记录读取诊断") {
@@ -230,198 +460,626 @@ struct LocalInventoryView: View {
                 }
                 ForEach(inventory.snapshot?.roots ?? []) { result in
                     Section {
-                        Text(inventory.roots.first { $0.id == result.rootID }?.directory.path ?? "授权范围已移除").textSelection(.enabled)
+                        Text(inventory.roots.first { $0.id == result.rootID }?.directory.path ?? "授权范围已移除")
+                            .font(.caption.monospaced())
+                            .textSelection(.enabled)
                         Text("\(coverageTitle(result.coverage)) · \(result.observedInstanceIDs.count) 个观察位置")
+                            .font(.caption)
+                            .foregroundStyle(palette.secondaryText)
                         ForEach(result.issues) { issue in
                             VStack(alignment: .leading, spacing: 3) {
                                 Text(issue.message).foregroundStyle(palette.warning)
                                 InventoryPathLine(title: "入口", url: issue.entryURL)
                             }
                         }
-                    } header: { Text(inventory.roots.first { $0.id == result.rootID }.map { $0.scope.label + " · " + $0.format.rawValue } ?? "范围已移除") }
+                    } header: {
+                        Text(inventory.roots.first { $0.id == result.rootID }.map { $0.scope.label + " · " + $0.format.rawValue } ?? "范围已移除")
+                    }
                 }
             }
-        }.padding(20).frame(minWidth: 680, idealWidth: 800, minHeight: 480, idealHeight: 650)
+        }
+        .padding(20)
+        .frame(minWidth: 680, idealWidth: 800, minHeight: 480, idealHeight: 650)
+        .background(palette.background)
     }
 }
 
+// MARK: - Agent Profile Row
+
+private struct AgentProfileRow: View {
+    @Environment(\.hubPalette) private var palette
+    @State private var hovered = false
+    let profile: LocalAgentProfile
+    var inventory: LocalInventoryModel
+    var isSelected: Bool
+    var onSelect: () -> Void
+
+    var body: some View {
+        let stats = profileStats
+        let tint = palette.agentTint(profile.product)
+        Button(action: onSelect) {
+            HStack(alignment: .center, spacing: 11) {
+                HubAgentIconTile(product: profile.product, size: 34)
+                VStack(alignment: .leading, spacing: 3.5) {
+                    Text(profile.label)
+                        .font(.system(size: 13.5, weight: .semibold))
+                        .foregroundStyle(palette.text)
+                        .lineLimit(1)
+                    Text(abbreviatedHomePath(profile.configurationRoot.path))
+                        .font(.system(size: 11, design: .monospaced))
+                        .foregroundStyle(palette.secondaryText)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                    HStack(spacing: 6) {
+                        Text("\(stats.candidates) 实体")
+                            .font(.system(size: 10.5, weight: .semibold))
+                            .foregroundStyle(tint)
+                        Text("·")
+                            .foregroundStyle(palette.tertiaryText)
+                        Text("\(stats.known) 规则已确认")
+                            .font(.system(size: 10.5))
+                            .foregroundStyle(palette.secondaryText)
+                    }
+                }
+                Spacer(minLength: 4)
+                if isSelected {
+                    Circle()
+                        .fill(tint)
+                        .frame(width: 6, height: 6)
+                }
+            }
+            .padding(.horizontal, 11)
+            .padding(.vertical, 10)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background {
+                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                    .fill(
+                        isSelected
+                            ? tint.opacity(palette.isDark ? 0.14 : 0.09)
+                            : (hovered ? palette.subtleSurface.opacity(0.75) : palette.surface.opacity(palette.isDark ? 0.45 : 0.7))
+                    )
+            }
+            .overlay {
+                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                    .stroke(
+                        isSelected ? tint.opacity(palette.isDark ? 0.55 : 0.45) : (hovered ? palette.separator : palette.separator.opacity(0.6)),
+                        lineWidth: isSelected ? 1.5 : 1
+                    )
+            }
+            .contentShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+        }
+        .buttonStyle(.plain)
+        .onHover { hovered = $0 }
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
+    }
+
+    private var profileStats: (candidates: Int, known: Int) {
+        guard let index = inventory.index else { return (0, 0) }
+        let entries = (index.exposuresByProfile[profile.id] ?? []).filter { inventory.scopeMatches($0, inheritGlobal: true) }
+        let present = index.confirmedInstanceIDs
+        let candidates = Set(entries.filter { !$0.stale }.compactMap(\.instanceID)).intersection(present).count
+        let known = Set(entries.filter { !$0.stale && $0.visibility == .discoverable }.compactMap(\.instanceID)).intersection(present).count
+        return (candidates, known)
+    }
+}
+
+// MARK: - Local Asset Row Card
+
 private struct InventoryAssetRow: View {
+    @Environment(\.hubPalette) private var palette
+    @State private var hovered = false
     let asset: LocalAsset
     var inventory: LocalInventoryModel
+    var isSelected: Bool
+    var onSelect: () -> Void
     var openAgent: (AssetExposure) -> Void
+
     var body: some View {
         let instances = inventory.instances(for: asset.id)
         let exposures = inventory.index?.exposuresByAsset[asset.id] ?? []
-        VStack(alignment: .leading, spacing: 6) {
-            HStack {
-                Label(asset.name, systemImage: localKindGlyph(asset.kind)).font(.headline)
-                Text(localKindTitle(asset.kind)).font(.caption).foregroundStyle(.secondary)
-                Spacer()
-                Text(instances.contains { $0.state == .stale } ? "待重新确认" : "本机存在")
-                    .font(.caption).foregroundStyle(.secondary)
-            }
-            ForEach(instances) { instance in
-                Text(instance.entityURL.path + (instance.slot.map { " # \($0)" } ?? ""))
-                    .font(.callout).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
-            }
-            HStack(alignment: .top, spacing: 8) {
-                Text("关联 Agent").font(.caption).foregroundStyle(.secondary)
-                ForEach(uniqueProfileExposures(exposures), id: \.profileID) { exposure in
-                    Button((inventory.profiles.first { $0.id == exposure.profileID }?.label ?? "未知 Agent") + "（" + visibilityTitle(exposure.visibility) + "）") { openAgent(exposure) }
-                        .buttonStyle(.borderless).font(.caption).help(exposure.ruleEvidence)
+        let scopes = Array(Set(exposures.map(\.scope))).sorted { $0.label < $1.label }
+        let sources = Array(Set(instances.map(\.source))).sorted()
+        let isStale = instances.contains { $0.state == .stale }
+        let hasDuplicate = inventory.hasSameNameCopy(asset.id)
+        let hasBrokenMeta = instances.contains { $0.state == .metadataInvalid }
+
+        HStack(alignment: .top, spacing: 11) {
+            HubKindIcon(localKind: asset.kind, size: 34)
+
+            VStack(alignment: .leading, spacing: 7) {
+                HStack(spacing: 7) {
+                    Text(asset.name)
+                        .font(.system(size: 13.5, weight: .semibold))
+                        .foregroundStyle(palette.text)
+                        .lineLimit(1)
+
+                    Text(localKindTitle(asset.kind))
+                        .font(.system(size: 10.5, weight: .semibold))
+                        .foregroundStyle(palette.localKindTint(asset.kind))
+                        .padding(.horizontal, 6.5)
+                        .padding(.vertical, 2)
+                        .background(palette.localKindSurface(asset.kind), in: Capsule())
+
+                    Spacer(minLength: 4)
+
+                    if hasBrokenMeta {
+                        HubBadge(title: "元数据损坏", tone: .warning, systemImage: "exclamationmark.triangle")
+                    } else if hasDuplicate {
+                        HubBadge(title: "同名副本", tone: .warning, systemImage: "square.on.square")
+                    } else if isStale {
+                        HubBadge(title: "待重新确认", tone: .warning)
+                    } else {
+                        HubBadge(title: "本机存在", tone: .success)
+                    }
+                }
+
+                if !asset.summary.isEmpty {
+                    Text(asset.summary)
+                        .font(.system(size: 12))
+                        .foregroundStyle(palette.secondaryText)
+                        .lineLimit(2)
+                }
+
+                // Agent & Scope chips row
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 6) {
+                        ForEach(uniqueProfileExposures(exposures), id: \.profileID) { exposure in
+                            if let profile = inventory.profiles.first(where: { $0.id == exposure.profileID }) {
+                                Button {
+                                    openAgent(exposure)
+                                } label: {
+                                    HubAgentChip(
+                                        product: profile.product,
+                                        subtitle: visibilityShortTitle(exposure.visibility),
+                                        compact: true
+                                    )
+                                }
+                                .buttonStyle(.plain)
+                                .help(exposure.ruleEvidence)
+                            }
+                        }
+
+                        ForEach(scopes, id: \.self) { scope in
+                            HubScopeChip(projectName: scope.projectID == nil ? nil : scope.label)
+                        }
+
+                        ForEach(sources, id: \.self) { source in
+                            HubBadge(
+                                title: source,
+                                tone: source.localizedCaseInsensitiveContains("Agent Hub") ? .accent : .neutral,
+                                showsDot: false
+                            )
+                        }
+                    }
+                }
+
+                if let first = instances.first {
+                    HStack(spacing: 6) {
+                        Image(systemName: "doc.plaintext")
+                            .font(.system(size: 10))
+                            .foregroundStyle(palette.tertiaryText)
+                        Text(abbreviatedHomePath(first.entityURL.path) + (first.slot.map { " # \($0)" } ?? ""))
+                            .font(.system(size: 11, design: .monospaced))
+                            .foregroundStyle(palette.tertiaryText)
+                            .lineLimit(1)
+                            .truncationMode(.middle)
+                        if instances.count > 1 {
+                            Text("+\(instances.count - 1) 处")
+                                .font(.system(size: 10, weight: .semibold))
+                                .foregroundStyle(palette.secondaryText)
+                                .padding(.horizontal, 5)
+                                .padding(.vertical, 1)
+                                .background(palette.subtleSurface, in: Capsule())
+                        }
+                    }
                 }
             }
-            Text("\(Array(Set(exposures.map { $0.scope.label })).sorted().joined(separator: "、")) · \(Array(Set(instances.map(\.source))).sorted().joined(separator: "、"))")
-                .font(.caption).foregroundStyle(.secondary)
-            if !asset.summary.isEmpty { Text(asset.summary).font(.caption).foregroundStyle(.secondary).lineLimit(2) }
-            if uniqueProfileExposures(exposures).count > 1 { Text("共享实体 · \(exposures.count) 个读取入口").font(.caption).foregroundStyle(.secondary) }
-            if inventory.hasSameNameCopy(asset.id) {
-                Text("存在同名独立副本；未合并或建立所有权").font(.caption).foregroundStyle(.orange)
-            }
-            if instances.contains(where: { $0.state == .metadataInvalid }) { Text("元数据损坏；保留实体和诊断").font(.caption).foregroundStyle(.orange) }
-        }.padding(.vertical, 8).accessibilityElement(children: .contain)
+        }
+        .padding(12)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(
+            isSelected
+                ? palette.selection.opacity(palette.isDark ? 0.72 : 0.85)
+                : (hovered ? palette.elevatedSurface : palette.surface),
+            in: RoundedRectangle(cornerRadius: 11, style: .continuous)
+        )
+        .overlay {
+            RoundedRectangle(cornerRadius: 11, style: .continuous)
+                .stroke(
+                    isSelected ? palette.accent.opacity(0.6) : (hovered ? palette.controlBorder : palette.separator),
+                    lineWidth: isSelected ? 1.5 : 1
+                )
+        }
+        .contentShape(RoundedRectangle(cornerRadius: 11, style: .continuous))
+        .onTapGesture(perform: onSelect)
+        .onHover { hovered = $0 }
+        .accessibilityElement(children: .contain)
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
     }
+
     private func uniqueProfileExposures(_ values: [AssetExposure]) -> [AssetExposure] {
-        var seen: Set<String> = []; return values.filter { seen.insert($0.profileID).inserted }
+        var seen: Set<String> = []
+        return values.filter { seen.insert($0.profileID).inserted }
     }
 }
 
+// MARK: - Agent Exposure Card
+
 private struct AgentExposureRow: View {
+    @Environment(\.hubPalette) private var palette
+    @State private var hovered = false
     let exposure: AssetExposure
     let index: LocalInventoryIndex?
+    var isSelected: Bool
+    var onSelect: () -> Void
     var openAsset: () -> Void
+
     var body: some View {
         let instance = exposure.instanceID.flatMap { index?.instancesByID[$0] }
         let asset = instance.flatMap { index?.assetsByID[$0.assetID] }
-        VStack(alignment: .leading, spacing: 8) {
-            HStack {
-                if let asset { Label(asset.name, systemImage: localKindGlyph(asset.kind)).font(.headline); Text(localKindTitle(asset.kind)).font(.caption) }
-                else { Label("待确认入口", systemImage: "exclamationmark.triangle").font(.headline) }
+
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 10) {
+                if let asset {
+                    HubKindIcon(localKind: asset.kind, size: 32)
+                    VStack(alignment: .leading, spacing: 2) {
+                        HStack(spacing: 6) {
+                            Text(asset.name)
+                                .font(.system(size: 13.5, weight: .semibold))
+                                .foregroundStyle(palette.text)
+                            Text(localKindTitle(asset.kind))
+                                .font(.system(size: 10.5, weight: .semibold))
+                                .foregroundStyle(palette.localKindTint(asset.kind))
+                                .padding(.horizontal, 6)
+                                .padding(.vertical, 1.5)
+                                .background(palette.localKindSurface(asset.kind), in: Capsule())
+                        }
+                        HStack(spacing: 6) {
+                            HubScopeChip(projectName: exposure.scope.projectID == nil ? nil : exposure.scope.label)
+                            HubBadge(title: instance?.source ?? "目标未确认", tone: .neutral, showsDot: false)
+                        }
+                    }
+                } else {
+                    HubKindIcon(systemImage: "exclamationmark.triangle", tint: palette.warning, surface: palette.warningSurface, size: 32)
+                    Text("待确认入口")
+                        .font(.system(size: 13.5, weight: .semibold))
+                        .foregroundStyle(palette.text)
+                }
+
                 Spacer()
-                Text(exposure.stale ? "待重新确认" : visibilityTitle(exposure.visibility)).font(.caption).foregroundStyle(.secondary)
-                Button("在本机资产中查看", action: openAsset).disabled(instance == nil).buttonStyle(.borderless)
+
+                HubBadge(
+                    title: exposure.stale ? "待重新确认" : visibilityTitle(exposure.visibility),
+                    tone: visibilityTone(exposure)
+                )
+
+                Button(action: openAsset) {
+                    Label("资产详情", systemImage: "arrow.right")
+                        .font(.system(size: 11.5, weight: .medium))
+                        .foregroundStyle(instance == nil ? palette.tertiaryText : palette.accent)
+                }
+                .buttonStyle(.plain)
+                .disabled(instance == nil)
             }
-            InventoryPathLine(title: "读取入口", url: exposure.entryURL)
-            if let entity = exposure.resolvedURL { InventoryPathLine(title: "实体位置", url: entity) }
-            if let target = exposure.linkTarget { Text("软链接目标：\(target)").font(.caption).textSelection(.enabled) }
-            if let slot = exposure.slot { Text("原生配置槽：\(slot)").font(.caption).textSelection(.enabled) }
-            Text("\(exposure.scope.label) · \(instance?.source ?? "目标未确认") · 运行未验证")
-                .font(.caption).foregroundStyle(.secondary)
-            Text(exposure.ruleEvidence).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-        }.padding(.vertical, 9).accessibilityElement(children: .contain)
+
+            VStack(alignment: .leading, spacing: 6) {
+                InventoryPathLine(title: "读取入口", url: exposure.entryURL)
+                if let entity = exposure.resolvedURL, entity != exposure.entryURL {
+                    InventoryPathLine(title: "实体位置", url: entity)
+                }
+                if let target = exposure.linkTarget {
+                    Text("软链接目标：\(abbreviatedHomePath(target))")
+                        .font(.system(size: 11, design: .monospaced))
+                        .foregroundStyle(palette.secondaryText)
+                        .textSelection(.enabled)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                if let slot = exposure.slot {
+                    Text("原生配置槽：\(slot)")
+                        .font(.system(size: 11, design: .monospaced))
+                        .foregroundStyle(palette.secondaryText)
+                        .textSelection(.enabled)
+                }
+            }
+            .padding(10)
+            .background(palette.field, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+            .overlay {
+                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                    .stroke(palette.separator.opacity(0.8), lineWidth: 1)
+            }
+
+            Text(exposure.ruleEvidence)
+                .font(.system(size: 11))
+                .foregroundStyle(palette.tertiaryText)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .padding(13)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(
+            isSelected
+                ? palette.selection.opacity(palette.isDark ? 0.55 : 0.7)
+                : (hovered ? palette.elevatedSurface : palette.surface),
+            in: RoundedRectangle(cornerRadius: 12, style: .continuous)
+        )
+        .overlay {
+            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                .stroke(
+                    isSelected ? palette.accent.opacity(0.6) : (hovered ? palette.controlBorder : palette.separator),
+                    lineWidth: isSelected ? 1.5 : 1
+                )
+        }
+        .contentShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .onTapGesture(perform: onSelect)
+        .onHover { hovered = $0 }
+        .accessibilityElement(children: .contain)
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
+    }
+
+    private func visibilityTone(_ exposure: AssetExposure) -> HubBadgeTone {
+        if exposure.stale { return .warning }
+        switch exposure.visibility {
+        case .discoverable: return .success
+        case .disabled, .shadowed, .unresolved: return .warning
+        case .unknown: return .neutral
+        }
     }
 }
+
+// MARK: - Detail Inspector View
 
 struct InstalledAssetDetailView: View {
     @Environment(\.hubPalette) private var palette
     var inventory: LocalInventoryModel
     var openAgent: (AssetExposure) -> Void
+
     var body: some View {
         ScrollView {
             if let asset = inventory.selectedAsset {
-                VStack(alignment: .leading, spacing: 18) {
-                    Text(asset.name).font(.title2.weight(.semibold))
-                    Text(localKindTitle(asset.kind) + " · 版本未知 · 运行未验证").font(.caption).foregroundStyle(palette.secondaryText)
-                    ForEach(inventory.instances(for: asset.id)) { instance in
-                        VStack(alignment: .leading, spacing: 10) {
-                            Label("安装位置", systemImage: "internaldrive").font(.headline)
-                            if inventory.selectedInstanceID == instance.id { Text("当前定位的位置").font(.caption).foregroundStyle(palette.accent) }
-                            InventoryPathLine(title: instance.slot == nil ? "实体" : "配置文件", url: instance.entityURL)
-                            if let slot = instance.slot { Text("配置槽：\(slot)").font(.caption).textSelection(.enabled) }
-                            Text(instance.source).font(.caption).foregroundStyle(palette.secondaryText)
-                            Text(instance.state == .stale ? "本轮未重新确认，保留上次观察" : "扫描确认存在")
-                                .font(.caption).foregroundStyle(palette.secondaryText)
-                            Text("关联 Agent 与入口").font(.headline)
-                            ForEach(inventory.exposures(for: instance.id)) { exposure in
-                                VStack(alignment: .leading, spacing: 6) {
-                                    Button(inventory.profiles.first { $0.id == exposure.profileID }?.label ?? "未知 Agent") { openAgent(exposure) }
-                                        .buttonStyle(.link)
-                                    Text(exposure.scope.label + " · " + visibilityTitle(exposure.visibility)).font(.caption)
-                                    InventoryPathLine(title: exposure.linkTarget == nil ? "读取入口" : "软链接入口", url: exposure.entryURL)
-                                    if let target = exposure.linkTarget { Text("链接目标：\(target)").font(.caption).textSelection(.enabled) }
-                                    Text(exposure.ruleEvidence).font(.caption).foregroundStyle(palette.secondaryText)
-                                }.padding(.bottom, 6)
+                VStack(alignment: .leading, spacing: 14) {
+                    // Detail Header
+                    HStack(alignment: .top, spacing: 12) {
+                        HubKindIcon(localKind: asset.kind, size: 38)
+                        VStack(alignment: .leading, spacing: 5) {
+                            Text(asset.name)
+                                .font(.system(size: 17, weight: .bold))
+                                .foregroundStyle(palette.text)
+                            HStack(spacing: 6) {
+                                Text(localKindTitle(asset.kind))
+                                    .font(.system(size: 11, weight: .semibold))
+                                    .foregroundStyle(palette.localKindTint(asset.kind))
+                                    .padding(.horizontal, 7)
+                                    .padding(.vertical, 2)
+                                    .background(palette.localKindSurface(asset.kind), in: Capsule())
+                                HubBadge(title: "运行未验证", tone: .neutral, showsDot: false)
                             }
-                            Text("元数据").font(.headline)
-                            Text(asset.summary.isEmpty ? "没有可读取的说明" : asset.summary).font(.callout).textSelection(.enabled)
-                            ForEach(instance.metadataIssues, id: \.self) { Text($0).font(.caption).foregroundStyle(palette.warning) }
-                            Text("包内文件").font(.headline)
-                            if instance.packageFiles.isEmpty {
-                                Text(instance.slot == nil ? "没有可列出的包内文件" : "原生配置槽；不展开整份配置内容")
-                                    .font(.caption).foregroundStyle(palette.secondaryText)
-                            } else {
-                                DisclosureGroup("查看 \(instance.packageFiles.count) 个文件") {
-                                    LazyVStack(alignment: .leading, spacing: 5) {
-                                        ForEach(instance.packageFiles, id: \.self) { file in
-                                            Text(file).font(.caption).textSelection(.enabled)
-                                        }
-                                    }
-                                }
-                                if !instance.packageFilesComplete { Text("文件清单不完整，详见扫描诊断").font(.caption).foregroundStyle(palette.warning) }
-                            }
-                            Divider()
                         }
                     }
-                    Text("云端关联").font(.headline)
-                    Text("没有已验证的当前账户归属证据。名称或内容相同不会自动关联；云端绑定可在云端资产库查看。")
-                        .font(.caption).foregroundStyle(palette.secondaryText)
-                }.padding(18).frame(maxWidth: .infinity, alignment: .leading)
+
+                    ForEach(inventory.instances(for: asset.id)) { instance in
+                        HubSection(title: "安装位置", label: "实体安装位置", systemImage: "internaldrive") {
+                            if inventory.selectedInstanceID == instance.id {
+                                HubBadge(title: "当前定位位置", tone: .accent, systemImage: "scope")
+                            }
+                            InventoryPathLine(title: instance.slot == nil ? "实体目录 / 文件" : "配置文件", url: instance.entityURL)
+                            if let slot = instance.slot {
+                                Text("配置槽：\(slot)")
+                                    .font(.caption.monospaced())
+                                    .foregroundStyle(palette.secondaryText)
+                                    .textSelection(.enabled)
+                            }
+                            HStack(spacing: 6) {
+                                HubBadge(title: instance.source, tone: .neutral, showsDot: false)
+                                HubBadge(
+                                    title: instance.state == .stale ? "待重新确认" : "扫描确认存在",
+                                    tone: instance.state == .stale ? .warning : .success
+                                )
+                            }
+                        }
+
+                        HubSection(title: "关联 Agent 与读取入口", label: "关联 Agent 与读取入口", systemImage: "cpu") {
+                            let exposures = inventory.exposures(for: instance.id)
+                            if exposures.isEmpty {
+                                Text("没有观察到对应的 Agent 读取入口。")
+                                    .font(.caption)
+                                    .foregroundStyle(palette.secondaryText)
+                            } else {
+                                VStack(spacing: 8) {
+                                    ForEach(exposures) { exposure in
+                                        VStack(alignment: .leading, spacing: 7) {
+                                            HStack(spacing: 6) {
+                                                if let profile = inventory.profiles.first(where: { $0.id == exposure.profileID }) {
+                                                    Button {
+                                                        openAgent(exposure)
+                                                    } label: {
+                                                        HubAgentChip(product: profile.product, compact: true)
+                                                    }
+                                                    .buttonStyle(.plain)
+                                                }
+                                                HubScopeChip(projectName: exposure.scope.projectID == nil ? nil : exposure.scope.label)
+                                                Spacer()
+                                                HubBadge(
+                                                    title: visibilityShortTitle(exposure.visibility),
+                                                    tone: exposure.visibility == .discoverable ? .success : .neutral
+                                                )
+                                            }
+                                            InventoryPathLine(title: exposure.linkTarget == nil ? "读取入口" : "软链接入口", url: exposure.entryURL)
+                                            if let target = exposure.linkTarget {
+                                                Text("链接目标：\(target)")
+                                                    .font(.caption.monospaced())
+                                                    .foregroundStyle(palette.secondaryText)
+                                                    .textSelection(.enabled)
+                                            }
+                                            Text(exposure.ruleEvidence)
+                                                .font(.caption2)
+                                                .foregroundStyle(palette.tertiaryText)
+                                        }
+                                        .padding(10)
+                                        .background(palette.subtleSurface.opacity(0.6), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                                    }
+                                }
+                            }
+                        }
+
+                        HubSection(title: "说明与包内文件", label: "元数据与包内文件", systemImage: "doc.text") {
+                            Text(asset.summary.isEmpty ? "没有可读取的说明。" : asset.summary)
+                                .font(.callout)
+                                .foregroundStyle(palette.text)
+                                .textSelection(.enabled)
+                            ForEach(instance.metadataIssues, id: \.self) { issue in
+                                Label(issue, systemImage: "exclamationmark.triangle.fill")
+                                    .font(.caption)
+                                    .foregroundStyle(palette.warning)
+                            }
+                            Divider().overlay(palette.separator)
+                            if instance.packageFiles.isEmpty {
+                                Text(instance.slot == nil ? "没有可列出的包内文件" : "原生配置槽；不展开整份配置内容")
+                                    .font(.caption)
+                                    .foregroundStyle(palette.secondaryText)
+                            } else {
+                                DisclosureGroup("查看 \(instance.packageFiles.count) 个包内文件") {
+                                    LazyVStack(alignment: .leading, spacing: 4) {
+                                        ForEach(instance.packageFiles, id: \.self) { file in
+                                            Text(file)
+                                                .font(.system(size: 11.5, design: .monospaced))
+                                                .foregroundStyle(palette.secondaryText)
+                                                .textSelection(.enabled)
+                                        }
+                                    }
+                                    .padding(.top, 6)
+                                }
+                                .font(.caption.weight(.semibold))
+                                if !instance.packageFilesComplete {
+                                    Text("文件清单不完整，详见扫描诊断")
+                                        .font(.caption)
+                                        .foregroundStyle(palette.warning)
+                                }
+                            }
+                        }
+                    }
+
+                    HubSection(title: "云端归属说明", label: "云端关联边界", systemImage: "icloud") {
+                        Text("本机盘点不自动推断云端账户归属。名称或内容相同不会自动关联；托管记录请在「Agent Hub 托管」查看。")
+                            .font(.caption)
+                            .foregroundStyle(palette.secondaryText)
+                    }
+                }
+                .padding(16)
+                .frame(maxWidth: .infinity, alignment: .leading)
             } else if let record = inventory.snapshot?.managementRecords.first(where: { "history:" + $0.id == inventory.selectedAssetID }) {
                 VStack(alignment: .leading, spacing: 14) {
-                    Text("本机安装记录").font(.title2.weight(.semibold))
-                    InventoryPathLine(title: "记录位置", url: record.entryURL)
-                    Text(record.state == .missing ? "记录存在，文件缺失" : "尚未确认本机资产实体").font(.headline)
-                    Text(record.message).font(.callout).textSelection(.enabled)
-                    Text("此记录不计入已安装数量。刷新会重新核验，旧记录保留，不删除文件或改变所有权。")
-                        .font(.caption).foregroundStyle(palette.secondaryText)
-                }.padding(18).frame(maxWidth: .infinity, alignment: .leading)
+                    Text("本机安装记录")
+                        .font(.title3.weight(.bold))
+                    HubSection(title: "记录详情", label: "历史记录位置", systemImage: "clock") {
+                        InventoryPathLine(title: "记录位置", url: record.entryURL)
+                        HubBadge(title: record.state == .missing ? "记录存在，文件缺失" : "尚未确认本机实体", tone: .warning)
+                        Text(record.message)
+                            .font(.callout)
+                            .textSelection(.enabled)
+                        Text("此记录不计入已安装数量。刷新会重新核验，旧记录保留，不删除文件或改变所有权。")
+                            .font(.caption)
+                            .foregroundStyle(palette.secondaryText)
+                    }
+                }
+                .padding(16)
+                .frame(maxWidth: .infinity, alignment: .leading)
             } else {
-                inventoryEmpty(inventory.selectedAssetID == nil ? "选择本机资产" : "该位置已不存在／尚未重新确认", message: "选中记录后可查看实体、所有读取入口和扫描诊断。不会跳到同名的其他副本。")
-                    .padding(20)
+                HubEmptyState(
+                    systemImage: "doc.text.magnifyingglass",
+                    title: inventory.selectedAssetID == nil ? "选择本机资产" : "该位置尚未重新确认",
+                    message: "从左侧选择任意本机资产，查看实体路径、关联 Agent 读取入口及包内文件清单。"
+                )
+                .padding(20)
             }
-        }.background(palette.surface)
+        }
+        .background(palette.source)
     }
 }
 
 struct InventoryPathLine: View {
+    @Environment(\.hubPalette) private var palette
+    @State private var copied = false
     var title: String
     var url: URL
+
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
-            HStack {
-                Text(title).font(.caption).foregroundStyle(.secondary)
+            HStack(spacing: 8) {
+                Text(title)
+                    .font(.system(size: 10.5, weight: .semibold))
+                    .foregroundStyle(palette.tertiaryText)
                 Spacer()
-                Button { pasteCopiedText(url.path) } label: { Image(systemName: "doc.on.doc") }
-                    .buttonStyle(.borderless).help("复制\(title)的完整路径").accessibilityLabel("复制\(title)路径")
-                Button { NSWorkspace.shared.activateFileViewerSelecting([url]) } label: { Image(systemName: "folder") }
-                    .buttonStyle(.borderless).help("在 Finder 中定位\(title)").accessibilityLabel("在 Finder 定位\(title)")
+                Button {
+                    pasteCopiedText(url.path)
+                    copied = true
+                    Task {
+                        try? await Task.sleep(for: .seconds(1.5))
+                        copied = false
+                    }
+                } label: {
+                    Image(systemName: copied ? "checkmark" : "doc.on.doc")
+                        .font(.system(size: 11))
+                        .foregroundStyle(copied ? palette.success : palette.secondaryText)
+                }
+                .buttonStyle(.plain)
+                .help("复制\(title)的完整路径")
+                .accessibilityLabel("复制\(title)路径")
+
+                Button {
+                    NSWorkspace.shared.activateFileViewerSelecting([url])
+                } label: {
+                    Image(systemName: "folder")
+                        .font(.system(size: 11))
+                        .foregroundStyle(palette.secondaryText)
+                }
+                .buttonStyle(.plain)
+                .help("在 Finder 中定位\(title)")
+                .accessibilityLabel("在 Finder 定位\(title)")
             }
-            Text(url.path).font(.callout).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
+            Text(abbreviatedHomePath(url.path))
+                .font(.system(size: 11.5, design: .monospaced))
+                .foregroundStyle(palette.text)
+                .textSelection(.enabled)
+                .fixedSize(horizontal: false, vertical: true)
+                .help(url.path)
         }
     }
 }
 
-private func inventoryEmpty(_ title: String, message: String) -> some View {
-    VStack(spacing: 10) {
-        Text(title).font(.headline)
-        Text(message).font(.callout).foregroundStyle(.secondary).multilineTextAlignment(.center).frame(maxWidth: 420)
-    }.padding(25).frame(maxWidth: .infinity, maxHeight: .infinity)
-}
 func localKindTitle(_ kind: LocalAssetKind) -> String {
-    switch kind { case .skill: "Skill"; case .command: "原生 Command"; case .rule: "Rule"; case .prompt: "原生模板／Preset" }
-}
-private func localKindGlyph(_ kind: LocalAssetKind) -> String {
-    switch kind { case .skill: "sparkles"; case .command: "command"; case .rule: "checklist"; case .prompt: "text.bubble" }
-}
-private func visibilityTitle(_ visibility: AssetVisibility) -> String {
-    switch visibility {
-    case .discoverable: "读取规则已确认"; case .disabled: "已禁用"; case .shadowed: "已遮蔽"
-    case .unresolved: "目标待确认"; case .unknown: "读取规则未知"
+    switch kind {
+    case .skill: "Skill"
+    case .command: "Command"
+    case .rule: "Rule"
+    case .prompt: "Preset"
     }
 }
+
+private func visibilityTitle(_ visibility: AssetVisibility) -> String {
+    switch visibility {
+    case .discoverable: "读取规则已确认"
+    case .disabled: "已禁用"
+    case .shadowed: "已遮蔽"
+    case .unresolved: "目标待确认"
+    case .unknown: "读取规则未知"
+    }
+}
+
+private func visibilityShortTitle(_ visibility: AssetVisibility) -> String {
+    switch visibility {
+    case .discoverable: "已确认"
+    case .disabled: "禁用"
+    case .shadowed: "遮蔽"
+    case .unresolved: "待确认"
+    case .unknown: "未知"
+    }
+}
+
 private func coverageTitle(_ value: InventoryCoverage) -> String {
     switch value {
-    case .complete: "扫描完成"; case .partial: "部分扫描"; case .denied: "无法访问"
-    case .canceled: "已取消"; case .limitReached: "达到扫描预算"
+    case .complete: "扫描完成"
+    case .partial: "部分扫描"
+    case .denied: "无法访问"
+    case .canceled: "已取消"
+    case .limitReached: "达到扫描预算"
     }
 }

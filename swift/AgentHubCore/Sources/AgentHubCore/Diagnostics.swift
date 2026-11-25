@@ -197,7 +197,7 @@ extension NetworkPurpose {
     var diagnosticCategory: DiagnosticCategory {
         switch self {
         case .hubAPI, .artifact: .api
-        case .gitHubAPI, .gitHubRaw: .import
+        case .gitHubAPI, .gitHubAuthenticatedAPI, .gitHubRaw: .import
         }
     }
 }

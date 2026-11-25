@@ -7,6 +7,8 @@ public enum HubLocalPreferences {
     public static let showsInspector = "hub.showsInspector"
     public static let showsSidebar = "hub.showsSidebar"
     public static let serviceURL = "hub.serviceURL"
+    public static let githubSyncEnabled = "hub.githubSync.enabled"
+    public static let githubSyncIntervalMinutes = "hub.githubSync.intervalMinutes"
 
     /// A base URL must not contain credentials or request-specific components.
     public static func validatedServiceURL(_ raw: String) -> URL? {

@@ -257,15 +257,13 @@ struct RevisionHistoryView: View {
 
             List(selection: $targetID) {
                 ForEach(orderedRevisions, id: \.id.raw) { revision in
-                    versionRow(revision)
+                    let selected = selectedTarget?.id.raw == revision.id.raw
+                    versionRow(revision, isSelected: selected)
                         .tag(revision.id.raw)
                         .listRowInsets(EdgeInsets(top: 4, leading: 8, bottom: 4, trailing: 8))
                         .listRowSeparator(.hidden)
-                        .listRowBackground(
-                            selectedTarget?.id.raw == revision.id.raw
-                                ? palette.selection
-                                : palette.surface
-                        )
+                        .listRowBackground(Color.clear)
+                        .background(HubClearTableSelectionHighlight())
                 }
             }
             .listStyle(.plain)
@@ -294,7 +292,7 @@ struct RevisionHistoryView: View {
         .background(palette.surface)
     }
 
-    private func versionRow(_ revision: Revision) -> some View {
+    private func versionRow(_ revision: Revision, isSelected: Bool) -> some View {
         VStack(alignment: .leading, spacing: 5) {
             HStack(spacing: 6) {
                 Text(shortID(revision.id.raw))
@@ -311,10 +309,22 @@ struct RevisionHistoryView: View {
                 .foregroundStyle(palette.secondaryText)
             Text(revision.baseRevisionId.map { "base \(shortID($0.raw))" } ?? "无基础版本")
                 .font(.caption2.monospaced())
-                .foregroundStyle(palette.secondaryText)
+                .foregroundStyle(palette.tertiaryText)
                 .lineLimit(1)
         }
-        .padding(.vertical, 5)
+        .padding(.horizontal, 10)
+        .padding(.vertical, 8)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background {
+            if isSelected {
+                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                    .fill(palette.isDark ? palette.elevatedSurface : palette.background)
+                    .overlay {
+                        RoundedRectangle(cornerRadius: 8, style: .continuous)
+                            .stroke(palette.accent.opacity(0.5), lineWidth: 1.5)
+                    }
+            }
+        }
         .accessibilityElement(children: .combine)
         .accessibilityLabel(versionRowAccessibility(revision))
         .accessibilityHint("选择后显示版本元数据和统一差异")

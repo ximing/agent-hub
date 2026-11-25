@@ -34,6 +34,8 @@ public final class AssetEditorModel {
     }
     /// GitHub skill root pasted into the skill editor. Import does not run until the button is used.
     public var githubSkillURL = ""
+    /// Canonical GitHub upstream URL captured from the latest successful GitHub import in this draft.
+    public private(set) var importedGitHubSourceURL: String?
     public var selectedSkillPath = "SKILL.md"
     public private(set) var skillIntakeMessage: String?
     @ObservationIgnored
@@ -390,6 +392,9 @@ public final class AssetEditorModel {
             }.filter { !$0.isEmpty }
             beginSave()
             do {
+                let upstreamSource: AssetSourceBody? = (kind == .skill ? importedGitHubSourceURL : nil).map {
+                    AssetSourceBody(name: GitHubSkillUpstreamSource.sourceName, externalId: $0)
+                }
                 let created = try await api.createAsset(
                     CreateAssetRequest(
                         kind: kind.rawValue,
@@ -398,7 +403,7 @@ public final class AssetEditorModel {
                         description: description.isEmpty ? nil : description,
                         tags: tags,
                         favorite: favorite,
-                        source: nil
+                        source: upstreamSource
                     ),
                     idempotencyKey: session.runtime.idempotencyKey()
                 )
@@ -594,6 +599,20 @@ public final class AssetEditorModel {
                 request: CreateRevisionRequest(baseRevisionId: base, content: contentToSave),
                 idempotencyKey: session.runtime.idempotencyKey()
             )
+            if editingSkill,
+               let canonicalURL = importedGitHubSourceURL,
+               asset?.source?.externalId != canonicalURL {
+                if let updatedAsset = try? await api.updateAsset(
+                    id: assetID,
+                    request: UpdateAssetRequest(source: .value(AssetSourceBody(
+                        name: GitHubSkillUpstreamSource.sourceName,
+                        externalId: canonicalURL
+                    ))),
+                    idempotencyKey: session.runtime.idempotencyKey()
+                ) {
+                    asset = updatedAsset
+                }
+            }
             activity?.record(action: "revision.create", summary: "新 Revision 已保存。", resourceID: revision.id.raw, outcome: .succeeded)
             guard requestID == request, self.assetID == assetID else {
                 endSave()
@@ -876,6 +895,7 @@ public final class AssetEditorModel {
         selectedSkillPath = "SKILL.md"
         skillIntakeMessage = nil
         githubSkillURL = ""
+        importedGitHubSourceURL = nil
     }
 
     private func failFetch(_ presented: PresentedFailure, preserving: Bool) {
@@ -968,6 +988,9 @@ public final class AssetEditorModel {
             let draft = try await read.value()
             guard intakeReads.isCurrent(read.id), requestID == request, githubSkillURL == url else { return }
             adoptImported(draft)
+            if case let .success(canonical) = GitHubSkillUpstreamSource.canonicalURL(from: url) {
+                importedGitHubSourceURL = canonical
+            }
         } catch {
             guard intakeReads.isCurrent(read.id), requestID == request, githubSkillURL == url,
                   !HubFailureMap.isCancellation(error) else { return }

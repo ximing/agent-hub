@@ -1,7 +1,7 @@
 import Foundation
 
 public enum NetworkPurpose: Sendable {
-    case hubAPI, gitHubAPI, gitHubRaw, artifact
+    case hubAPI, gitHubAPI, gitHubAuthenticatedAPI, gitHubRaw, artifact
 }
 
 /// Scheme, host and effective port form an origin; paths never grant redirect permission.
@@ -43,11 +43,17 @@ public struct NetworkSessionPolicy: Sendable {
         switch purpose {
         case .gitHubAPI where origin.host != "api.github.com" || origin.port != 443:
             throw HTTPTransportError.disallowedURL
+        case .gitHubAuthenticatedAPI where origin.scheme != "https" || origin.host != "api.github.com" || origin.port != 443:
+            throw HTTPTransportError.disallowedURL
         case .gitHubRaw where origin.host != "raw.githubusercontent.com" || origin.port != 443:
             throw HTTPTransportError.disallowedURL
         default: break
         }
-        return sanitized(request, stripsAuthorization: purpose != .hubAPI)
+        return sanitized(
+            request,
+            stripsAuthorization: purpose != .hubAPI && purpose != .gitHubAuthenticatedAPI,
+            stripsIdempotencyKey: purpose != .hubAPI
+        )
     }
 
     func redirect(_ request: URLRequest, from: URL, count: Int) throws -> URLRequest {
@@ -58,10 +64,19 @@ public struct NetworkSessionPolicy: Sendable {
               target.scheme == "https" || purpose == .hubAPI || allowsInsecureHTTPForTesting,
               source == target || allowedRedirectOrigins.contains(target)
         else { throw HTTPTransportError.redirectRejected }
-        return sanitized(request, stripsAuthorization: purpose != .hubAPI || source != target)
+        let allowsAuth = (purpose == .hubAPI || purpose == .gitHubAuthenticatedAPI) && source == target
+        return sanitized(
+            request,
+            stripsAuthorization: !allowsAuth,
+            stripsIdempotencyKey: purpose != .hubAPI || source != target
+        )
     }
 
-    private func sanitized(_ request: URLRequest, stripsAuthorization: Bool) -> URLRequest {
+    private func sanitized(
+        _ request: URLRequest,
+        stripsAuthorization: Bool,
+        stripsIdempotencyKey: Bool
+    ) -> URLRequest {
         var result = request
         // These sessions never use cookies or ambient credentials, including caller-supplied cookies.
         for header in ["Cookie", "Cookie2", "Proxy-Authorization"] {
@@ -69,6 +84,8 @@ public struct NetworkSessionPolicy: Sendable {
         }
         if stripsAuthorization {
             result.setValue(nil, forHTTPHeaderField: "Authorization")
+        }
+        if stripsIdempotencyKey {
             result.setValue(nil, forHTTPHeaderField: "Idempotency-Key")
         }
         return result
@@ -76,7 +93,7 @@ public struct NetworkSessionPolicy: Sendable {
 }
 
 /// URLSession may omit Authorization from its proposed redirect request, even on the same origin.
-/// Restore only the explicitly supplied Hub header while the chain stays on its initial origin.
+/// Restore only the explicitly supplied header while the chain stays on its initial origin.
 struct HTTPRedirectChain: Sendable {
     private let policy: NetworkSessionPolicy
     private let initialOrigin: HTTPOrigin?
@@ -86,7 +103,8 @@ struct HTTPRedirectChain: Sendable {
     init(policy: NetworkSessionPolicy, request: URLRequest) {
         self.policy = policy
         self.initialOrigin = request.url.flatMap(HTTPOrigin.init)
-        self.hubAuthorization = policy.purpose == .hubAPI ? request.value(forHTTPHeaderField: "Authorization") : nil
+        let retainsAuth = policy.purpose == .hubAPI || policy.purpose == .gitHubAuthenticatedAPI
+        self.hubAuthorization = retainsAuth ? request.value(forHTTPHeaderField: "Authorization") : nil
     }
 
     mutating func follow(_ request: URLRequest, from sourceURL: URL) throws -> URLRequest {

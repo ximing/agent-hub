@@ -1,10 +1,6 @@
-User revision: 白底、圆角、扁平化，不要拟物。
+Agent Hub macOS App Icon & Brand Mark (Obsidian AI Studio Edition)
 
-Built-in imagegen — final generation prompt:
-
-Create a minimal flat macOS application icon, one single icon, 1024x1024.
-A completely plain opaque WHITE rounded square centered in the canvas, 824x824, corner radius about 180, clean smooth edge, empty alpha transparent margin outside the square.
-Centered on the white tile: a single SOLID BLUE #2878F0 four-way hub emblem, about 530x530. It has four rounded lobes in the four diagonal quadrants, all connected by one wide central bridge, with a small diamond-shaped white hole at its exact center. Broad organic geometric arms, quarter-turn rotational symmetry. Smooth clean flat geometry, uniform solid fill.
-This is flat vector graphic design with only two solid colors: pure white and blue. All parts are two-dimensional with absolutely no shadows, no gradients, no material, no texture, no lighting, no outline or border.
-No text, no mockup, no other objects. Entire white rounded square is opaque. Outside it is perfectly empty transparent alpha with no halo, no blobs, no artifacts or stray pixels.
-Produce a pristine application icon asset, not a rendering or photo.
+- Canvas: 1024x1024 transparent PNG, Apple macOS continuous squircle tile (824x824, corner radius 185.4pt) with soft dock shadow.
+- Surface: Deep obsidian-indigo base (#1E2342 -> #13162B -> #0B0D1A) with centered electric indigo-violet AI aura (#6366F1 / #7C3AED), subtle cyan top-left rim light (#38BDF8), violet bottom-right depth (#A855F7), hairline orbital ring, and specular glass rim.
+- Emblem: Symmetric 4-way Agent Hub silhouette in pearl-white to periwinkle gradient (#FFFFFF -> #EEF2FF -> #C7D2FE) with a rounded-diamond center aperture framing a luminous 4-point AI spark (#67E8F9 -> #818CF8 -> #C084FC with white core).
+- Unified with `HubBrandMark` in `apps/macos/Sources/AgentHubAppUI/HubComponents.swift` and compiled to `apps/macos/Sources/AgentHubAppUI/Resources/AgentHub.icns` via `iconutil -c icns`.

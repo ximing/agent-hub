@@ -1,11 +1,11 @@
 import SwiftUI
 
-/// Tokens from docs/design/macos-app.html. Keep form geometry in one place.
+/// Core form & control metrics shared across Agent Hub.
 enum HubControlMetrics {
-    static let height: CGFloat = 29
-    static let radius: CGFloat = 6
-    static let font = Font.system(size: 12)
-    static let labelFont = Font.system(size: 11)
+    static let height: CGFloat = 30
+    static let radius: CGFloat = 7
+    static let font = Font.system(size: 12.5)
+    static let labelFont = Font.system(size: 11.5)
 }
 
 /// Installed on every application window, including inherited sheets.
@@ -31,17 +31,17 @@ struct HubInputStyle: TextFieldStyle {
             .textFieldStyle(.plain)
             .font(HubControlMetrics.font)
             .foregroundStyle(palette.text)
-            .padding(.horizontal, 8)
+            .padding(.horizontal, 10)
             .padding(.vertical, 6)
             .frame(minHeight: HubControlMetrics.height)
-            .background(palette.field, in: RoundedRectangle(cornerRadius: HubControlMetrics.radius))
+            .background(palette.field, in: RoundedRectangle(cornerRadius: HubControlMetrics.radius, style: .continuous))
             .overlay {
-                RoundedRectangle(cornerRadius: HubControlMetrics.radius)
+                RoundedRectangle(cornerRadius: HubControlMetrics.radius, style: .continuous)
                     .stroke(focused ? palette.focus : palette.separator, lineWidth: 1)
             }
             .overlay {
-                RoundedRectangle(cornerRadius: HubControlMetrics.radius + 1)
-                    .stroke(focused ? palette.focus.opacity(0.14) : .clear, lineWidth: 3)
+                RoundedRectangle(cornerRadius: HubControlMetrics.radius + 1, style: .continuous)
+                    .stroke(focused ? palette.focus.opacity(0.22) : .clear, lineWidth: 3)
             }
             .focused($focused)
             .focusEffectDisabled()
@@ -68,7 +68,11 @@ struct HubInput: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 5) {
-            if showsTitle { Text(title).font(HubControlMetrics.labelFont).foregroundStyle(palette.secondaryText) }
+            if showsTitle {
+                Text(title)
+                    .font(HubControlMetrics.labelFont.weight(.medium))
+                    .foregroundStyle(palette.secondaryText)
+            }
             TextField(title, text: $text, prompt: prompt, axis: axis)
                 .textFieldStyle(HubInputStyle())
                 .accessibilityLabel(title)
@@ -101,11 +105,11 @@ struct HubSelect<Value: Hashable>: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 5) {
             if showsTitle {
-                Text(title).font(HubControlMetrics.labelFont).foregroundStyle(palette.secondaryText)
+                Text(title)
+                    .font(HubControlMetrics.labelFont.weight(.medium))
+                    .foregroundStyle(palette.secondaryText)
             }
             Picker(title, selection: $selection) {
-                // A dynamically removed option or a manual ID must not silently
-                // select the first option or change the callers typed binding.
                 if !options.contains(where: { $0.value == selection }) {
                     Text("请选择").tag(selection).disabled(true)
                 }
@@ -161,16 +165,22 @@ struct HubTextArea: View {
 
     var body: some View {
         TextEditor(text: $text)
-            .font(.system(size: 12, design: .monospaced))
+            .font(.system(size: 12.5, design: .monospaced))
             .foregroundStyle(palette.text)
             .scrollContentBackground(.hidden)
-            .padding(8)
+            .padding(10)
             .frame(minHeight: minHeight)
-            .background(palette.field, in: RoundedRectangle(cornerRadius: HubControlMetrics.radius))
-            .overlay(RoundedRectangle(cornerRadius: HubControlMetrics.radius).stroke(focused ? palette.focus : palette.separator))
+            .background(palette.field, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+            .overlay {
+                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                    .stroke(focused ? palette.focus : palette.separator, lineWidth: 1)
+            }
+            .overlay {
+                RoundedRectangle(cornerRadius: 9, style: .continuous)
+                    .stroke(focused ? palette.focus.opacity(0.2) : .clear, lineWidth: 3)
+            }
             .focused($focused)
             .focusEffectDisabled()
             .opacity(enabled ? 1 : 0.45)
     }
 }
-

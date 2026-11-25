@@ -297,13 +297,20 @@ public enum GitHubSkillImporter {
 public struct GitHubHTTPSRepositorySource: GitHubRepositorySource {
     private let apiTransport: any BoundedHTTPTransport
     private let rawTransport: any BoundedHTTPTransport
+    private let bearerToken: String?
 
     public init(
-        apiTransport: any BoundedHTTPTransport = NetworkSessionFactory.makeBoundedTransport(purpose: .gitHubAPI),
-        rawTransport: any BoundedHTTPTransport = NetworkSessionFactory.makeBoundedTransport(purpose: .gitHubRaw)
+        apiTransport: (any BoundedHTTPTransport)? = nil,
+        rawTransport: (any BoundedHTTPTransport)? = nil,
+        bearerToken: String? = nil
     ) {
-        self.apiTransport = apiTransport
-        self.rawTransport = rawTransport
+        let normalizedToken = bearerToken?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let activeToken = (normalizedToken?.isEmpty == false) ? normalizedToken : nil
+        self.bearerToken = activeToken
+        self.apiTransport = apiTransport ?? NetworkSessionFactory.makeBoundedTransport(
+            purpose: activeToken == nil ? .gitHubAPI : .gitHubAuthenticatedAPI
+        )
+        self.rawTransport = rawTransport ?? NetworkSessionFactory.makeBoundedTransport(purpose: .gitHubRaw)
     }
 
     public func tree(owner: String, repo: String, ref: String) async throws -> [GitHubTreeEntry] {
@@ -313,7 +320,8 @@ public struct GitHubHTTPSRepositorySource: GitHubRepositorySource {
             queryItems: [URLQueryItem(name: "recursive", value: "1")]
         )
         let result = try await apiTransport.read(
-            githubRequest(url, accept: "application/vnd.github+json"), budget: .gitHubTree
+            githubRequest(url, accept: "application/vnd.github+json", bearerToken: bearerToken),
+            budget: .gitHubTree
         )
         let (data, http) = (result.data, result.response)
         guard http.statusCode == 200 else {
@@ -332,9 +340,26 @@ public struct GitHubHTTPSRepositorySource: GitHubRepositorySource {
     }
 
     public func blobText(owner: String, repo: String, ref: String, path: String) async throws -> String {
-        let segments = [owner, repo, ref] + path.split(separator: "/").map(String.init)
-        let url = try githubURL(host: "raw.githubusercontent.com", segments: segments, queryItems: [])
-        let result = try await rawTransport.read(githubRequest(url, accept: "*/*"), budget: .gitHubBlob)
+        let result: BoundedHTTPResponse
+        if let bearerToken {
+            let segments = ["repos", owner, repo, "contents"] + path.split(separator: "/").map(String.init)
+            let url = try githubURL(
+                host: "api.github.com",
+                segments: segments,
+                queryItems: [URLQueryItem(name: "ref", value: ref)]
+            )
+            result = try await apiTransport.read(
+                githubRequest(url, accept: "application/vnd.github.raw+json", bearerToken: bearerToken),
+                budget: .gitHubBlob
+            )
+        } else {
+            let segments = [owner, repo, ref] + path.split(separator: "/").map(String.init)
+            let url = try githubURL(host: "raw.githubusercontent.com", segments: segments, queryItems: [])
+            result = try await rawTransport.read(
+                githubRequest(url, accept: "*/*", bearerToken: nil),
+                budget: .gitHubBlob
+            )
+        }
         let (data, http) = (result.data, result.response)
         guard http.statusCode == 200 else {
             throw githubStatusError(kind: "blob", response: http, data: data)
@@ -350,16 +375,21 @@ public struct GitHubHTTPSRepositorySource: GitHubRepositorySource {
 }
 
 public struct LiveSkillPackageImporter: SkillPackageImporting {
-    public init() {}
+    private let tokenProvider: @Sendable () async -> String?
+
+    public init(tokenProvider: @escaping @Sendable () async -> String? = { nil }) {
+        self.tokenProvider = tokenProvider
+    }
 
     public func readLocalDirectory(url: URL) throws -> SkillPackageDraft {
         try LocalSkillDirectory.read(url: url)
     }
 
     public func importGitHub(urlString: String) async throws -> SkillPackageDraft {
-        try await GitHubSkillImporter.importPackage(
+        let token = await tokenProvider()
+        return try await GitHubSkillImporter.importPackage(
             urlString: urlString,
-            source: GitHubHTTPSRepositorySource()
+            source: GitHubHTTPSRepositorySource(bearerToken: token)
         )
     }
 }
@@ -815,11 +845,15 @@ private func githubURL(host: String, segments: [String], queryItems: [URLQueryIt
     return url
 }
 
-private func githubRequest(_ url: URL, accept: String) -> URLRequest {
+private func githubRequest(_ url: URL, accept: String, bearerToken: String?) -> URLRequest {
     var request = URLRequest(url: url)
     request.httpMethod = "GET"
     request.setValue("AgentHub", forHTTPHeaderField: "User-Agent")
     request.setValue(accept, forHTTPHeaderField: "Accept")
+    if let bearerToken, !bearerToken.isEmpty {
+        request.setValue("Bearer \(bearerToken)", forHTTPHeaderField: "Authorization")
+        request.setValue("2022-11-28", forHTTPHeaderField: "X-GitHub-Api-Version")
+    }
     return request
 }
 

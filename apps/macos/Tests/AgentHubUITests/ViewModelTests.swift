@@ -494,6 +494,7 @@ final class FakeHub: HubAPI {
     var loginRequests: [LoginRequest] = []
     var registerRequests: [LoginRequest] = []
     var createAssetResult: Result<Asset, Error> = .failure(HubClientError.transport("create asset not stubbed"))
+    var createAssetHandler: ((CreateAssetRequest) async throws -> Asset)?
     var createRevisionResult: Result<Revision, Error> = .failure(HubClientError.transport("create revision not stubbed"))
     var revisionRequests: [CreateRevisionRequest] = []
     var bindingResult: Result<Binding, Error> = .failure(HubClientError.transport("binding not stubbed"))
@@ -678,8 +679,8 @@ final class FakeHub: HubAPI {
     }
 
     func createAsset(_ request: CreateAssetRequest, idempotencyKey: String?) async throws -> Asset {
-        _ = request
         _ = idempotencyKey
+        if let createAssetHandler { return try await createAssetHandler(request) }
         return try createAssetResult.get()
     }
 

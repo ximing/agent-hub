@@ -324,6 +324,99 @@ final class BoundedHTTPTransportTests: XCTestCase, @unchecked Sendable {
         do { _ = try await source.blobText(owner: "owner", repo: "repo", ref: "main", path: "file"); XCTFail("cancel") }
         catch is CancellationError { }
     }
+
+    func testGitHubAuthenticatedSourceUsesBearerTokenAndContentsAPI() async throws {
+        let owner = UUID().uuidString
+        let treeURL = URL(string: "https://api.github.com/repos/\(owner)/private-repo/git/trees/main?recursive=1")!
+        let contentsURL = URL(string: "https://api.github.com/repos/\(owner)/private-repo/contents/skill/SKILL.md?ref=main")!
+        let rawURL = URL(string: "https://raw.githubusercontent.com/\(owner)/private-repo/main/skill/SKILL.md")!
+        let body = try JSONSerialization.data(withJSONObject: ["tree": [
+            ["path": "skill/SKILL.md", "mode": "100644", "type": "blob"]
+        ], "truncated": false])
+        let tree = BoundedStub(chunks: [body])
+        let contents = BoundedStub(chunks: [Data("---\nname: skill\ndescription: private sample\n---\nsecret body\n".utf8)])
+        let raw = BoundedStub(chunks: [Data("must-not-be-called".utf8)])
+        tree.install(at: treeURL)
+        contents.install(at: contentsURL)
+        raw.install(at: rawURL)
+        defer { tree.uninstall(treeURL); contents.uninstall(contentsURL); raw.uninstall(rawURL) }
+
+        let source = GitHubHTTPSRepositorySource(
+            apiTransport: transport(.gitHubAuthenticatedAPI),
+            rawTransport: transport(.gitHubRaw),
+            bearerToken: "  ghp_example_private_token  "
+        )
+        let draft = try await GitHubSkillImporter.importPackage(
+            urlString: "https://github.com/\(owner)/private-repo/tree/main/skill",
+            source: source
+        )
+        XCTAssertEqual(draft.files.map(\.relativePath), ["SKILL.md"])
+        XCTAssertEqual(draft.description, "private sample")
+        XCTAssertEqual(tree.requests.count, 1)
+        XCTAssertEqual(contents.requests.count, 1)
+        XCTAssertTrue(raw.requests.isEmpty, "Authenticated fetch must use api.github.com contents API, never raw.githubusercontent.com")
+
+        let treeReq = try XCTUnwrap(tree.requests.first)
+        XCTAssertEqual(treeReq.value(forHTTPHeaderField: "Authorization"), "Bearer ghp_example_private_token")
+        XCTAssertEqual(treeReq.value(forHTTPHeaderField: "Accept"), "application/vnd.github+json")
+        XCTAssertEqual(treeReq.value(forHTTPHeaderField: "X-GitHub-Api-Version"), "2022-11-28")
+
+        let contentsReq = try XCTUnwrap(contents.requests.first)
+        XCTAssertEqual(contentsReq.value(forHTTPHeaderField: "Authorization"), "Bearer ghp_example_private_token")
+        XCTAssertEqual(contentsReq.value(forHTTPHeaderField: "Accept"), "application/vnd.github.raw+json")
+        XCTAssertEqual(contentsReq.value(forHTTPHeaderField: "X-GitHub-Api-Version"), "2022-11-28")
+    }
+
+    func testGitHubAuthenticatedPurposeEnforcesOriginAndStripsNonAuthHeaders() async throws {
+        let authAPI = transport(.gitHubAuthenticatedAPI)
+        for disallowed in [
+            "http://api.github.com/repos/a/b",
+            "https://api.github.com:8443/repos/a/b",
+            "https://raw.githubusercontent.com/a/b/main/SKILL.md",
+            "https://evil.example.test/repos/a/b"
+        ] {
+            var req = URLRequest(url: URL(string: disallowed)!)
+            req.setValue("Bearer ghp_token", forHTTPHeaderField: "Authorization")
+            do {
+                _ = try await authAPI.read(req, budget: .init(maxBytes: 10))
+                XCTFail("disallowed URL \(disallowed) must be rejected")
+            } catch let error as HTTPTransportError {
+                XCTAssertEqual(error, .disallowedURL)
+            }
+        }
+
+        let stub = BoundedStub(chunks: [Data("{}".utf8)])
+        let url = stub.install(host: "api.github.com")
+        defer { stub.uninstall(url) }
+        var req = URLRequest(url: url)
+        req.setValue("Bearer ghp_token", forHTTPHeaderField: "Authorization")
+        req.setValue("idem-1", forHTTPHeaderField: "Idempotency-Key")
+        req.setValue("cookie=1", forHTTPHeaderField: "Cookie")
+        req.setValue("proxy-secret", forHTTPHeaderField: "Proxy-Authorization")
+        _ = try await authAPI.read(req, budget: .init(maxBytes: 10))
+        let sent = try XCTUnwrap(stub.requests.first)
+        XCTAssertEqual(sent.value(forHTTPHeaderField: "Authorization"), "Bearer ghp_token")
+        XCTAssertNil(sent.value(forHTTPHeaderField: "Idempotency-Key"))
+        XCTAssertNil(sent.value(forHTTPHeaderField: "Cookie"))
+        XCTAssertNil(sent.value(forHTTPHeaderField: "Proxy-Authorization"))
+
+        // Verify redirect policy retains auth only on same origin and strips it on cross-origin redirects.
+        let allowedOther = HTTPOrigin(URL(string: "https://objects.githubusercontent.com")!)!
+        let policy = NetworkSessionPolicy(purpose: .gitHubAuthenticatedAPI, allowedRedirectOrigins: [allowedOther])
+        var initial = URLRequest(url: URL(string: "https://api.github.com/repos/a/b")!)
+        initial.setValue("Bearer ghp_token", forHTTPHeaderField: "Authorization")
+        var chain = HTTPRedirectChain(policy: policy, request: initial)
+        let sameOrigin = try chain.follow(
+            URLRequest(url: URL(string: "https://api.github.com/repositories/123")!),
+            from: initial.url!
+        )
+        XCTAssertEqual(sameOrigin.value(forHTTPHeaderField: "Authorization"), "Bearer ghp_token")
+        let crossOrigin = try chain.follow(
+            URLRequest(url: URL(string: "https://objects.githubusercontent.com/blob/123")!),
+            from: sameOrigin.url!
+        )
+        XCTAssertNil(crossOrigin.value(forHTTPHeaderField: "Authorization"))
+    }
 }
 
 private struct CancelledTransport: HTTPTransport {

@@ -6,10 +6,14 @@ import SwiftUI
 /// Managed records and the two inventory projections remain local, even when the cloud is unavailable.
 struct InstalledAssetsView: View {
     @Environment(\.hubPalette) private var palette
+    @Environment(\.hubTitlebarLeadingInset) private var titlebarLeadingInset
     var model: AppModel
     var inventory: LocalInventoryModel
     var initialAgentView = false
+    var showsSidebar = true
+    var onToggleSidebar: (() -> Void)? = nil
     var openLibrary: () -> Void
+    var onSelectAgentView: ((Bool) -> Void)? = nil
     @State private var view = InstalledViewMode.managed
     @State private var query = ""
     @State private var product = "all"
@@ -17,91 +21,373 @@ struct InstalledAssetsView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            HStack {
-                Text("已安装").font(.title2.weight(.semibold))
-                Spacer()
-                Picker("查看", selection: $view) {
-                    Text("Agent Hub 安装").tag(InstalledViewMode.managed)
-                    Text("本机全部").tag(InstalledViewMode.local)
-                    Text("按 Agent").tag(InstalledViewMode.agents)
-                }.pickerStyle(.segmented).frame(maxWidth: 450)
-            }.padding(16).background(palette.surface)
-            Divider()
-            if view == .managed { managedContent }
-            else {
-                LocalInventoryView(inventory: inventory, agentView: view == .agents,
-                    navigate: { view = $0 ? .agents : .local })
+            topHeader
+            HubDivider()
+            if view == .managed {
+                managedContent
+            } else {
+                LocalInventoryView(
+                    inventory: inventory,
+                    agentView: view == .agents,
+                    navigate: { view = $0 ? .agents : .local }
+                )
             }
         }
         .background(palette.background)
-        .task { view = initialAgentView ? .agents : .managed; await model.installations.refreshRecords() }
-        .onChange(of: initialAgentView) { _, value in view = value ? .agents : .managed }
+        .task {
+            view = initialAgentView ? .agents : .managed
+            await model.installations.refreshRecords()
+            await inventory.refreshIfNeeded()
+        }
+        .onChange(of: initialAgentView) { _, value in
+            if value, view != .agents {
+                view = .agents
+            } else if !value, view == .agents {
+                view = .managed
+            }
+        }
+        .onChange(of: view) { _, newValue in
+            onSelectAgentView?(newValue == .agents)
+        }
     }
 
+    private var topHeader: some View {
+        HStack(alignment: .center, spacing: 12) {
+            if !showsSidebar, let onToggleSidebar {
+                Button(action: onToggleSidebar) {
+                    Image(systemName: "sidebar.left")
+                        .font(.system(size: 13.5, weight: .medium))
+                }
+                .buttonStyle(HubToolbarButtonStyle())
+                .help("显示侧边栏")
+                .accessibilityLabel("显示或隐藏 Source List")
+            }
+
+            HStack(spacing: 10) {
+                HubKindIcon(
+                    systemImage: view == .agents ? "cpu" : "internaldrive",
+                    tint: view == .managed ? palette.success : (view == .agents ? palette.info : palette.accent),
+                    surface: view == .managed ? palette.successSurface : (view == .agents ? palette.infoSurface : palette.selection),
+                    size: 30
+                )
+                VStack(alignment: .leading, spacing: 1.5) {
+                    Text(headerTitle)
+                        .font(.system(size: 15, weight: .bold))
+                        .foregroundStyle(palette.text)
+                    Text(headerSubtitle)
+                        .font(.system(size: 11))
+                        .foregroundStyle(palette.secondaryText)
+                        .lineLimit(1)
+                }
+            }
+
+            Spacer(minLength: 8)
+
+            HubPillTabs(
+                selection: $view,
+                items: [
+                    ("Agent Hub 托管", .managed, model.installations.records.count, "checkmark.seal"),
+                    ("本机全部", .local, inventory.snapshot?.assets.count, "macbook"),
+                    ("按 Agent", .agents, inventory.profiles.count, "cpu"),
+                ]
+            )
+        }
+        .padding(.leading, showsSidebar ? 20 : (titlebarLeadingInset > 0 ? titlebarLeadingInset : 14))
+        .padding(.trailing, 20)
+        .frame(height: HubLayout.topBarHeight)
+        .background {
+            ZStack {
+                palette.surface
+                HubWindowDragArea()
+            }
+        }
+    }
+
+    private var headerTitle: String {
+        switch view {
+        case .managed: "已安装"
+        case .local: "此 Mac 全部资产"
+        case .agents: "按 Agent 查看"
+        }
+    }
+
+    private var headerSubtitle: String {
+        switch view {
+        case .managed: "由 Agent Hub 校验安装并跟踪更新的本机资产"
+        case .local: "统一盘点本机各 Agent 目录中的托管与手工资产"
+        case .agents: "按 Claude、Codex、Grok、Antigravity 配置目录检查读取入口"
+        }
+    }
+
+    // MARK: - Managed Installations Tab
+
     private var managedContent: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            HStack(spacing: 12) {
-                TextField("搜索已安装资产或项目", text: $query).textFieldStyle(.roundedBorder)
-                    .frame(maxWidth: 360)
-                Picker("Agent", selection: $product) {
-                    Text("所有 Agent").tag("all")
-                    ForEach(LocalAgentProduct.allCases, id: \.self) { Text($0.displayName).tag($0.rawValue) }
-                }.frame(maxWidth: 170)
-                Picker("范围", selection: $scope) {
-                    Text("所有范围").tag("all")
-                    Text("全局").tag("global")
-                    Text("项目").tag("project")
-                }.frame(maxWidth: 160)
-                Spacer()
-                Button("检查更新") { Task { await model.installations.checkForUpdates() } }
-                    .disabled(!model.session.authenticated || model.installations.isBusy)
-            }.padding(16)
-            if !model.installations.status.isEmpty {
-                HStack {
-                    if model.installations.isBusy { ProgressView().controlSize(.small) }
-                    Text(model.installations.status).font(.callout)
-                }.padding(.horizontal, 16).padding(.bottom, 10)
-            }
-            if let failure = model.installations.failure {
-                HubErrorBanner(failure: failure).padding(.horizontal, 16).padding(.bottom, 10)
-            }
-            if model.installations.records.isEmpty {
-                HubEmptyState(systemImage: "arrow.down.to.line", title: "从资产库安装到此 Mac",
-                    message: "选择资产、Agent 和全局或项目范围。手工及其他工具安装的资产可在“本机全部”查看。") {
-                    Button("打开资产库", action: openLibrary)
-                        .buttonStyle(HubActionButtonStyle(role: .primary))
-                }.frame(maxWidth: .infinity, maxHeight: .infinity)
-            } else {
-                ScrollView {
-                    LazyVStack(alignment: .leading, spacing: 0) {
-                        ForEach(filteredRecords) { record in
-                            VStack(alignment: .leading, spacing: 6) {
-                                ManagedInstallationRow(record: record, installations: model.installations)
-                                Button("查看本机读取入口") {
-                                    Task {
-                                        await inventory.refresh()
-                                        inventory.query = ""; inventory.projectFilter = "all"
-                                        inventory.kindFilter = "all"; inventory.sourceFilter = "all"
-                                        inventory.statusFilter = "all"; inventory.selectedProfileID = nil
-                                        guard let instance = inventory.snapshot?.instances.first(where: {
-                                            $0.entityURL.standardizedFileURL.path == record.entityURL.standardizedFileURL.path
-                                        }) else { view = .local; return }
-                                        inventory.selectAsset(id: instance.assetID, instanceID: instance.id)
-                                        view = .local
-                                    }
-                                }.buttonStyle(.link).font(.caption).padding(.horizontal, 16)
-                            }.padding(.vertical, 12)
-                            Divider()
+        let records = model.installations.records
+        let autoUpdateCount = records.filter(\.automaticUpdates).count
+        let coveredProducts = Set(records.map(\.product))
+        let attentionCount = records.filter {
+            let state = model.installations.localStates[$0.id] ?? .unknown
+            return state == .modified || state == .missing || state == .unreadable
+        }.count
+
+        return VStack(alignment: .leading, spacing: 0) {
+            if !records.isEmpty {
+                // KPI summary strip
+                HStack(spacing: 12) {
+                    HubMetricCard(
+                        title: "托管安装",
+                        value: "\(records.count)",
+                        subtitle: "全局 \(globalRecords.count) · 项目 \(projectRecords.count)",
+                        systemImage: "arrow.down.to.line.compact",
+                        tint: palette.accent
+                    )
+                    HubMetricCard(
+                        title: "自动更新",
+                        value: "\(autoUpdateCount)",
+                        subtitle: autoUpdateCount == records.count ? "全部跟随最新" : "固定版本 \(records.count - autoUpdateCount) 项",
+                        systemImage: "arrow.triangle.2.circlepath",
+                        tint: palette.info
+                    )
+                    HubMetricCard(
+                        title: "覆盖 Agent",
+                        value: "\(coveredProducts.count)",
+                        subtitle: coveredProducts.map(\.displayName).sorted().joined(separator: " · "),
+                        systemImage: "cpu",
+                        tint: palette.kindTint(.skill)
+                    )
+                    HubMetricCard(
+                        title: "文件状态",
+                        value: attentionCount == 0 ? "正常" : "\(attentionCount) 项异常",
+                        subtitle: attentionCount == 0 ? "本机校验一致" : "需要查看本机改动或缺失",
+                        systemImage: attentionCount == 0 ? "checkmark.shield.fill" : "exclamationmark.triangle.fill",
+                        tint: attentionCount == 0 ? palette.success : palette.warning
+                    )
+                }
+                .padding(.horizontal, 20)
+                .padding(.top, 16)
+                .padding(.bottom, 12)
+
+                // Filter & Actions Bar
+                HStack(spacing: 10) {
+                    HubSearchField(placeholder: "搜索资产名称、项目或路径…", text: $query)
+                        .frame(maxWidth: 280)
+
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: 6) {
+                            HubFilterChip(
+                                title: "全部 Agent",
+                                isSelected: product == "all",
+                                count: records.count
+                            ) { product = "all" }
+
+                            ForEach(LocalAgentProduct.allCases, id: \.self) { agent in
+                                let count = records.filter { $0.product == agent }.count
+                                HubFilterChip(
+                                    title: agent.displayName,
+                                    isSelected: product == agent.rawValue,
+                                    agentProduct: agent,
+                                    count: count > 0 ? count : nil
+                                ) { product = agent.rawValue }
+                            }
                         }
-                        if filteredRecords.isEmpty {
-                            Text("没有匹配的安装记录。").foregroundStyle(palette.secondaryText).padding(20)
+                    }
+
+                    Spacer(minLength: 6)
+
+                    HStack(spacing: 4) {
+                        scopeFilterButton("全部", value: "all")
+                        scopeFilterButton("全局", value: "global")
+                        scopeFilterButton("项目", value: "project")
+                    }
+                    .padding(3)
+                    .background(palette.subtleSurface, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                    .overlay {
+                        RoundedRectangle(cornerRadius: 8, style: .continuous)
+                            .stroke(palette.separator, lineWidth: 1)
+                    }
+
+                    HubAction(
+                        title: model.installations.isBusy ? "检查中…" : "检查更新",
+                        label: "检查已安装资产更新",
+                        enabled: model.session.authenticated && !model.installations.isBusy,
+                        role: .secondary,
+                        systemImage: "arrow.triangle.2.circlepath"
+                    ) {
+                        Task { await model.installations.checkForUpdates() }
+                    }
+                }
+                .padding(.horizontal, 20)
+                .padding(.bottom, 12)
+
+                HubDivider()
+            }
+
+            if !model.installations.status.isEmpty {
+                HStack(spacing: 8) {
+                    if model.installations.isBusy { ProgressView().controlSize(.small) }
+                    Image(systemName: "info.circle.fill")
+                        .font(.system(size: 12))
+                        .foregroundStyle(palette.info)
+                    Text(model.installations.status)
+                        .font(.system(size: 12))
+                        .foregroundStyle(palette.text)
+                    Spacer()
+                }
+                .padding(.horizontal, 20)
+                .padding(.vertical, 9)
+                .background(palette.infoSurface)
+                .overlay(alignment: .bottom) { HubDivider() }
+            }
+
+            if let failure = model.installations.failure {
+                HubErrorBanner(failure: failure)
+                    .padding(.horizontal, 20)
+                    .padding(.top, 12)
+            }
+
+            if records.isEmpty {
+                HubEmptyState(
+                    systemImage: "arrow.down.to.line.circle",
+                    title: "尚未通过 Agent Hub 安装资产",
+                    message: "前往资产库选择一个 Skill，指定 Claude、Codex、Grok 或 Antigravity 及全局或项目范围即可安装。手工安装的其他本机资产可在上方「本机全部」查看。"
+                ) {
+                    HStack(spacing: 10) {
+                        HubAction(title: "前往 Skill 资产库", label: "打开 Skill 资产库", systemImage: "sparkles") {
+                            openLibrary()
+                        }
+                        HubAction(title: "查看本机全部资产", label: "切换到本机全部视图", role: .secondary, systemImage: "macbook") {
+                            view = .local
                         }
                     }
                 }
-                Text("安装记录来自此 Mac；文件状态以最近一次检查为准。")
-                    .font(.caption).foregroundStyle(palette.secondaryText).padding(12)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else if filteredRecords.isEmpty {
+                HubEmptyState(
+                    systemImage: "magnifyingglass",
+                    title: "没有匹配的安装记录",
+                    message: "调整搜索关键词、Agent 或范围筛选以查看其他已安装资产。"
+                ) {
+                    HubAction(title: "重置筛选", label: "清除所有筛选条件", role: .secondary) {
+                        query = ""
+                        product = "all"
+                        scope = "all"
+                    }
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else {
+                ScrollView {
+                    LazyVStack(alignment: .leading, spacing: 18) {
+                        let globalFiltered = filteredRecords.filter { $0.projectDirectory == nil }
+                        let projectFiltered = filteredRecords.filter { $0.projectDirectory != nil }
+
+                        if !globalFiltered.isEmpty {
+                            installationGroup(
+                                title: "全局安装",
+                                subtitle: "对当前 macOS 用户的所有会话可见",
+                                systemImage: "globe",
+                                tint: palette.info,
+                                records: globalFiltered
+                            )
+                        }
+
+                        if !projectFiltered.isEmpty {
+                            installationGroup(
+                                title: "项目安装",
+                                subtitle: "仅作用于指定项目目录",
+                                systemImage: "folder.fill",
+                                tint: palette.warning,
+                                records: projectFiltered
+                            )
+                        }
+                    }
+                    .padding(20)
+                }
             }
         }
+    }
+
+    private func installationGroup(
+        title: String,
+        subtitle: String,
+        systemImage: String,
+        tint: Color,
+        records: [ManagedInstallationRecord]
+    ) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 8) {
+                Image(systemName: systemImage)
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(tint)
+                Text(title)
+                    .font(.system(size: 13, weight: .bold))
+                    .foregroundStyle(palette.text)
+                Text("\(records.count)")
+                    .font(.system(size: 10.5, weight: .semibold, design: .rounded))
+                    .foregroundStyle(tint)
+                    .padding(.horizontal, 6.5)
+                    .padding(.vertical, 1.5)
+                    .background(tint.opacity(palette.isDark ? 0.18 : 0.12), in: Capsule())
+                Text("· \(subtitle)")
+                    .font(.system(size: 11.5))
+                    .foregroundStyle(palette.tertiaryText)
+                Spacer()
+            }
+
+            VStack(spacing: 10) {
+                ForEach(records) { record in
+                    ManagedInstallationRow(
+                        record: record,
+                        installations: model.installations,
+                        openLocalEntry: {
+                            openLocalInventoryEntry(for: record)
+                        }
+                    )
+                }
+            }
+        }
+    }
+
+    private func scopeFilterButton(_ title: String, value: String) -> some View {
+        let selected = scope == value
+        return Button {
+            scope = value
+        } label: {
+            Text(title)
+                .font(.system(size: 11, weight: selected ? .semibold : .medium))
+                .foregroundStyle(selected ? palette.text : palette.secondaryText)
+                .padding(.horizontal, 9)
+                .padding(.vertical, 4)
+                .background(selected ? palette.elevatedSurface : Color.clear, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+        }
+        .buttonStyle(.plain)
+    }
+
+    private func openLocalInventoryEntry(for record: ManagedInstallationRecord) {
+        Task {
+            await inventory.refresh()
+            inventory.query = ""
+            inventory.projectFilter = "all"
+            inventory.kindFilter = "all"
+            inventory.sourceFilter = "all"
+            inventory.statusFilter = "all"
+            inventory.selectedProfileID = nil
+            guard let instance = inventory.snapshot?.instances.first(where: {
+                $0.entityURL.standardizedFileURL.path == record.entityURL.standardizedFileURL.path
+            }) else {
+                view = .local
+                return
+            }
+            inventory.selectAsset(id: instance.assetID, instanceID: instance.id)
+            view = .local
+        }
+    }
+
+    private var globalRecords: [ManagedInstallationRecord] {
+        model.installations.records.filter { $0.projectDirectory == nil }
+    }
+
+    private var projectRecords: [ManagedInstallationRecord] {
+        model.installations.records.filter { $0.projectDirectory != nil }
     }
 
     private var filteredRecords: [ManagedInstallationRecord] {
@@ -109,60 +395,159 @@ struct InstalledAssetsView: View {
             (product == "all" || record.product.rawValue == product) &&
             (scope == "all" || (scope == "global" ? record.projectDirectory == nil : record.projectDirectory != nil)) &&
             (query.isEmpty || record.assetName.localizedCaseInsensitiveContains(query) ||
-                record.entityURL.path.localizedCaseInsensitiveContains(query))
+                record.entityURL.path.localizedCaseInsensitiveContains(query) ||
+                (record.projectDirectory?.lastPathComponent.localizedCaseInsensitiveContains(query) ?? false))
         }
     }
 }
 
 private enum InstalledViewMode { case managed, local, agents }
 
+/// Elevated card representing one managed installation on this Mac.
 struct ManagedInstallationRow: View {
     @Environment(\.hubPalette) private var palette
+    @State private var copiedPath = false
     var record: ManagedInstallationRecord
     var installations: InstallationModel
+    var openLocalEntry: (() -> Void)? = nil
 
     private var localState: InstallationLocalState { installations.localStates[record.id] ?? .unknown }
-    private var localStateTitle: String {
+
+    private var localStateInfo: (title: String, tone: HubBadgeTone, symbol: String) {
         switch localState {
-        case .present: "文件已确认"
-        case .modified: "本机有修改"
-        case .missing: "文件缺失"
-        case .unreadable: "无法读取"
-        case .unknown: "待检查"
+        case .present: ("文件已确认", .success, "checkmark.circle.fill")
+        case .modified: ("本机有修改", .warning, "pencil.circle.fill")
+        case .missing: ("文件缺失", .error, "exclamationmark.triangle.fill")
+        case .unreadable: ("无法读取", .error, "lock.slash.fill")
+        case .unknown: ("待检查", .neutral, "questionmark.circle")
         }
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 9) {
-            HStack(alignment: .top) {
-                VStack(alignment: .leading, spacing: 5) {
-                    HStack {
-                        Text(record.assetName).font(.headline)
-                        Text(localStateTitle).font(.caption)
-                            .foregroundStyle(localState == .present ? palette.success : palette.warning)
+        let state = localStateInfo
+        VStack(alignment: .leading, spacing: 11) {
+            HStack(alignment: .top, spacing: 12) {
+                HubAgentIconTile(product: record.product, size: 36)
+
+                VStack(alignment: .leading, spacing: 6) {
+                    HStack(spacing: 8) {
+                        Text(record.assetName)
+                            .font(.system(size: 14, weight: .semibold))
+                            .foregroundStyle(palette.text)
+                        HubBadge(title: state.title, tone: state.tone, systemImage: state.symbol)
                     }
-                    Text("\(record.product.displayName) · \(record.projectDirectory.map { "项目：" + $0.lastPathComponent } ?? "全局")")
-                        .font(.callout).foregroundStyle(palette.secondaryText)
+
+                    HStack(spacing: 6) {
+                        HubAgentChip(product: record.product, compact: true)
+                        HubScopeChip(projectName: record.projectDirectory?.lastPathComponent)
+                        HubBadge(
+                            title: "v \(record.revisionID.prefix(8))",
+                            tone: .neutral,
+                            showsDot: false
+                        )
+                        HubBadge(
+                            title: record.automaticUpdates ? "跟随新版本" : "固定版本",
+                            tone: record.automaticUpdates ? .info : .neutral,
+                            systemImage: record.automaticUpdates ? "arrow.triangle.2.circlepath" : "pin.fill"
+                        )
+                    }
                 }
-                Spacer()
-                Toggle("自动更新", isOn: SwiftUI.Binding(
-                    get: { record.automaticUpdates },
-                    set: { enabled in Task { await installations.setAutomaticUpdates(recordID: record.id, enabled: enabled) } }
-                )).toggleStyle(.switch).controlSize(.small)
+
+                Spacer(minLength: 8)
+
+                HStack(spacing: 8) {
+                    Text("自动更新")
+                        .font(.system(size: 11.5, weight: .medium))
+                        .foregroundStyle(palette.secondaryText)
+                    Toggle("自动更新", isOn: SwiftUI.Binding(
+                        get: { record.automaticUpdates },
+                        set: { enabled in Task { await installations.setAutomaticUpdates(recordID: record.id, enabled: enabled) } }
+                    ))
+                    .labelsHidden()
+                    .toggleStyle(.switch)
+                    .controlSize(.small)
                     .disabled(installations.isBusy || !installations.canManage(record: record))
-                    .frame(maxWidth: 140)
+                }
+                .padding(.horizontal, 10)
+                .padding(.vertical, 6)
+                .background(palette.subtleSurface.opacity(0.65), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
             }
-            HStack(spacing: 12) {
-                Text("版本 \(record.revisionID.prefix(8))")
-                Text(record.automaticUpdates ? "跟随新版本" : "固定版本")
-                if let status = installations.recordStatuses[record.id] { Text(status) }
-            }.font(.caption).foregroundStyle(palette.secondaryText)
-            HStack {
-                Text(record.entityURL.path).font(.caption).textSelection(.enabled)
-                Spacer()
-                Button("在 Finder 中显示") { NSWorkspace.shared.activateFileViewerSelecting([record.entityURL]) }
-                    .buttonStyle(.link).font(.caption)
+
+            if let status = installations.recordStatuses[record.id], !status.isEmpty {
+                HStack(spacing: 6) {
+                    Image(systemName: "info.circle")
+                        .font(.system(size: 11))
+                        .foregroundStyle(palette.info)
+                    Text(status)
+                        .font(.system(size: 11.5))
+                        .foregroundStyle(palette.secondaryText)
+                }
+                .padding(.horizontal, 10)
+                .padding(.vertical, 6)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(palette.infoSurface, in: RoundedRectangle(cornerRadius: 7, style: .continuous))
             }
-        }.padding(.horizontal, 16)
+
+            // Path & quick actions bar
+            HStack(spacing: 10) {
+                Image(systemName: "folder")
+                    .font(.system(size: 11))
+                    .foregroundStyle(palette.tertiaryText)
+                Text(abbreviatedHomePath(record.entityURL.path))
+                    .font(.system(size: 11.5, design: .monospaced))
+                    .foregroundStyle(palette.secondaryText)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                    .textSelection(.enabled)
+                    .help(record.entityURL.path)
+
+                Spacer(minLength: 8)
+
+                Button {
+                    pasteCopiedText(record.entityURL.path)
+                    copiedPath = true
+                    Task {
+                        try? await Task.sleep(for: .seconds(1.5))
+                        copiedPath = false
+                    }
+                } label: {
+                    Label(copiedPath ? "已复制" : "复制路径", systemImage: copiedPath ? "checkmark" : "doc.on.doc")
+                        .font(.system(size: 11, weight: .medium))
+                        .foregroundStyle(copiedPath ? palette.success : palette.secondaryText)
+                }
+                .buttonStyle(.plain)
+
+                Button {
+                    NSWorkspace.shared.activateFileViewerSelecting([record.entityURL])
+                } label: {
+                    Label("Finder", systemImage: "arrow.up.forward.square")
+                        .font(.system(size: 11, weight: .medium))
+                        .foregroundStyle(palette.secondaryText)
+                }
+                .buttonStyle(.plain)
+
+                if let openLocalEntry {
+                    Button(action: openLocalEntry) {
+                        Label("读取入口", systemImage: "scope")
+                            .font(.system(size: 11, weight: .medium))
+                            .foregroundStyle(palette.accent)
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+            .padding(.horizontal, 10)
+            .padding(.vertical, 7)
+            .background(palette.field, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+            .overlay {
+                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                    .stroke(palette.separator.opacity(0.8), lineWidth: 1)
+            }
+        }
+        .padding(14)
+        .background(palette.surface, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .overlay {
+            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                .stroke(palette.separator, lineWidth: 1)
+        }
     }
 }

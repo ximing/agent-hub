@@ -13,6 +13,15 @@ func kindTitle(_ kind: AssetKind) -> String {
     }
 }
 
+func kindShortTitle(_ kind: AssetKind) -> String {
+    switch kind {
+    case .command: return "Command"
+    case .skill: return "Skill"
+    case .prompt: return "Prompt"
+    case .rule: return "Rule"
+    }
+}
+
 @MainActor
 func selectAssetKind(_ kind: AssetKind, model: AppModel, shell: HubShellState) {
     prepareDraftTransitions(model: model, shell: shell)
@@ -114,14 +123,13 @@ func saveAssetDraft(model: AppModel, shell: HubShellState) async {
     if let revision {
         shell.saveStatus = "已创建不可变版本 \(revision.id.raw)。未安装。"
     } else {
-        // AssetEditorModel preserves the draft and original base on failure,
-        // including a stale-Head conflict. Never blindly retry the mutation.
         shell.saveFailure = model.editor.failure
     }
 }
 
 struct MainView: View {
     @Environment(\.hubPalette) private var palette
+    @Environment(\.hubTitlebarLeadingInset) private var titlebarLeadingInset
     @Environment(\.openSettings) private var openSettings
     @FocusState private var searchFocus: HubFieldFocus?
     @AppStorage(HubLocalPreferences.showsSidebar) private var showsSidebar = true
@@ -132,49 +140,73 @@ struct MainView: View {
 
     var body: some View {
         VStack(spacing: 0) {
+            HSplitView {
+                if showsSidebar {
+                    sourceList
+                        .modifier(HubIntegratedTitlebarTopEdge())
+                        .frame(minWidth: 224, idealWidth: 234, maxWidth: 268)
+                }
+                if isLocalDestination {
+                    InstalledAssetsView(
+                        model: model,
+                        inventory: shell.inventory,
+                        initialAgentView: shell.destination == .agents,
+                        showsSidebar: showsSidebar,
+                        onToggleSidebar: { showsSidebar.toggle() },
+                        openLibrary: { selectAssetKind(.skill, model: model, shell: shell) },
+                        onSelectAgentView: { isAgents in
+                            let target: HubDestination = isAgents ? .agents : .localAssets
+                            if shell.destination != target {
+                                shell.destination = target
+                            }
+                        }
+                    )
+                    .modifier(HubIntegratedTitlebarTopEdge())
+                    .frame(minWidth: 850, maxWidth: .infinity)
+                } else if shell.destination == .account || !model.session.authenticated {
+                    accountContent
+                        .modifier(HubIntegratedTitlebarTopEdge())
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                } else {
+                    contextColumn
+                        .modifier(HubIntegratedTitlebarTopEdge())
+                        .frame(minWidth: 292, idealWidth: 304, maxWidth: 390)
+                    detailColumn
+                        .modifier(HubIntegratedTitlebarTopEdge())
+                        .frame(minWidth: 420, maxWidth: .infinity)
+                        .layoutPriority(1)
+                    if shell.showsInspector {
+                        inspectorContent
+                            .modifier(HubIntegratedTitlebarTopEdge())
+                            .frame(minWidth: 272, idealWidth: 280, maxWidth: 360)
+                    }
+                }
+            }
+            .modifier(HubIntegratedTitlebarTopEdge())
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .layoutPriority(1)
+
             if model.session.authenticated, model.session.persistence == .notPersisted {
                 HStack(spacing: 12) {
-                    Label("本次登录可用，尚未保存登录状态。", systemImage: "key.horizontal")
+                    Image(systemName: "key.horizontal.fill")
+                        .foregroundStyle(palette.warning)
+                    Text("本次登录可用，尚未保存登录状态。")
+                        .font(.callout)
                     Spacer()
                     Button("重试保存") { Task { await model.session.retryCredentialSave() } }
                         .disabled(!model.session.canRetryCredentialSave)
                     Button("连接与账户…") { openSettings() }
                 }
-                .font(.callout).padding(10).background(palette.warningSurface)
+                .padding(.horizontal, 16)
+                .padding(.vertical, 9)
+                .background(palette.warningSurface)
+                .overlay(alignment: .top) { Divider().overlay(palette.separator) }
             }
-            HSplitView {
-                if showsSidebar {
-                    sourceList
-                        .frame(minWidth: 205, idealWidth: 205, maxWidth: 250)
-                }
-                if isLocalDestination {
-                    InstalledAssetsView(model: model, inventory: shell.inventory,
-                        initialAgentView: shell.destination == .agents,
-                        openLibrary: { selectAssetKind(.skill, model: model, shell: shell) })
-                        .frame(minWidth: 850, maxWidth: .infinity)
-                } else if shell.destination == .account || !model.session.authenticated {
-                    accountContent
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
-                } else {
-                    contextColumn
-                        .frame(minWidth: 282, idealWidth: 282, maxWidth: 380)
-                    detailColumn
-                        .frame(minWidth: 390, maxWidth: .infinity)
-                        .layoutPriority(1)
-                    if shell.showsInspector {
-                        inspectorContent
-                            .frame(minWidth: 264, idealWidth: 264, maxWidth: 360)
-                    }
-                }
-            }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .layoutPriority(1)
 
             statusBar
         }
+        .modifier(HubIntegratedTitlebarTopEdge())
         .tint(palette.accent)
-        .toolbar { toolbarContent }
-        .modifier(HubCustomToolbarTitle())
         .sheet(isPresented: Bindable(shell).presentsPromptUse) {
             PromptUseSheet(model: model)
         }
@@ -191,6 +223,10 @@ struct MainView: View {
                 Task { await shell.inventory.refresh() }
             }
             await model.installations.runAutomaticUpdates()
+        }
+        .task(id: ObjectIdentifier(model.githubSync)) {
+            await model.githubSync.refreshTokenStatus()
+            await model.githubSync.runPeriodicSync()
         }
         .onChange(of: model.session.authenticated) { _, authenticated in
             if authenticated {
@@ -224,78 +260,143 @@ struct MainView: View {
         shell.destination == .localAssets || shell.destination == .agents
     }
 
-    private var localSourceSection: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            sourceHeading("此 Mac")
-            sourceItem("已安装", systemImage: "internaldrive", destination: .localAssets)
-            if !model.session.authenticated {
-                sourceItem("登录云端账户", systemImage: "person.crop.circle", destination: .account)
-            }
-        }
-        .padding(.bottom, 10)
+    private var installedAssetIDs: Set<String> {
+        Set(model.installations.records.map(\.assetID))
     }
 
+    // MARK: - Account Content
+
     @ViewBuilder private var accountContent: some View {
-        if model.session.authenticated {
-            VStack(spacing: 16) {
-                Text(model.session.accountName ?? "已登录").font(.title2)
-                Button("账户设置") { openSettings() }
-            }
-        } else {
-            VStack(spacing: 12) {
-                LoginView(model: model).frame(width: 440)
-                Button("继续查看本机资产") { shell.destination = .localAssets }
+        ZStack {
+            palette.background
+            if model.session.authenticated {
+                VStack(spacing: 16) {
+                    HubBrandMark(size: 52)
+                    Text(model.session.accountName ?? "已登录")
+                        .font(.title2.weight(.semibold))
+                        .foregroundStyle(palette.text)
+                    Text(endpointHost)
+                        .font(.caption.monospaced())
+                        .foregroundStyle(palette.secondaryText)
+                    HubAction(title: "账户与连接设置", label: "打开账户设置", role: .secondary, systemImage: "gearshape") {
+                        openSettings()
+                    }
+                }
+                .padding(32)
+                .background(palette.surface, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                .overlay {
+                    RoundedRectangle(cornerRadius: 16, style: .continuous)
+                        .stroke(palette.separator, lineWidth: 1)
+                }
+            } else {
+                VStack(spacing: 16) {
+                    LoginView(model: model)
+                        .frame(width: 420)
+                        .background(palette.surface, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                        .overlay {
+                            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                                .stroke(palette.separator, lineWidth: 1)
+                        }
+                        .shadow(color: Color.black.opacity(palette.isDark ? 0.35 : 0.08), radius: 20, y: 8)
+                    Button {
+                        shell.destination = .localAssets
+                    } label: {
+                        HStack(spacing: 6) {
+                            Image(systemName: "internaldrive")
+                            Text("暂不登录，查看此 Mac 上的本机资产")
+                        }
+                        .font(.system(size: 12.5, weight: .medium))
+                        .foregroundStyle(palette.secondaryText)
+                    }
+                    .buttonStyle(.plain)
+                }
             }
         }
+        .overlay(alignment: .top) {
+            HStack(spacing: 8) {
+                if !showsSidebar {
+                    sidebarToggleButton
+                }
+                Spacer()
+            }
+            .padding(.leading, !showsSidebar ? leadingInsetForTrafficLights : 14)
+            .padding(.trailing, 14)
+            .frame(height: HubLayout.topBarHeight)
+            .background { HubWindowDragArea() }
+        }
+    }
+
+    // MARK: - Sidebar (Source List)
+
+    private var leadingInsetForTrafficLights: CGFloat {
+        titlebarLeadingInset > 0 ? titlebarLeadingInset : 12
+    }
+
+    private var sidebarToggleButton: some View {
+        Button {
+            showsSidebar.toggle()
+        } label: {
+            Image(systemName: "sidebar.left")
+                .font(.system(size: 13.5, weight: .medium))
+        }
+        .buttonStyle(HubToolbarButtonStyle())
+        .help(showsSidebar ? "隐藏侧边栏" : "显示侧边栏")
+        .accessibilityLabel("显示或隐藏 Source List")
+    }
+
+    private var inspectorToggleButton: some View {
+        Button {
+            shell.showsInspector.toggle()
+        } label: {
+            Image(systemName: "sidebar.right")
+                .font(.system(size: 13.5, weight: .medium))
+        }
+        .buttonStyle(HubToolbarButtonStyle())
+        .help(shell.showsInspector ? "隐藏检查器" : "显示检查器")
+        .accessibilityLabel(shell.showsInspector ? "隐藏检查器" : "显示检查器")
     }
 
     private var sourceList: some View {
         VStack(spacing: 0) {
+            sidebarBrandHeader
+            HubDivider()
+
             ScrollView {
-                VStack(alignment: .leading, spacing: 0) {
+                VStack(alignment: .leading, spacing: 18) {
                     assetSourceSection
                     localSourceSection
-                    settingsSourceSection
                 }
-                .padding(.horizontal, 9)
+                .padding(.horizontal, 10)
                 .padding(.top, 12)
+                .padding(.bottom, 16)
             }
 
-            Divider()
-            Button {
-                openSettings()
-            } label: {
-                HStack(spacing: 9) {
-                    Image(systemName: "person.crop.circle.fill")
-                        .font(.title2)
-                        .foregroundStyle(palette.secondaryText)
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(model.session.accountName ?? model.session.displayName)
-                            .font(.callout.weight(.medium))
-                            .foregroundStyle(palette.text)
-                            .lineLimit(1)
-                        Text(HubEndpoint.baseURL().absoluteString)
-                            .font(.caption2)
-                            .foregroundStyle(palette.secondaryText)
-                            .lineLimit(1)
-                    }
-                    Spacer(minLength: 4)
-                    Circle()
-                        .fill(model.session.authenticated ? palette.success : palette.tertiaryText)
-                        .frame(width: 7, height: 7)
-                        .accessibilityLabel(model.session.authenticated ? "已连接" : "未登录")
-                }
-                .padding(10)
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel("账户与连接设置")
+            sidebarAccountFooter
         }
         .background(palette.source)
     }
 
+    private var sidebarBrandHeader: some View {
+        HStack(spacing: 6) {
+            HubBrandMark(size: 20)
+            Text("Agent Hub")
+                .font(.system(size: 13, weight: .bold))
+                .foregroundStyle(palette.text)
+                .lineLimit(1)
+                .fixedSize(horizontal: true, vertical: false)
+            Spacer(minLength: 4)
+            sidebarToggleButton
+        }
+        .padding(.leading, leadingInsetForTrafficLights)
+        .padding(.trailing, 8)
+        .frame(height: HubLayout.topBarHeight)
+        .background { HubWindowDragArea() }
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("Agent Hub")
+    }
+
     private var assetSourceSection: some View {
-        VStack(alignment: .leading, spacing: 0) {
+        VStack(alignment: .leading, spacing: 3) {
             sourceHeading("资产库")
             ForEach(AssetKind.allCases, id: \.self) { kind in
                 Button {
@@ -303,11 +404,116 @@ struct MainView: View {
                 } label: {
                     assetSourceRow(kind)
                 }
-                .buttonStyle(HubSelectableRowStyle(isSelected: selectedSourceAssetKind == kind))
+                .buttonStyle(
+                    HubSelectableRowStyle(
+                        isSelected: selectedSourceAssetKind == kind,
+                        accentTint: palette.kindTint(kind)
+                    )
+                )
                 .accessibilityLabel(kindTitle(kind))
             }
-            sourceItem("导入资产", systemImage: "square.and.arrow.down", destination: .import)
+            sourceItem("发现与导入", systemImage: "square.and.arrow.down", destination: .import, tint: palette.accent)
+                .padding(.top, 2)
         }
+    }
+
+    private var localSourceSection: some View {
+        VStack(alignment: .leading, spacing: 3) {
+            sourceHeading("此 Mac")
+            sourceItem(
+                "已安装",
+                systemImage: "internaldrive",
+                destination: .localAssets,
+                tint: palette.success,
+                count: model.installations.records.count
+            )
+            sourceItem(
+                "按 Agent 查看",
+                systemImage: "cpu",
+                destination: .agents,
+                tint: palette.info,
+                count: shell.inventory.profiles.isEmpty ? nil : shell.inventory.profiles.count
+            )
+            if !model.session.authenticated {
+                sourceItem("登录云端账户", systemImage: "person.crop.circle", destination: .account, tint: palette.accent)
+            }
+        }
+    }
+
+    private var sidebarAccountFooter: some View {
+        HStack(spacing: 8) {
+            Button {
+                openSettings()
+            } label: {
+                HStack(spacing: 9) {
+                    ZStack {
+                        Circle()
+                            .fill(
+                                model.session.authenticated
+                                    ? palette.accent.opacity(palette.isDark ? 0.24 : 0.14)
+                                    : palette.subtleSurface
+                            )
+                        Text(accountInitial)
+                            .font(.system(size: 11.5, weight: .bold, design: .rounded))
+                            .foregroundStyle(model.session.authenticated ? palette.selectionText : palette.secondaryText)
+                    }
+                    .frame(width: 28, height: 28)
+                    .overlay(alignment: .bottomTrailing) {
+                        Circle()
+                            .fill(model.session.authenticated ? palette.success : palette.tertiaryText)
+                            .frame(width: 8, height: 8)
+                            .overlay {
+                                Circle().stroke(palette.source, lineWidth: 1.5)
+                            }
+                            .accessibilityLabel(model.session.authenticated ? "已连接" : "未登录")
+                    }
+
+                    VStack(alignment: .leading, spacing: 1.5) {
+                        Text(model.session.accountName ?? (model.session.authenticated ? model.session.displayName : "未登录账户"))
+                            .font(.system(size: 12, weight: .semibold))
+                            .foregroundStyle(palette.text)
+                            .lineLimit(1)
+                        Text(endpointHost)
+                            .font(.system(size: 10.5, design: .monospaced))
+                            .foregroundStyle(palette.tertiaryText)
+                            .lineLimit(1)
+                    }
+                    Spacer(minLength: 4)
+                    Image(systemName: "gearshape")
+                        .font(.system(size: 12.5))
+                        .foregroundStyle(palette.secondaryText)
+                }
+                .padding(.horizontal, 10)
+                .padding(.vertical, 8)
+                .background(palette.surface.opacity(palette.isDark ? 0.7 : 0.9), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                .overlay {
+                    RoundedRectangle(cornerRadius: 10, style: .continuous)
+                        .stroke(palette.separator, lineWidth: 1)
+                }
+                .contentShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+            }
+            .buttonStyle(.plain)
+            .help("打开设置 (Command-,)")
+            .accessibilityLabel("账户与连接设置")
+        }
+        .padding(10)
+    }
+
+    private var accountInitial: String {
+        let raw = (model.session.accountName ?? model.session.displayName).trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let first = raw.first else { return "A" }
+        return String(first).uppercased()
+    }
+
+    private var endpointHost: String {
+        let url = HubEndpoint.baseURL()
+        if let host = url.host {
+            if let port = url.port {
+                return "\(host):\(port)"
+            }
+            return host
+        }
+        return url.absoluteString
     }
 
     private var selectedSourceAssetKind: AssetKind? {
@@ -322,70 +528,77 @@ struct MainView: View {
     }
 
     private func assetSourceRow(_ kind: AssetKind) -> some View {
-        HStack(spacing: 8) {
-            sourceLabel(kindTitle(kind), systemImage: kindSystemImage(kind))
-            Spacer()
+        let isSelected = selectedSourceAssetKind == kind
+        return HStack(spacing: 9) {
+            Image(systemName: kindSystemImage(kind))
+                .font(.system(size: 13, weight: isSelected ? .semibold : .regular))
+                .foregroundStyle(isSelected ? palette.accent : palette.secondaryText)
+                .frame(width: 18)
+            Text(kindTitle(kind))
+                .font(.system(size: 12.5, weight: isSelected ? .semibold : .regular))
+                .foregroundStyle(isSelected ? palette.text : palette.secondaryText)
+                .lineLimit(1)
+            Spacer(minLength: 4)
             if model.browser.kind == kind, !model.browser.assets.isEmpty {
                 Text("\(model.browser.assets.count)")
-                    .font(.caption)
-                    .foregroundStyle(
-                        selectedSourceAssetKind == kind ? palette.selectionText : palette.secondaryText
-                    )
+                    .font(.system(size: 10.5, weight: .medium, design: .rounded))
+                    .foregroundStyle(isSelected ? palette.text : palette.tertiaryText)
+                    .padding(.horizontal, 6)
+                    .padding(.vertical, 1.5)
+                    .background(palette.subtleSurface, in: Capsule())
             }
         }
-        .padding(.horizontal, 8)
-        .frame(height: 30)
+        .padding(.horizontal, 9)
+        .frame(height: 32)
     }
 
     private func sourceHeading(_ title: String) -> some View {
         Text(title)
-            .font(.system(size: 11, weight: .semibold))
-            .foregroundStyle(palette.secondaryText)
-            .padding(.horizontal, 8)
-            .padding(.top, 7)
-            .padding(.bottom, 5)
-    }
-
-    private func sourceLabel(_ title: String, systemImage: String) -> some View {
-        HStack(spacing: 8) {
-            Image(systemName: systemImage)
-                .font(.system(size: 14))
-                .frame(width: 16)
-            Text(title)
-                .font(.system(size: 13))
-                .lineLimit(1)
-        }
+            .font(.system(size: 10.5, weight: .semibold))
+            .tracking(0.6)
+            .foregroundStyle(palette.tertiaryText)
+            .padding(.horizontal, 9)
+            .padding(.bottom, 4)
     }
 
     private func sourceItem(
         _ title: String,
         systemImage: String,
-        destination: HubDestination
+        destination: HubDestination,
+        tint: Color? = nil,
+        count: Int? = nil
     ) -> some View {
-        Button {
+        let isSelected = shell.destination == destination
+        let _ = tint
+        return Button {
             shell.destination = destination
         } label: {
-            sourceLabel(title, systemImage: systemImage)
-                .padding(.horizontal, 8)
-                .frame(height: 30)
+            HStack(spacing: 9) {
+                Image(systemName: systemImage)
+                    .font(.system(size: 13, weight: isSelected ? .semibold : .regular))
+                    .foregroundStyle(isSelected ? palette.accent : palette.secondaryText)
+                    .frame(width: 18)
+                Text(title)
+                    .font(.system(size: 12.5, weight: isSelected ? .semibold : .regular))
+                    .foregroundStyle(isSelected ? palette.text : palette.secondaryText)
+                    .lineLimit(1)
+                Spacer(minLength: 4)
+                if let count, count > 0 {
+                    Text("\(count)")
+                        .font(.system(size: 10.5, weight: .medium, design: .rounded))
+                        .foregroundStyle(isSelected ? palette.text : palette.tertiaryText)
+                        .padding(.horizontal, 6)
+                        .padding(.vertical, 1.5)
+                        .background(palette.subtleSurface, in: Capsule())
+                }
+            }
+            .padding(.horizontal, 9)
+            .frame(height: 32)
         }
-        .buttonStyle(HubSelectableRowStyle(isSelected: shell.destination == destination))
+        .buttonStyle(HubSelectableRowStyle(isSelected: isSelected))
     }
 
-    private var settingsSourceSection: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            Button {
-                openSettings()
-            } label: {
-                sourceLabel("设置", systemImage: "gearshape")
-                    .padding(.horizontal, 8)
-                    .frame(height: 30)
-            }
-            .buttonStyle(HubSelectableRowStyle())
-            .accessibilityHint("打开独立设置窗口，快捷键 Command 逗号")
-        }
-        .padding(.top, 12)
-    }
+    // MARK: - Context Column
 
     @ViewBuilder
     private var contextColumn: some View {
@@ -406,200 +619,373 @@ struct MainView: View {
     }
 
     private var assetContext: some View {
-        VStack(spacing: 0) {
-            VStack(alignment: .leading, spacing: 0) {
-                HStack {
-                    Text(kindTitle(model.browser.kind))
-                        .font(.system(size: 17, weight: .semibold))
-                        .foregroundStyle(palette.text)
-                    Spacer()
-                    if model.browser.phase == .loading {
-                        ProgressView().controlSize(.small)
-                    }
-                    Button {
-                        Task { await model.browser.refresh() }
-                    } label: {
-                        Image(systemName: "arrow.clockwise")
-                    }
-                    .buttonStyle(HubToolbarButtonStyle())
-                    .disabled(model.browser.phase == .loading)
-                    .help("刷新资产列表 (Command-R)")
-                    .accessibilityLabel("刷新资产列表")
-                    Menu {
-                        ForEach(AssetKind.allCases, id: \.self) { kind in
-                            Button(kindTitle(kind)) {
-                                selectAssetKind(kind, model: model, shell: shell)
-                            }
-                        }
-                    } label: {
-                        Image(systemName: "chevron.down")
-                            .font(.system(size: 10))
-                            .foregroundStyle(palette.secondaryText)
-                    }
-                    .menuStyle(.borderlessButton)
-                    .menuIndicator(.hidden)
-                    .fixedSize()
-                    .accessibilityLabel("切换资源类型")
+        let favoriteCount = model.browser.assets.filter(\.favorite).count
+        return VStack(spacing: 0) {
+            // Single integrated top bar aligned pixel-for-pixel with sidebar and detail header
+            HStack(spacing: 8) {
+                if !showsSidebar {
+                    sidebarToggleButton
                 }
-                Text("\(model.browser.assets.count) 个已加载资产")
-                    .font(.system(size: 11))
-                    .foregroundStyle(palette.secondaryText)
-                    .padding(.top, 4)
-                    .padding(.bottom, 11)
-                HubSegmentedControl(
-                    title: "资产列表筛选", selection: $assetFilter,
-                    options: [("全部", .all), ("收藏", .favorites)]
-                )
+                HStack(spacing: 7) {
+                    Text(kindTitle(model.browser.kind))
+                        .font(.system(size: 14.5, weight: .bold))
+                        .foregroundStyle(palette.text)
+                        .lineLimit(1)
+                    Text("\(model.browser.assets.count)")
+                        .font(.system(size: 11, weight: .semibold, design: .rounded))
+                        .foregroundStyle(palette.secondaryText)
+                        .padding(.horizontal, 6.5)
+                        .padding(.vertical, 1.5)
+                        .background(palette.subtleSurface, in: Capsule())
+                }
+                Spacer(minLength: 4)
+                if model.browser.phase == .loading {
+                    ProgressView().controlSize(.small)
+                }
+                Button {
+                    Task { await model.browser.refresh() }
+                } label: {
+                    Image(systemName: "arrow.clockwise")
+                        .font(.system(size: 12.5, weight: .medium))
+                }
+                .buttonStyle(HubToolbarButtonStyle())
+                .disabled(model.browser.phase == .loading)
+                .help("刷新资产列表 (Command-R)")
+                .accessibilityLabel("刷新资产列表")
+
+                if showsSidebar {
+                    HubAction(
+                        title: "新建",
+                        label: "新建\(kindTitle(model.browser.kind))草稿",
+                        systemImage: "plus"
+                    ) {
+                        beginNewDraft(model: model, shell: shell)
+                    }
+                    .labelStyle(.titleAndIcon)
+                    .fixedSize()
+                    .help("新建\(kindTitle(model.browser.kind))草稿 (Command-N)")
+                } else {
+                    Button {
+                        beginNewDraft(model: model, shell: shell)
+                    } label: {
+                        Image(systemName: "plus")
+                            .font(.system(size: 12.5, weight: .semibold))
+                    }
+                    .buttonStyle(HubActionButtonStyle(role: .primary))
+                    .help("新建\(kindTitle(model.browser.kind))草稿 (Command-N)")
+                    .accessibilityLabel("新建\(kindTitle(model.browser.kind))草稿")
+                }
             }
-            .padding(.horizontal, 13)
-            .padding(.top, 16)
-            .padding(.bottom, 10)
-            Rectangle().fill(palette.subtleSurface).frame(height: 1)
+            .padding(.leading, showsSidebar ? 14 : leadingInsetForTrafficLights)
+            .padding(.trailing, 12)
+            .frame(height: HubLayout.topBarHeight)
+            .background {
+                ZStack {
+                    palette.surface
+                    HubWindowDragArea()
+                }
+            }
+
+            HubDivider()
+
+            // Integrated search + filter strip directly above the asset list it filters
+            VStack(spacing: 8) {
+                HStack(spacing: 7) {
+                    Image(systemName: "magnifyingglass")
+                        .font(.system(size: 12, weight: .medium))
+                        .foregroundStyle(searchFocus == .search ? palette.accent : palette.tertiaryText)
+                        .accessibilityHidden(true)
+                    TextField("搜索标题、描述和正文", text: Bindable(model.browser).query)
+                        .textFieldStyle(.plain)
+                        .font(.system(size: 12.5))
+                        .focused($searchFocus, equals: .search)
+                        .onSubmit(submitSearch)
+                        .accessibilityLabel("搜索当前资产库")
+                    if !model.browser.query.isEmpty {
+                        Button {
+                            model.browser.query = ""
+                            submitSearch()
+                        } label: {
+                            Image(systemName: "xmark.circle.fill")
+                                .font(.system(size: 12))
+                        }
+                        .buttonStyle(.plain)
+                        .foregroundStyle(palette.tertiaryText)
+                        .accessibilityLabel("清除搜索")
+                    } else if searchFocus != .search {
+                        Text("⌘F")
+                            .font(.system(size: 10, weight: .medium, design: .rounded))
+                            .foregroundStyle(palette.tertiaryText)
+                            .padding(.horizontal, 5)
+                            .padding(.vertical, 1.5)
+                            .background(palette.subtleSurface, in: RoundedRectangle(cornerRadius: 4, style: .continuous))
+                            .overlay {
+                                RoundedRectangle(cornerRadius: 4, style: .continuous)
+                                    .stroke(palette.separator, lineWidth: 1)
+                            }
+                    }
+                }
+                .padding(.horizontal, 9)
+                .frame(height: 30)
+                .background(palette.field, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                .overlay {
+                    RoundedRectangle(cornerRadius: 8, style: .continuous)
+                        .stroke(searchFocus == .search ? palette.focus : palette.separator, lineWidth: 1)
+                }
+
+                HStack(spacing: 6) {
+                    HubFilterChip(
+                        title: "全部",
+                        isSelected: assetFilter == .all,
+                        count: model.browser.assets.count
+                    ) {
+                        assetFilter = .all
+                    }
+                    HubFilterChip(
+                        title: "收藏",
+                        isSelected: assetFilter == .favorites,
+                        dotColor: palette.warning,
+                        systemImage: "star.fill",
+                        count: favoriteCount
+                    ) {
+                        assetFilter = .favorites
+                    }
+                    Spacer()
+                }
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 9)
+            .background(palette.background)
+
+            HubDivider(opacity: 0.7)
 
             if let failure = model.browser.failure {
                 HubErrorBanner(failure: failure)
-                    .padding(.horizontal, 10)
-                    .padding(.bottom, 8)
+                    .padding(.horizontal, 12)
+                    .padding(.top, 10)
             }
 
-            HubAssetContextList(assets: filteredAssets, selection: assetListSelection)
-                .overlay {
-                    if model.browser.phase == .loading, model.browser.assets.isEmpty {
-                        ProgressView("正在读取资产…")
-                    } else if filteredAssets.isEmpty {
-                        HubEmptyState(
-                            systemImage: emptyStateSystemImage,
-                            title: assetListEmptyTitle,
-                            message: assetListEmptyMessage
-                        )
-                    }
+            HubAssetContextList(
+                assets: filteredAssets,
+                installedAssetIDs: installedAssetIDs,
+                selection: assetListSelection
+            )
+            .overlay {
+                if model.browser.phase == .loading, model.browser.assets.isEmpty {
+                    ProgressView("正在读取资产…")
+                } else if filteredAssets.isEmpty {
+                    HubEmptyState(
+                        systemImage: emptyStateSystemImage,
+                        title: assetListEmptyTitle,
+                        message: assetListEmptyMessage
+                    )
                 }
+            }
 
             if model.browser.nextCursor != nil {
                 HubAction(
                     title: model.browser.phase == .loading ? "正在读取" : "加载更多",
                     label: "加载更多资产",
                     enabled: model.browser.phase != .loading,
-                    role: .secondary
+                    role: .secondary,
+                    fillsWidth: true
                 ) {
                     Task { await model.browser.loadMore() }
                 }
-                .padding(10)
+                .padding(.horizontal, 12)
+                .padding(.vertical, 8)
             }
-
-            Text(assetFooterTitle)
-                .font(.caption2)
-                .foregroundStyle(palette.secondaryText)
-                .frame(maxWidth: .infinity)
-                .padding(8)
-                .background(palette.background)
         }
         .background(palette.background)
     }
 
-    private var projectsContext: some View {
-        List {
-            Section("当前连接") {
-                LabeledContent("账户", value: model.session.accountName ?? model.session.displayName)
+    private func simpleContextTopBar(title: String, subtitle: String? = nil, icon: String? = nil) -> some View {
+        HStack(spacing: 8) {
+            if !showsSidebar {
+                sidebarToggleButton
             }
-            Section("已返回设备") {
-                if model.session.devices.isEmpty {
-                    Text("当前 /me 响应没有设备。")
+            if let icon {
+                HubKindIcon(
+                    systemImage: icon,
+                    tint: palette.accent,
+                    surface: palette.selection,
+                    size: 28
+                )
+            }
+            VStack(alignment: .leading, spacing: 1.5) {
+                Text(title)
+                    .font(.system(size: 14.5, weight: .bold))
+                    .foregroundStyle(palette.text)
+                    .lineLimit(1)
+                if let subtitle {
+                    Text(subtitle)
+                        .font(.system(size: 10.5))
                         .foregroundStyle(palette.secondaryText)
-                } else {
-                    ForEach(model.session.devices, id: \.id.raw) { device in
-                        VStack(alignment: .leading, spacing: 3) {
-                            Text(device.name)
-                            Text(device.id.raw)
-                                .font(.caption.monospaced())
-                                .foregroundStyle(palette.secondaryText)
+                        .lineLimit(1)
+                }
+            }
+            Spacer()
+        }
+        .padding(.leading, showsSidebar ? 14 : leadingInsetForTrafficLights)
+        .padding(.trailing, 14)
+        .frame(height: HubLayout.topBarHeight)
+        .background {
+            ZStack {
+                palette.surface
+                HubWindowDragArea()
+            }
+        }
+    }
+
+    private var projectsContext: some View {
+        VStack(spacing: 0) {
+            simpleContextTopBar(title: "项目与 Agents")
+            HubDivider()
+            List {
+                Section("当前连接") {
+                    LabeledContent("账户", value: model.session.accountName ?? model.session.displayName)
+                }
+                Section("已返回设备") {
+                    if model.session.devices.isEmpty {
+                        Text("当前 /me 响应没有设备。")
+                            .foregroundStyle(palette.secondaryText)
+                    } else {
+                        ForEach(model.session.devices, id: \.id.raw) { device in
+                            VStack(alignment: .leading, spacing: 3) {
+                                Text(device.name)
+                                Text(device.id.raw)
+                                    .font(.caption.monospaced())
+                                    .foregroundStyle(palette.secondaryText)
+                            }
                         }
                     }
                 }
-            }
-            Section {
-                Text(HubClientGap.projectsAndDevices)
-                    .font(.caption)
-                    .foregroundStyle(palette.secondaryText)
+                Section {
+                    Text(HubClientGap.projectsAndDevices)
+                        .font(.caption)
+                        .foregroundStyle(palette.secondaryText)
+                }
             }
         }
         .navigationTitle("项目与 Agents")
     }
 
     private var importContext: some View {
-        List {
-            Section("授权范围") {
-                Label("目录访问由 macOS 明确授权", systemImage: "folder.badge.questionmark")
-                Text("Shell 不推断已授权路径。请在详情页选择目录并盘点；扫描本身不会自动上传。")
-                    .font(.caption)
-                    .foregroundStyle(palette.secondaryText)
-            }
-            Section("导入边界") {
-                Text("来源、重复和依赖检查由 ImportView 呈现。上传完成、Revision 发布和目标编译是不同状态。")
-                    .font(.caption)
-                    .foregroundStyle(palette.secondaryText)
+        VStack(spacing: 0) {
+            simpleContextTopBar(
+                title: "发现与导入",
+                subtitle: "从本地目录导入技能包",
+                icon: "square.and.arrow.down"
+            )
+
+            HubDivider()
+
+            ScrollView {
+                VStack(alignment: .leading, spacing: 14) {
+                    HubSection(title: "授权边界", label: "目录授权边界", systemImage: "folder.badge.questionmark") {
+                        Text("目录访问由 macOS 明确授权。Shell 不推断已授权路径；扫描本身不会自动上传。")
+                            .font(.caption)
+                            .foregroundStyle(palette.secondaryText)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+
+                    HubSection(title: "状态区分", label: "导入状态边界", systemImage: "checkmark.shield") {
+                        Text("本地发现、上传校验、Revision 发布和本机安装彼此独立，界面逐一展示真实状态。")
+                            .font(.caption)
+                            .foregroundStyle(palette.secondaryText)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+                .padding(14)
             }
         }
+        .background(palette.background)
         .navigationTitle("发现与导入")
     }
 
     private var deploymentContext: some View {
-        List {
-            Section("当前本地结果") {
-                LabeledContent("状态", value: model.deploy.statusTitle)
-                LabeledContent("门禁", value: model.deploy.localGateTitle)
-                if !model.deploy.serverMessage.isEmpty {
-                    Text(model.deploy.serverMessage)
+        VStack(spacing: 0) {
+            simpleContextTopBar(title: "部署与同步")
+            HubDivider()
+            List {
+                Section("当前本地结果") {
+                    LabeledContent("状态", value: model.deploy.statusTitle)
+                    LabeledContent("门禁", value: model.deploy.localGateTitle)
+                    if !model.deploy.serverMessage.isEmpty {
+                        Text(model.deploy.serverMessage)
+                            .font(.caption)
+                            .foregroundStyle(palette.secondaryText)
+                    }
+                }
+                Section {
+                    Button("打开部署配置…") {
+                        shell.presentsDeployment = true
+                    }
+                    Button("查看活动与恢复") {
+                        shell.destination = .activity
+                    }
+                }
+                Section {
+                    Text(model.deploy.localGateMessage)
                         .font(.caption)
                         .foregroundStyle(palette.secondaryText)
                 }
-            }
-            Section {
-                Button("打开部署配置…") {
-                    shell.presentsDeployment = true
-                }
-                Button("查看活动与恢复") {
-                    shell.destination = .activity
-                }
-            }
-            Section {
-                Text(model.deploy.localGateMessage)
-                    .font(.caption)
-                    .foregroundStyle(palette.secondaryText)
             }
         }
         .navigationTitle("部署与同步")
     }
 
     private var activityContext: some View {
-        List {
-            Section("本机记录") {
-                Label("活动历史来自此 Mac", systemImage: "clock")
-                Text("服务端没有 Job 列表 API；详情页只显示本机事件，并允许按 Job ID 单独查询。")
-                    .font(.caption)
-                    .foregroundStyle(palette.secondaryText)
-            }
-            Section("本次会话部署状态") {
-                Text(model.deploy.statusTitle)
-                if let code = model.deploy.serverCode {
-                    Text(code)
-                        .font(.caption.monospaced())
+        VStack(spacing: 0) {
+            simpleContextTopBar(title: "活动与恢复")
+            HubDivider()
+            List {
+                Section("本机记录") {
+                    Label("活动历史来自此 Mac", systemImage: "clock")
+                    Text("服务端没有 Job 列表 API；详情页只显示本机事件，并允许按 Job ID 单独查询。")
+                        .font(.caption)
                         .foregroundStyle(palette.secondaryText)
+                }
+                Section("本次会话部署状态") {
+                    Text(model.deploy.statusTitle)
+                    if let code = model.deploy.serverCode {
+                        Text(code)
+                            .font(.caption.monospaced())
+                            .foregroundStyle(palette.secondaryText)
+                    }
                 }
             }
         }
         .navigationTitle("活动与恢复")
     }
 
+    // MARK: - Detail Column
+
     private var detailColumn: some View {
         VStack(alignment: .leading, spacing: 0) {
             if shell.destination == .editor || shell.destination == .revisions {
-                HubSegmentedControl(
-                    title: "资产视图", selection: assetDetailSelection,
-                    options: [("正文", .assets(model.browser.kind)), ("编辑", .editor), ("版本", .revisions)]
-                )
-                .padding(.horizontal, 24)
-                .padding(.vertical, 12)
+                HStack(spacing: 10) {
+                    HubPillTabs(
+                        selection: assetDetailSelection,
+                        items: [
+                            ("正文", .assets(model.browser.kind), nil, "doc.text"),
+                            ("编辑", .editor, nil, "square.and.pencil"),
+                            ("版本历史", .revisions, nil, "clock.arrow.circlepath"),
+                        ]
+                    )
+                    Spacer()
+                    primaryDetailAction
+                    inspectorToggleButton
+                }
+                .padding(.horizontal, 20)
+                .frame(height: HubLayout.topBarHeight)
+                .background {
+                    ZStack {
+                        palette.surface
+                        HubWindowDragArea()
+                    }
+                }
+                HubDivider()
             }
             if let failure = shell.saveFailure {
                 HubErrorBanner(failure: failure)
@@ -608,7 +994,7 @@ struct MainView: View {
             destinationDetail
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
-        .background(palette.surface)
+        .background(palette.background)
     }
 
     @ViewBuilder
@@ -623,7 +1009,11 @@ struct MainView: View {
         case .projects:
             ProjectsView(model: model)
         case .import:
-            ImportView(model: model)
+            ImportView(
+                model: model,
+                showsInspector: shell.showsInspector,
+                onToggleInspector: { shell.showsInspector.toggle() }
+            )
         case .deployment:
             DeploymentView(model: model, shell: shell)
         case .activity:
@@ -632,88 +1022,6 @@ struct MainView: View {
             ScrollView { BindingManagementView(model: model).padding(18) }
         case .localAssets, .agents, .account:
             EmptyView()
-        }
-    }
-
-    @ToolbarContentBuilder
-    private var toolbarContent: some ToolbarContent {
-        ToolbarItem(placement: .navigation) {
-            HStack(spacing: 12) {
-                Button {
-                    showsSidebar.toggle()
-                } label: {
-                    Image(systemName: "sidebar.left")
-                }
-                .buttonStyle(HubToolbarButtonStyle())
-                .help("显示或隐藏 Source List")
-                .accessibilityLabel("显示或隐藏 Source List")
-
-                VStack(alignment: .leading, spacing: 1) {
-                    Text("Agent Hub")
-                        .font(.system(size: 13, weight: .semibold))
-                        .foregroundStyle(palette.text)
-                    Text(isLocalDestination ? "此 Mac 的安装与更新" : "服务端统一管理")
-                        .font(.system(size: 10))
-                        .foregroundStyle(palette.secondaryText)
-                }
-            }
-        }
-
-        ToolbarItem(placement: .principal) {
-            if isLocalDestination {
-                Text("已安装")
-                    .font(.headline)
-            } else if model.session.authenticated, shell.destination != .account {
-            HStack {
-                Image(systemName: "magnifyingglass")
-                    .foregroundStyle(palette.secondaryText)
-                    .accessibilityHidden(true)
-                TextField("搜索标题、描述和正文", text: Bindable(model.browser).query)
-                    .textFieldStyle(.plain)
-                    .focused($searchFocus, equals: .search)
-                    .onSubmit(submitSearch)
-                    .accessibilityLabel("搜索当前资产库")
-                if !model.browser.query.isEmpty {
-                    Button {
-                        model.browser.query = ""
-                        submitSearch()
-                    } label: {
-                        Image(systemName: "xmark.circle.fill")
-                    }
-                    .buttonStyle(.plain)
-                    .foregroundStyle(palette.secondaryText)
-                    .accessibilityLabel("清除搜索")
-                }
-                Text("⌘F")
-                    .font(.system(size: 10))
-                    .foregroundStyle(palette.tertiaryText)
-                    .padding(.horizontal, 5)
-                    .padding(.vertical, 2)
-                    .background(palette.source, in: RoundedRectangle(cornerRadius: 4))
-            }
-            .padding(.horizontal, 9)
-            .frame(width: 340, height: 30)
-            .background(palette.field, in: RoundedRectangle(cornerRadius: 7))
-            .overlay {
-                RoundedRectangle(cornerRadius: 7)
-                    .stroke(searchFocus == .search ? palette.focus : palette.controlBorder)
-            }
-            }
-        }
-
-        ToolbarItemGroup(placement: .primaryAction) {
-            if !isLocalDestination, model.session.authenticated, shell.destination != .account {
-            primaryToolbarAction
-
-            Button {
-                shell.showsInspector.toggle()
-            } label: {
-                Image(systemName: "sidebar.right")
-            }
-            .buttonStyle(HubToolbarButtonStyle())
-            .help(shell.showsInspector ? "隐藏检查器" : "显示检查器")
-            .accessibilityLabel(shell.showsInspector ? "隐藏检查器" : "显示检查器")
-            }
         }
     }
 
@@ -728,19 +1036,8 @@ struct MainView: View {
     }
 
     @ViewBuilder
-    private var primaryToolbarAction: some View {
+    private var primaryDetailAction: some View {
         switch shell.destination {
-        case .assets:
-            HubAction(
-                title: "新建资产",
-                label: "新建\(kindTitle(model.browser.kind))草稿",
-                systemImage: "plus"
-            ) {
-                beginNewDraft(model: model, shell: shell)
-            }
-            .labelStyle(.titleAndIcon)
-            .fixedSize()
-            .help("新建\(kindTitle(model.browser.kind))草稿 (Command-N)")
         case .editor:
             Button {
                 Task { await saveAssetDraft(model: model, shell: shell) }
@@ -757,54 +1054,96 @@ struct MainView: View {
             .disabled(!canSaveAssetDraft(model: model, shell: shell))
             .help("保存为新的不可变 Revision (Command-S)；元数据请在编辑器中单独保存")
         case .revisions:
-            Button("编辑资产") {
+            HubAction(
+                title: "编辑资产",
+                label: "编辑当前资产",
+                enabled: model.browser.selectedID != nil,
+                role: .secondary,
+                systemImage: "square.and.pencil"
+            ) {
                 if let id = model.browser.selectedID {
                     openAssetEditor(id, model: model, shell: shell, asSheet: false)
                 }
             }
-            .disabled(model.browser.selectedID == nil)
-        case .deployment:
-            Button("部署配置…") {
-                shell.presentsDeployment = true
-            }
-            .buttonStyle(HubActionButtonStyle(role: .primary))
-            .tint(palette.accent)
-        case .projects, .import, .activity, .localAssets, .agents, .account, .bindings:
+        default:
             EmptyView()
+        }
+    }
+
+    // MARK: - Inspector
+
+    private var inspectorHeaderTitle: String {
+        switch shell.destination {
+        case .assets, .revisions: "资产检查器"
+        case .editor: "草稿信息"
+        case .projects: "当前 Mac 环境"
+        case .import: "导入摘要"
+        case .deployment: "部署摘要"
+        case .activity: "恢复决定"
+        case .localAssets, .agents, .account, .bindings: "检查器"
         }
     }
 
     @ViewBuilder
     private var inspectorContent: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 18) {
-                switch shell.destination {
-                case .assets, .revisions:
-                    assetInspector
-                case .editor:
-                    editorInspector
-                case .projects:
-                    projectsInspector
-                case .import:
-                    importInspector
-                case .deployment:
-                    deploymentInspector
-                case .activity:
-                    activityInspector
-                case .localAssets, .agents, .account, .bindings:
-                    EmptyView()
+        VStack(spacing: 0) {
+            HStack(spacing: 8) {
+                Text(inspectorHeaderTitle)
+                    .font(.system(size: 13.5, weight: .bold))
+                    .foregroundStyle(palette.text)
+                    .lineLimit(1)
+                    .accessibilityAddTraits(.isHeader)
+                Spacer()
+                Button {
+                    shell.showsInspector = false
+                } label: {
+                    Image(systemName: "xmark")
+                        .font(.system(size: 11.5, weight: .medium))
+                }
+                .buttonStyle(HubToolbarButtonStyle())
+                .help("关闭检查器")
+                .accessibilityLabel("隐藏检查器")
+            }
+            .padding(.horizontal, 14)
+            .frame(height: HubLayout.topBarHeight)
+            .background {
+                ZStack {
+                    palette.source
+                    HubWindowDragArea()
                 }
             }
-            .padding(16)
+
+            HubDivider()
+
+            ScrollView {
+                VStack(alignment: .leading, spacing: 14) {
+                    switch shell.destination {
+                    case .assets, .revisions:
+                        assetInspector
+                    case .editor:
+                        editorInspector
+                    case .projects:
+                        projectsInspector
+                    case .import:
+                        importInspector
+                    case .deployment:
+                        deploymentInspector
+                    case .activity:
+                        activityInspector
+                    case .localAssets, .agents, .account, .bindings:
+                        EmptyView()
+                    }
+                }
+                .padding(14)
+            }
         }
-        .background(palette.background)
+        .background(palette.source)
     }
 
     @ViewBuilder
     private var assetInspector: some View {
         if let asset = selectedAsset {
-            inspectorTitle("详细信息")
-            inspectorSection("资产") {
+            inspectorSection("基本信息") {
                 InspectorFact(title: "Slug", value: asset.slug, monospaced: true)
                 InspectorFact(title: "类型", value: asset.kind.raw)
                 InspectorFact(title: "更新", value: relativeTimestamp(asset.updatedAt.raw))
@@ -819,12 +1158,21 @@ struct MainView: View {
             }
             inspectorSection("此 Mac 的安装") {
                 let records = model.installations.records.filter { $0.assetID == asset.id.raw }
-                InspectorFact(title: "安装记录", value: "\(records.count)")
-                ForEach(records) { record in
-                    InspectorFact(title: record.product.displayName,
-                        value: record.projectDirectory?.lastPathComponent ?? "全局")
+                if records.isEmpty {
+                    Text("尚未安装到此 Mac。")
+                        .font(.caption)
+                        .foregroundStyle(palette.secondaryText)
+                } else {
+                    ForEach(records) { record in
+                        HStack(spacing: 6) {
+                            HubAgentChip(product: record.product, compact: true)
+                            Spacer()
+                            HubScopeChip(projectName: record.projectDirectory?.lastPathComponent)
+                        }
+                    }
                 }
                 Button("查看安装和更新") { shell.destination = .localAssets }
+                    .frame(maxWidth: .infinity)
             }
             inspectorSection("当前版本") {
                 if let revision = selectedRevision {
@@ -842,22 +1190,23 @@ struct MainView: View {
                 }
             }
             technicalDetails(asset: asset, revision: selectedRevision)
-            HStack {
+            HStack(spacing: 8) {
                 Button("编辑") { openAssetEditor(asset.id.raw, model: model, shell: shell, asSheet: false) }
+                    .frame(maxWidth: .infinity)
                 Button("版本") { openRevisionHistory(model: model, shell: shell) }
+                    .frame(maxWidth: .infinity)
             }
         } else {
             HubEmptyState(
                 systemImage: "sidebar.right",
                 title: "未选择资产",
-                message: "从资产列表选择一项后，这里显示真实元数据、当前版本和本次会话的交付状态。"
+                message: "选择左侧任意资产后，在此查看详细元数据、安装记录和当前版本。"
             )
         }
     }
 
     private var editorInspector: some View {
         Group {
-            inspectorTitle("资产信息")
             inspectorSection("当前草稿") {
                 InspectorFact(title: "类型", value: kindTitle(model.browser.kind))
                 InspectorFact(
@@ -902,7 +1251,6 @@ struct MainView: View {
 
     private var projectsInspector: some View {
         Group {
-            inspectorTitle("当前 Mac 环境")
             inspectorSection("登录返回") {
                 InspectorFact(title: "设备数", value: "\(model.session.devices.count)")
                 InspectorFact(title: "账户", value: model.session.accountName ?? model.session.displayName)
@@ -917,7 +1265,6 @@ struct MainView: View {
 
     private var importInspector: some View {
         Group {
-            inspectorTitle("导入摘要")
             inspectorSection("数据边界") {
                 Text("Shell 没有扫描结果，因此不显示发现数量、文件大小或已选择数量。实际盘点结果由 ImportView 提供。")
                     .font(.caption)
@@ -935,7 +1282,6 @@ struct MainView: View {
 
     private var deploymentInspector: some View {
         Group {
-            inspectorTitle("部署摘要")
             inspectorSection("执行边界") {
                 InspectorFact(title: "本地状态", value: model.deploy.statusTitle)
                 InspectorFact(title: "门禁", value: model.deploy.localGateTitle)
@@ -956,7 +1302,6 @@ struct MainView: View {
 
     private var activityInspector: some View {
         Group {
-            inspectorTitle("恢复决定")
             inspectorSection("可用证据") {
                 Text("没有本机事件数据时，不推断冲突、恢复副本或运行状态。外部修改必须保留现场并人工决定，不能自动覆盖。")
                     .font(.caption)
@@ -991,21 +1336,27 @@ struct MainView: View {
         .font(.caption.weight(.semibold))
         .foregroundStyle(palette.secondaryText)
         .tint(palette.accent)
+        .padding(12)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.top, 12)
-        .overlay(alignment: .top) {
-            Divider()
+        .background(palette.surface, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+        .overlay {
+            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                .stroke(palette.separator, lineWidth: 1)
         }
     }
+
+    // MARK: - Status Bar
 
     private var statusBar: some View {
         HStack(spacing: 8) {
             Circle()
-                .fill(palette.success)
+                .fill(isLocalDestination ? palette.info : (model.session.authenticated ? palette.success : palette.tertiaryText))
                 .frame(width: 6, height: 6)
                 .accessibilityHidden(true)
-            Text(isLocalDestination ? "此 Mac" : (model.session.authenticated ? "账户已验证" : "未登录"))
+            Text(isLocalDestination ? "此 Mac" : (model.session.authenticated ? "云端已连接" : "未登录"))
+                .fontWeight(.medium)
             Text("·")
+                .foregroundStyle(palette.tertiaryText)
             Text(destinationTitle)
             Spacer()
             if shell.isSaving {
@@ -1016,21 +1367,22 @@ struct MainView: View {
                 Text(status)
                     .lineLimit(1)
             } else if isLocalDestination {
-                Text("\(model.installations.records.count) 份 Agent Hub 安装记录")
+                Text("\(model.installations.records.count) 份托管安装")
             } else if let asset = selectedAsset {
-                Text("版本 \(asset.headRevisionId.map { shortIdentifier($0.raw) } ?? "尚无")")
-                    .font(.caption.monospaced())
+                Text("Head \(asset.headRevisionId.map { shortIdentifier($0.raw) } ?? "尚无")")
+                    .font(.system(size: 10.5, design: .monospaced))
             } else {
                 Text("未选择资产")
+                    .foregroundStyle(palette.tertiaryText)
             }
         }
-        .font(.caption2)
+        .font(.system(size: 11))
         .foregroundStyle(palette.secondaryText)
-        .padding(.horizontal, 12)
-        .frame(height: 26)
-        .background(palette.background)
+        .padding(.horizontal, 14)
+        .frame(height: 28)
+        .background(palette.source)
         .overlay(alignment: .top) {
-            Divider()
+            HubDivider()
         }
         .accessibilityElement(children: .contain)
     }
@@ -1061,8 +1413,6 @@ struct MainView: View {
         return model.browser.assets.first { $0.id.raw == selectedID }
     }
 
-    /// List sees only the visible selection. Filtering must not clear the
-    /// business ID; refresh reconciliation remains in AssetBrowserModel.
     private var assetListSelection: SwiftUI.Binding<String?> {
         SwiftUI.Binding(
             get: {
@@ -1111,7 +1461,7 @@ struct MainView: View {
         if model.browser.phase == .failed { return "资产读取失败" }
         if assetFilter == .favorites, !model.browser.assets.isEmpty { return "当前页没有收藏资产" }
         if model.browser.phase == .empty { return "没有匹配的资产" }
-        return "资产列表为空"
+        return "暂无资产"
     }
 
     private var assetListEmptyMessage: String {
@@ -1121,23 +1471,23 @@ struct MainView: View {
         if assetFilter == .favorites, !model.browser.assets.isEmpty {
             return "收藏筛选只作用于当前已加载资产；切回全部可查看当前页。"
         }
-        return "当前查询没有返回资产。搜索不匹配 slug，空结果不是一次加载失败。"
+        return "当前查询没有返回资产。点击右上角新建或通过导入添加。"
     }
 
     private var assetFooterTitle: String {
         if model.browser.phase == .failed {
             return "读取失败，不能确认是否已加载全部"
         }
-        return model.browser.nextCursor == nil ? "当前查询已加载全部返回项" : "还有更多服务端结果"
+        return model.browser.nextCursor == nil ? "已加载全部结果" : "向下加载更多服务端结果"
     }
 
     private var destinationTitle: String {
         switch shell.destination {
         case .localAssets: "已安装"
-        case .agents: "Agents"
+        case .agents: "按 Agent 查看"
         case .account: "云端账户"
         case .bindings: "云端绑定设置"
-        case let .assets(kind): "云端 " + kindTitle(kind)
+        case let .assets(kind): kindTitle(kind)
         case .editor: "编辑 \(kindTitle(model.browser.kind))"
         case .revisions: "版本历史"
         case .projects: "项目与 Agents"
@@ -1148,12 +1498,7 @@ struct MainView: View {
     }
 
     private func kindSystemImage(_ kind: AssetKind) -> String {
-        switch kind {
-        case .command: "command"
-        case .skill: "sparkles"
-        case .prompt: "text.bubble"
-        case .rule: "checkmark.shield"
-        }
+        HubKindIcon.glyph(for: kind)
     }
 
     private func submitSearch() {
@@ -1173,27 +1518,22 @@ struct MainView: View {
         }
     }
 
-    private func inspectorTitle(_ title: String) -> some View {
-        Text(title)
-            .font(.headline)
-            .foregroundStyle(palette.text)
-            .accessibilityAddTraits(.isHeader)
-    }
-
     private func inspectorSection<Content: View>(
         _ title: String,
         @ViewBuilder content: () -> Content
     ) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: 9) {
             Text(title)
-                .font(.caption.weight(.semibold))
+                .font(.system(size: 11, weight: .semibold))
                 .foregroundStyle(palette.secondaryText)
             content()
         }
+        .padding(12)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.top, 12)
-        .overlay(alignment: .top) {
-            Divider()
+        .background(palette.surface, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+        .overlay {
+            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                .stroke(palette.separator, lineWidth: 1)
         }
     }
 }
@@ -1213,22 +1553,30 @@ private func relativeTimestamp(_ raw: String) -> String {
 }
 
 /// Native List owns row activation, focus, selection, keyboard movement and
-/// scrolling. The row supplies content only; no per-row buttons or key handlers.
+/// scrolling. Custom card surface replaces AppKit's harsh neon-blue highlight.
 struct HubAssetContextList: View {
     var assets: [Asset]
+    var installedAssetIDs: Set<String> = []
     @SwiftUI.Binding var selection: String?
 
     var body: some View {
         List(selection: $selection) {
             ForEach(assets, id: \.id.raw) { asset in
-                AssetContextRow(asset: asset)
-                    .tag(asset.id.raw)
-                    .listRowInsets(EdgeInsets(top: 0, leading: 0, bottom: 0, trailing: 0))
-                    .listRowSeparator(.hidden)
+                AssetContextRow(
+                    asset: asset,
+                    isInstalled: installedAssetIDs.contains(asset.id.raw),
+                    isSelected: selection == asset.id.raw
+                )
+                .tag(asset.id.raw)
+                .listRowInsets(EdgeInsets(top: 5, leading: 10, bottom: 5, trailing: 10))
+                .listRowSeparator(.hidden)
+                .listRowBackground(Color.clear)
+                .background(HubClearTableSelectionHighlight())
             }
         }
-        .listStyle(.inset)
+        .listStyle(.plain)
         .scrollContentBackground(.hidden)
+        .padding(.top, 4)
         .accessibilityLabel("资产列表")
         .accessibilityHint("使用上下箭头选择资产")
     }
@@ -1237,80 +1585,121 @@ struct HubAssetContextList: View {
 private struct AssetContextRow: View {
     @AppStorage(HubLocalPreferences.showSummaries) private var showSummaries = true
     @Environment(\.hubPalette) private var palette
+    @State private var hovered = false
     let asset: Asset
+    var isInstalled: Bool = false
+    var isSelected: Bool = false
 
     var body: some View {
-        HStack(alignment: .top, spacing: 9) {
-            Image(systemName: kindGlyph)
-                .font(.callout)
-                .foregroundStyle(.secondary)
-                .frame(width: 28, height: 28)
-                .background(palette.surface, in: RoundedRectangle(cornerRadius: 6))
-                .overlay {
-                    RoundedRectangle(cornerRadius: 6)
-                        .stroke(palette.separator)
-                }
-                .accessibilityHidden(true)
+        HStack(alignment: .top, spacing: 10) {
+            kindBadge
 
-            VStack(alignment: .leading, spacing: 3) {
+            VStack(alignment: .leading, spacing: 4) {
                 HStack(spacing: 5) {
                     Text(asset.title)
-                        .font(.system(size: 12, weight: .semibold))
-                        .foregroundStyle(.primary)
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(palette.text)
                         .lineLimit(1)
-                    Spacer(minLength: 2)
+                    Spacer(minLength: 4)
+                    if isInstalled {
+                        Image(systemName: "checkmark.circle.fill")
+                            .font(.system(size: 11))
+                            .foregroundStyle(palette.success)
+                            .help("已安装到此 Mac")
+                    }
                     if asset.favorite {
                         Image(systemName: "star.fill")
-                            .font(.caption)
+                            .font(.system(size: 11))
                             .foregroundStyle(palette.warning)
                             .accessibilityLabel("已收藏")
                     }
                 }
-                Text(asset.slug)
-                    .font(.system(size: 10, design: .monospaced))
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
+
+                if asset.slug.caseInsensitiveCompare(asset.title) != .orderedSame {
+                    Text(asset.slug)
+                        .font(.system(size: 10.5, design: .monospaced))
+                        .foregroundStyle(palette.secondaryText)
+                        .lineLimit(1)
+                }
+
                 if showSummaries, let description = asset.description, !description.isEmpty {
                     Text(description)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
+                        .font(.system(size: 11.5))
+                        .foregroundStyle(palette.secondaryText)
                         .lineLimit(2)
-                        .padding(.top, 2)
+                        .lineSpacing(1.5)
                 }
-                HStack(spacing: 5) {
+
+                HStack(spacing: 6) {
                     if let head = asset.headRevisionId {
-                        Circle()
-                            .fill(palette.success)
-                            .frame(width: 5, height: 5)
-                            .accessibilityHidden(true)
-                        Text("版本 \(shortIdentifier(head.raw))")
+                        HStack(spacing: 4) {
+                            Circle()
+                                .fill(palette.success)
+                                .frame(width: 5, height: 5)
+                                .accessibilityHidden(true)
+                            Text(shortIdentifier(head.raw))
+                                .font(.system(size: 10, design: .monospaced))
+                        }
                     } else {
-                        Text("尚无版本")
+                        Text("无版本")
+                            .font(.system(size: 10))
                     }
                     Text("·")
                     Text(relativeTimestamp(asset.updatedAt.raw))
+                        .font(.system(size: 10))
+                    if isInstalled {
+                        Spacer(minLength: 2)
+                        Text("已安装")
+                            .font(.system(size: 9.5, weight: .semibold))
+                            .foregroundStyle(palette.success)
+                            .padding(.horizontal, 6)
+                            .padding(.vertical, 1.5)
+                            .background(palette.successSurface, in: Capsule())
+                    }
                 }
-                .font(.caption2)
-                .foregroundStyle(.tertiary)
+                .foregroundStyle(palette.tertiaryText)
                 .lineLimit(1)
-                .padding(.top, 3)
+                .padding(.top, 2)
             }
         }
-        .padding(.horizontal, 9)
+        .padding(.horizontal, 11)
         .padding(.vertical, 10)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .contentShape(Rectangle())
+        .background {
+            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                .fill(
+                    isSelected
+                        ? (palette.isDark ? palette.elevatedSurface : palette.surface)
+                        : (hovered ? palette.subtleSurface.opacity(0.6) : Color.clear)
+                )
+                .shadow(
+                    color: isSelected && !palette.isDark ? Color.black.opacity(0.06) : .clear,
+                    radius: 3,
+                    y: 1
+                )
+        }
+        .overlay {
+            if isSelected {
+                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                    .stroke(palette.accent.opacity(palette.isDark ? 0.55 : 0.45), lineWidth: 1.5)
+            } else if hovered {
+                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                    .stroke(palette.separator, lineWidth: 1)
+            }
+        }
+        .contentShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+        .onHover { hovered = $0 }
         .accessibilityElement(children: .combine)
         .accessibilityLabel("\(asset.kind.raw) \(asset.title)，标识 \(asset.slug)")
     }
 
-    private var kindGlyph: String {
+    @ViewBuilder
+    private var kindBadge: some View {
         switch asset.kind {
-        case .known(.command): "command"
-        case .known(.skill): "sparkles"
-        case .known(.prompt): "text.bubble"
-        case .known(.rule): "checklist"
-        case .unknown: "doc.text"
+        case let .known(kind):
+            HubKindIcon(kind: kind, size: 30)
+        case .unknown:
+            HubKindIcon(systemImage: "doc.text", tint: palette.secondaryText, surface: palette.subtleSurface, size: 30)
         }
     }
 }
@@ -1407,9 +1796,9 @@ private struct PromptUseSheet: View {
                                 .textSelection(.enabled)
                                 .padding(12)
                                 .frame(maxWidth: .infinity, alignment: .leading)
-                                .background(palette.field, in: RoundedRectangle(cornerRadius: 7))
+                                .background(palette.field, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
                                 .overlay {
-                                    RoundedRectangle(cornerRadius: 7).stroke(palette.separator)
+                                    RoundedRectangle(cornerRadius: 8, style: .continuous).stroke(palette.separator)
                                 }
                         }
                     } else if model.promptUse.phase != .loading {

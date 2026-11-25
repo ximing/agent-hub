@@ -20,40 +20,50 @@ struct LoginView: View {
     var model: AppModel
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            HubBrandMark(size: 44)
-
-            VStack(alignment: .leading, spacing: 6) {
-                Text(mode == .login ? "登录" : "注册")
-                    .font(.title.weight(.semibold))
-                    .foregroundStyle(palette.text)
-                    .accessibilityAddTraits(.isHeader)
-                Text(HubEndpoint.baseURL().absoluteString)
-                    .font(.caption.monospaced())
-                    .foregroundStyle(palette.secondaryText)
-                    .textSelection(.enabled)
-                    .lineLimit(2)
+        VStack(alignment: .leading, spacing: 16) {
+            HStack(spacing: 12) {
+                HubBrandMark(size: 46)
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(mode == .login ? "登录 Agent Hub" : "创建新账户")
+                        .font(.system(size: 20, weight: .bold))
+                        .foregroundStyle(palette.text)
+                        .accessibilityAddTraits(.isHeader)
+                    HStack(spacing: 5) {
+                        Circle()
+                            .fill(palette.accent)
+                            .frame(width: 6, height: 6)
+                        Text(HubEndpoint.baseURL().absoluteString)
+                            .font(.system(size: 11, design: .monospaced))
+                            .foregroundStyle(palette.secondaryText)
+                            .textSelection(.enabled)
+                            .lineLimit(1)
+                    }
+                }
             }
 
-            HubField(
-                title: "显示名",
-                text: Bindable(model.session).displayName,
-                focus: $focus,
-                target: .displayName
-            )
-            HubSecureField(
-                title: "密码",
-                text: $password,
-                focus: $focus,
-                target: .password
-            )
-            if mode == .register {
-                HubSecureField(
-                    title: "确认密码",
-                    text: $confirmPassword,
+            Divider().overlay(palette.separator)
+
+            VStack(alignment: .leading, spacing: 12) {
+                HubField(
+                    title: "显示名",
+                    text: Bindable(model.session).displayName,
                     focus: $focus,
-                    target: .confirmPassword
+                    target: .displayName
                 )
+                HubSecureField(
+                    title: "密码",
+                    text: $password,
+                    focus: $focus,
+                    target: .password
+                )
+                if mode == .register {
+                    HubSecureField(
+                        title: "确认密码",
+                        text: $confirmPassword,
+                        focus: $focus,
+                        target: .confirmPassword
+                    )
+                }
             }
 
             if let failure = formError ?? model.session.failure {
@@ -65,6 +75,7 @@ struct LoginView: View {
                     switchMode()
                 }
                 .buttonStyle(.borderless)
+                .foregroundStyle(palette.accent)
                 .disabled(model.session.isBusy)
                 Spacer()
                 HubAction(
@@ -83,6 +94,7 @@ struct LoginView: View {
                     title: openingOidc || model.session.isBusy ? "正在打开统一登录…" : "使用统一账号登录",
                     label: "打开统一登录中心",
                     enabled: !model.session.isBusy && !openingOidc,
+                    role: .secondary,
                     systemImage: "person.badge.key",
                     fillsWidth: true
                 ) {
@@ -93,16 +105,15 @@ struct LoginView: View {
             Text(mode == .login
                 ? (model.session.oidcEnabled
                     ? "使用统一登录中心的账号。完成后进入该统一账号自己的 Hub 账户，不会并进当前显示名。"
-                    : "密码不写入设置。登录成功后访问令牌保存在钥匙串。")
-                : "密码至少 8 位。注册成功后直接进入主界面，密码和访问令牌保存在钥匙串。")
+                    : "密码不写入设置。登录成功后访问令牌保存在 macOS 钥匙串。")
+                : "密码至少 8 位。注册成功后直接进入主界面，访问令牌保存在 macOS 钥匙串。")
                 .font(.caption)
-                .foregroundStyle(palette.secondaryText)
+                .foregroundStyle(palette.tertiaryText)
                 .fixedSize(horizontal: false, vertical: true)
         }
-        .padding(24)
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .preference(key: AuthPanelHeightKey.self, value: mode == .register ? 470 : (model.session.oidcEnabled ? 500 : 400))
-        .background(palette.background)
+        .padding(26)
+        .frame(maxWidth: .infinity, alignment: .topLeading)
+        .preference(key: AuthPanelHeightKey.self, value: mode == .register ? 480 : (model.session.oidcEnabled ? 510 : 420))
         .onSubmit(submit)
         .onAppear { focus = model.session.displayName.isEmpty ? .displayName : .password }
         .task { await model.session.refreshOidcStatus() }
@@ -180,8 +191,6 @@ struct LoginView: View {
             if isRegistering { await session.register(displayName: submittedName, password: entered) }
             else { await session.signIn(displayName: submittedName, password: entered) }
             guard session.sessionEpoch == expectedEpoch, session.authenticated else { return }
-            // Observation invalidates queued work before a later session/input
-            // mutation; the background queue never waits synchronously on UI.
             let authorization = LoginPasswordAuthorization.trackingChanges {
                 _ = session.sessionEpoch
                 _ = session.displayName

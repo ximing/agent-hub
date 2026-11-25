@@ -51,6 +51,15 @@ struct SkillPackageEditorSection: View {
                 }
                 .disabled(isImportingGitHub || editor.githubSkillURL.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             }
+            if let sourceURL = editor.importedGitHubSourceURL {
+                HStack(spacing: 6) {
+                    HubBadge(title: "已记录上游源", tone: .success, systemImage: "arrow.triangle.branch")
+                    Text("保存后将关联 \(GitHubSkillUpstreamSource.shortDisplayLabel(for: sourceURL))，支持客户端定时同步。")
+                        .font(.caption)
+                        .foregroundStyle(palette.secondaryText)
+                        .lineLimit(1)
+                }
+            }
         }
     }
 

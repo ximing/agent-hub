@@ -1985,6 +1985,7 @@ public final class AppModel {
     public private(set) var revisions: RevisionListModel
     public private(set) var binding: BindingModel
     public private(set) var installations: InstallationModel
+    public private(set) var githubSync: GitHubSkillSyncModel
     public private(set) var bindingManagement: BindingManagementModel
     public private(set) var deploy: DeployModel
     public private(set) var editor: AssetEditorModel
@@ -1994,25 +1995,33 @@ public final class AppModel {
     public var assetEditor: AssetEditorModel { editor }
     public var focus: HubFocusTarget?
     public private(set) var focusToken = 0
+    private let githubTokenStore: any GitHubTokenStoring
 
     public init(runtime: RuntimeDependencies = .live, credentials: SessionCredentialConfiguration? = nil,
                 installationStore: LocalInstallationStore? = nil,
+                githubTokenStore: any GitHubTokenStoring = InMemoryGitHubTokenStore(),
                 makeClient: @escaping @MainActor (String?) -> any HubAPI) {
+        self.githubTokenStore = githubTokenStore
         let session = SessionModel(runtime: runtime, credentials: credentials, installationStore: installationStore, makeClient: makeClient)
         self.session = session
         let activity = ActivityModel(session: session)
         self.activity = activity
+        let sharedImporter = LiveSkillPackageImporter(tokenProvider: {
+            await githubTokenStore.readToken()
+        })
         browser = AssetBrowserModel(session: session, activity: activity)
         prompt = PromptDraftModel(session: session, activity: activity)
         revisions = RevisionListModel(session: session, activity: activity)
         binding = BindingModel(session: session, activity: activity)
         installations = InstallationModel(session: session)
+        githubSync = GitHubSkillSyncModel(session: session, activity: activity, importer: sharedImporter, tokenStore: githubTokenStore)
         bindingManagement = BindingManagementModel(session: session)
         deploy = DeployModel(session: session)
-        let editor = AssetEditorModel(session: session, activity: activity)
+        let editor = AssetEditorModel(session: session, activity: activity, skillImporter: sharedImporter)
         self.editor = editor
         promptUse = PromptUseModel(editor: editor)
         projects = ProjectModel(session: session, activity: activity)
+        wireGitHubSyncCallbacks()
         session.onSessionChange = { [weak self] in self?.invalidateAccountScope() }
     }
 
@@ -2070,7 +2079,7 @@ public final class AppModel {
     /// draft coordinator resolves model.editor dynamically and checks its UUID.
     private func invalidateAccountScope() {
         let kind = browser.kind
-        browser.cancelReads(); revisions.cancelReads(); binding.cancelReads(); bindingManagement.invalidateAccountScope(); installations.invalidateAccountScope()
+        browser.cancelReads(); revisions.cancelReads(); binding.cancelReads(); bindingManagement.invalidateAccountScope(); installations.invalidateAccountScope(); githubSync.invalidateAccountScope()
         deploy.cancelReads(); editor.cancelReads(); promptUse.cancelReads(); activity.cancelReads()
         let activity = ActivityModel(session: session)
         self.activity = activity
@@ -2079,13 +2088,30 @@ public final class AppModel {
         prompt = PromptDraftModel(session: session, activity: activity)
         revisions = RevisionListModel(session: session, activity: activity)
         binding = BindingModel(session: session, activity: activity)
+        let tokenStore = self.githubTokenStore
+        let sharedImporter = LiveSkillPackageImporter(tokenProvider: {
+            await tokenStore.readToken()
+        })
         installations = InstallationModel(session: session)
+        githubSync = GitHubSkillSyncModel(session: session, activity: activity, importer: sharedImporter, tokenStore: tokenStore)
         bindingManagement = BindingManagementModel(session: session)
         deploy = DeployModel(session: session)
-        editor = AssetEditorModel(session: session, activity: activity)
+        editor = AssetEditorModel(session: session, activity: activity, skillImporter: sharedImporter)
         promptUse = PromptUseModel(editor: editor)
         projects = ProjectModel(session: session, activity: activity)
+        wireGitHubSyncCallbacks()
         focus = nil
+    }
+
+    private func wireGitHubSyncCallbacks() {
+        githubSync.onRevisionPublished = { [weak self] _, revision in
+            guard let self else { return }
+            self.revisions.record(revision)
+            if self.browser.kind == .skill {
+                await self.browser.refresh()
+            }
+            await self.installations.checkForUpdates()
+        }
     }
 
     public func requestFocus(_ target: HubFocusTarget) {
@@ -2097,6 +2123,7 @@ public final class AppModel {
     public func cancelReads() {
         session.cancelReads()
         installations.cancelReadsOrOperations()
+        githubSync.cancel()
         browser.cancelReads()
         revisions.cancelReads()
         binding.cancelReads()

@@ -23,15 +23,23 @@ struct ImportView: View {
     @State private var failure: PresentedFailure?
 
     private let model: AppModel
+    private let showsInspector: Bool
+    private let onToggleInspector: (() -> Void)?
 
-    init(model: AppModel) {
+    init(
+        model: AppModel,
+        showsInspector: Bool = false,
+        onToggleInspector: (() -> Void)? = nil
+    ) {
         self.model = model
+        self.showsInspector = showsInspector
+        self.onToggleInspector = onToggleInspector
     }
 
     var body: some View {
         VStack(spacing: 0) {
             header
-            Divider()
+            HubDivider()
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
                     workflowSection
@@ -55,14 +63,16 @@ struct ImportView: View {
     }
 
     private var header: some View {
-        HStack(alignment: .center, spacing: 12) {
-            VStack(alignment: .leading, spacing: 4) {
+        HStack(alignment: .center, spacing: 10) {
+            VStack(alignment: .leading, spacing: 1.5) {
                 Text("发现本机资产")
-                    .font(.title2.weight(.semibold))
+                    .font(.system(size: 15, weight: .bold))
                     .foregroundStyle(palette.text)
+                    .lineLimit(1)
                 Text("先显式选择目录，再按需扫描；发现、上传、Revision 发布和运行验证互不等同。")
-                    .font(.caption)
+                    .font(.system(size: 11))
                     .foregroundStyle(palette.secondaryText)
+                    .lineLimit(1)
             }
             Spacer()
             HubAction(
@@ -103,10 +113,25 @@ struct ImportView: View {
                 uploadScannedPackage()
             }
             .accessibilityHint("提交上传校验。扫描本身不会上传。")
+            if let onToggleInspector {
+                Button(action: onToggleInspector) {
+                    Image(systemName: "sidebar.right")
+                        .font(.system(size: 13.5, weight: .medium))
+                }
+                .buttonStyle(HubToolbarButtonStyle())
+                .help(showsInspector ? "隐藏检查器" : "显示检查器")
+                .accessibilityLabel(showsInspector ? "隐藏检查器" : "显示检查器")
+            }
         }
-        .padding(.horizontal, 20)
-        .padding(.vertical, 14)
-        .background(palette.surface)
+        .padding(.leading, 20)
+        .padding(.trailing, 14)
+        .frame(height: HubLayout.topBarHeight)
+        .background {
+            ZStack {
+                palette.surface
+                HubWindowDragArea()
+            }
+        }
     }
 
     private var workflowSection: some View {
