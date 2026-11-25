@@ -1,6 +1,6 @@
 # 部署协议与评审修正
 
-状态：开发契约。协议在服务端与 Swift 中已有对应实现。产品入口 `DeploymentCore.apply` 仍拒绝落盘并返回 `PRECONDITION_FAILED`。四端运行验收未完成。本文细化 [技术方案](architecture.md)，对应 [评审报告](reviews/2026-11-22-architecture-review.md) R1–R6；文档修正记录不是测试通过。
+状态：开发契约。协议在服务端与 Swift 中已有对应实现。用户已于 2026-11-25 确认开放正式安装与自动更新，正式入口已按新目标实现并通过真实隔离服务／文件链路验证，生产服务已于 2026-11-25 发布 5ed9479，见[生产验证记录](archive/implementation/validation/production-installation-release-2026-11-25.md)；下述归属、计划和文件保全约束继续生效。四端运行验收未完成。本文细化 [技术方案](architecture.md)，对应 [评审报告](archive/reviews/2026-11-22-architecture-review.md) R1–R6；文档修正记录不是测试通过。
 
 ## 1. 按物理目标聚合期望状态（R1）
 
@@ -52,7 +52,7 @@ baseline 使用私有本地状态持久化，作为最小安装状态的一部�
 
 ## 4. 共享布局与解绑状态（R4）
 
-本次修正将 [共享 Skill 布局](research/shared-skills.md) 作为通用 Skill 的开发默认方案；具体客户端版本仍须通过 POC 才可开放部署。项目实体包放 `.agents/skills/<slug>`，Claude 使用逐包链接；全局实体包放 `~/.agents/skills/<slug>`，Claude 逐包链接、Antigravity 全局 manifest entry。客户端专用、语义不兼容或未经验证的布局不能静默共享或自动改成实体副本。
+旧分发协议采用 [共享 Skill 布局](archive/research/shared-skills.md)；既有 entry 标签继续保留下述共享、链接和 manifest 语义。2026-11-25 新正式安装使用第 9 节的明确原生目录标签，不将独立副本默认为共享目录 owner。项目实体包放 `.agents/skills/<slug>`，Claude 使用逐包链接；全局实体包放 `~/.agents/skills/<slug>`，Claude 逐包链接、Antigravity 全局 manifest entry。客户端专用、语义不兼容或未经验证的布局不能静默共享或自动改成实体副本。
 
 同一实体包可有多个管理 owner，但不是每个客户端都有独立可删除入口。状态分开表示：
 
@@ -74,6 +74,8 @@ Skill 增加 `requiredSemantics` 与 `optionalExtensions`，不把所有厂商�
 
 用户若要改调用要求，应显式修改资产/绑定语义并重新规划，不能在失败弹窗里“接受降级”绕过。新增客户端安装或配置变更要触发重新发现、generation 变化与能力复查；本产品不保证控制未来安装的未知程序，也不能撤回其他进程已读的内容。
 
+Skill 导入的调用要求来自原生字段或用户显式设置，不能继承 Command 的 `userOnly` 默认。普通 `SKILL.md` 未声明 `disable-model-invocation: true` 时，不应仅因它是用户导入而生成 `userOnly`。编译器保留原始 Skill 文件，不会根据 `requiredSemantics` 自动补写禁用模型调用字段。独立 Claude 原生目录也要检查必需语义；目前受限调用缺少运行验证，返回 `CROSS_READER_SEMANTIC_GAP`，诊断为 `unknown` 且不伪造证据。历史误填的语义不自动重写，须由用户显式修改并生成新修订后重新规划。
+
 ## 6. 文件写入与外部竞争边界（R6）
 
 Hub 锁仅约束本产品进程。原子 rename 不等于带哈希条件的 compare-and-swap；禁止用一次预检查加普通覆盖宣称不会丢失用户更新。
@@ -94,4 +96,47 @@ POC 必须注入“最终检查后修改”“父目录换链/移动”“同名
 
 新增稳定错误：`STALE_PLAN`、`TARGET_PATH_CONFLICT`、`CROSS_READER_SEMANTIC_GAP`、`TARGET_ISOLATION_UNSUPPORTED`、`EXTERNAL_WRITE_CONFLICT`、`ROOT_IDENTITY_CHANGED`、`RECOVERY_REQUIRED`。CLI 统一包装并保留服务端/本地详细 code，不能仅输出“失败”。
 
-先冻结 DTO/状态机和本机文件 POC，再实现按组规划、begin、baseline、入口操作与收据，最后接 GUI/helper。运行验收见 [acceptance 第 10 节](acceptance.md#10-评审修正回归-r1r6)，任务依赖见 [开发任务](development-tasks.md)。
+先冻结 DTO/状态机和本机文件 POC，再实现按组规划、begin、baseline、入口操作与收据，最后接 GUI/helper。运行验收见 [acceptance 第 10 节](archive/plans/acceptance.md#10-评审修正回归-r1r6)，任务依赖见 [开发任务](archive/plans/development-tasks.md)。
+
+## 8. 云端绑定管理与本机清单（2026-11-25）
+
+`GET /api/v1/bindings` 是当前账户的分发意图列表，不是本机安装清单。PAT 认证后可按 scope、assetId、projectId、product、assetKind、q、enabled、includeDeleted 筛选；可选 deviceId 必须属于当前账户。product 只筛选绑定，不裁剪返回的完整 targets。响应 `BindingManagementPage` 包含 items、total、nextCursor、deviceId、snapshotCursor；每项保留 binding、tombstonedAt、resolvedRevisionId、可空 asset 与可空 subscription。未请求设备时订阅不适用，请求设备且 subscription=null 才代表未订阅。
+
+列表按 createdAt/id 升序，以 binding 为分页单位，在同一个 repeatable-read 只读事务读取计数、数据及账户 sync cursor。后续页必须携带 snapshotCursor；当前账户 cursor 变化返回 `409 CONFLICT`，details.reason=`BINDING_LIST_STALE`。客户端最多自动重读一次首页，不累计混合快照。资产元数据修改和资产删除也在同事务推进 asset sync 事件，保证标题筛选或级联删除能使旧绑定列表快照失效。
+
+创建绑定现在消费可选 `Idempotency-Key`：同用户、`binding.create`、同 key 与 canonical 请求摘要重放首次响应；不同请求返回 `409 IDEMPOTENCY_REPLAY`。绑定、sync 和幂等结果一起提交。无 key 的旧客户端保持兼容。创建成功但订阅失败时保留 binding ID，显式重试只处理订阅，不重新创建绑定；创建结果不确定时保留原请求与原 key，应用重启不自动重放。
+
+`DELETE /api/v1/bindings/:id` 新增可选 `If-Match: "<generation>"` 强条件头，新版 GUI 必须发送。仅接受一个带引号的十进制 generation，不接受弱标签或通配符；行锁内不匹配返回现有 `409 CONFLICT` 与最新 generation。旧客户端不带头仍保留原语义，不能据此声称其具备条件删除保证。解除绑定只写云端 tombstone，不删除本机文件。
+
+订阅保存与绑定 tombstone 检查现在处于同事务且锁定绑定。已解除绑定不能新增或启用订阅；已终止订阅不能自动复活。暂停使用 enabled=false，保留 localInstanceIds。PUT/DELETE 超时后先 GET 确认状态，不自动重放 mutation；未知产品、范围或策略保留原始响应值，仅允许无需重编码未知目标的停用及条件解除。
+
+本机授权范围、资产正文、绝对路径和扫描快照不由以上接口上传。本机资产／Agent 两个视角保持独立，无登录、断网及旧服务端均可读取本机快照。上述关系接口本身不写本机文件；正式安装由用户确认的新产品目标及客户端受控写入流程负责，编译器原生能力门禁继续生效。实现与自动化证据见 [云端绑定管理验证](archive/implementation/validation/macos-cloud-bindings.md)，生产服务升级与真实账户操作需单独记录。
+
+
+## 9. 正式原生 Skill 安装协议 v1（2026-11-25）
+
+用户选择资产、Agent 及全局／项目后，客户端先用 PAT 读取 `GET /api/v1/installation-readiness`（no-store）。响应必须同时满足 `protocolVersion=1`、`exactRevisionCompile=true`、`nativeSkillEntry="native-skill-directory"`，并在 `nativeSkillTargets` 中明确列出选择的 product/scope/logicalRoot 且 deploymentEnabled=true；之后才创建该安装的关系或编译任务。旧服务端 404、未知标签或目标未开放时停止并提示升级，保留本机文件与清单；本机只读两视角继续可用。
+
+`nativeSkillTargets[].profileVersion` 是服务器编译器静态运行证据版本，不证明本机安装了该版本或运行已验证。客户端本机版本未知时如实提交 unknown/runtimeVerified=false。编译器仍只放行现有已验证的四种原生 Skill；Command／Rule／Prompt 门保持关闭。
+
+新绑定的 `targets[].nativeEntry` 使用明确保留的逻辑标签 **`native-skill-directory`**，它不是路径。服务器仅按该标签的 product/scope 将 owner 投影到下表对应的物理组：
+
+| 产品／范围 | logicalRoot | 本机授权布局 |
+|---|---|---|
+| Claude 全局 | claudeUserSkills | 已授权 Claude 配置根的 skills/slug |
+| Claude 项目 | claudeProjectSkills | 已选项目的 .claude/skills/slug |
+| Codex、Grok 全局 | agentsUserSkills | 已授权 Home 的 .agents/skills/slug |
+| Codex、Grok、Antigravity 项目 | agentsProjectSkills | 已选项目的 .agents/skills/slug |
+| Antigravity 全局 | antigravityUserSkills | 已授权配置根的 skills/slug，并安全维护同一配置根的 skills.json 父目录引用 |
+
+上述新逻辑根的 payload 操作为 replaceManagedDirectory。Antigravity 全局不能只写目录便声称会默认扫描；Core 正式授权和事务必须同时保护其 manifest 引用及既有无关内容。
+
+Claude 原生独立副本与 Antigravity 全局原生目录的绑定，**不作为 Codex／Grok 的共享目录 owner**。同一资产、同一设备的不同原生物理位置可以固定不同版本，不应因此产生共享组冲突。真实共用 agentsUserSkills／agentsProjectSkills 的 owner 仍需统一内容和 requiredSemantics；不允许借标签绕过跨读取者门禁。
+
+其他旧 nativeEntry 值完整保留第 4 节的 shared/link/manifest 关系语义，旧 binding 不被静默改标或合并。新客户端只复用相同明确标签、产品、范围及设备实例的关系。标签仅表示分发意图，不能证明本机所有权；同名或同摘要的外部文件仍不接管。原 claude*SkillLink／antigravityUserSkillsManifest 根继续表示旧入口操作，不作为目录包下载的替代根。
+
+固定版本通过 `POST /api/v1/assets/:id/revisions/:revisionId/compile` 编译确切 revision，复用 Job 契约，验证账户及 asset/revision 归属；不默默换成 Head。正式 worker 产物 ready 后，客户端生成冻结 plan、按 artifactId 取下载票据、校验文本 tree envelope 内容摘要，再 begin。正式 Core 在本机 typed authorization 下复核身份、路径、初始状态、begin 有效期、文件保全和锁，提交后保存安装事实及可靠 receipt。服务器只收到逻辑根、相对路径、opaque IDs、generation 和摘要，不接收本机绝对路径或 shell。
+
+UUID 请求在计算 planDigest 前统一大小写表示；PostgreSQL uuid／uuid[] 返回的小写必须与 Swift 生成 ID 按 UUID 身份匹配，不能把大小写差异误当成不同本机项目实例。此规范化只用于已验证的 UUID 字段，不规范化真实路径大小写、Unicode 或文件身份。
+
+本节只描述协议实现与兼容约束；隔离真实服务和文件落盘证据见 [服务端与真实链路记录](archive/implementation/validation/macos-native-installation-server.md)。生产服务是否已经升级单独记录，不能从本地构建或测试结果推断。

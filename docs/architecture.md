@@ -1,12 +1,12 @@
 # Agent Hub 技术方案评审稿
 
-状态：2026-11-22 架构契约。应用、服务端与 CLI 已在仓库中。正式部署门禁保持关闭。macOS 复用的执行结果见 [交付汇总](implementation/macos-reuse-result.md)。Sparkle（RR-16）与 Helper/通知（RR-17）未实施。下文保留总体架构。
+状态：架构契约仍以本文和 [部署协议](deployment-protocol.md) 为准，行为以当前代码为准。`packages/compiler` 的 `deploymentEnabled` 只在资产种类为 skill、支持度为 native 且 `runtimeVerified` 时放行，当前四端 Skill 为开启，Command、Prompt、Rule 关闭。macOS 正式安装走 `DeploymentCore.apply(request:)` / `ManagedAssetInstaller`，带本机授权和已校验载荷。无载荷的 `DeploymentCore.apply(plan:context:)` 以及 CLI `deploy apply` 仍返回 `PRECONDITION_FAILED`，不写 Agent 目录。Sparkle（RR-16）与 Helper/通知（RR-17）未实施。复用过程记录在 [归档交付](archive/implementation/macos-reuse-result.md)。
 
-2026-11-23 客户端方案：[macOS组件复用与基础设施收敛方案](design/macos-reuse-architecture.md)及[配套实施计划](design/macos-reuse-migration-plan.md)。方案编写时标为待实施，结果以上面的交付汇总为准。
+2026-11-23 客户端方案正文是编写时的快照：[复用方案](archive/plans/macos-reuse-architecture.md)、[实施计划](archive/plans/macos-reuse-migration-plan.md)。其中「待实施」「正式 apply 全关」不代表当前安装入口。
 
-日期：2026-11-22。服务端按用户指定的本地 Inwit 基建调整；源码核查和差异见 [Inwit 基建参考](research/inwit-server-baseline.md)。需求见 [PRD](prd.md)，客户端事实见 [兼容矩阵](compatibility.md)。
+日期：2026-11-22。服务端按当时核对的 Inwit 基建调整；源码差异见 [归档的基建参考](archive/research/inwit-server-baseline.md)。需求见 [PRD](prd.md) 和 [产品主线](product-core-workflow.md)，客户端能力见 [兼容矩阵](compatibility.md)。
 
-评审 R1–R6 已落实为文档契约，细节以 [部署协议](deployment-protocol.md) 为准。运行验收仍待执行。[开发任务](development-tasks.md) 是任务定义，完成记录见 [实现台账](implementation-status.md)。
+评审 R1–R6 已落实为文档契约，细节以 [部署协议](deployment-protocol.md) 为准。T00–T12 的任务定义和台账已归档：[开发任务](archive/plans/development-tasks.md)、[实现台账](archive/plans/implementation-status.md)。
 
 ## 1. 总体决策
 
@@ -49,7 +49,7 @@ flowchart LR
 - 业务错误统一 `AppError`，HTTP 返回 `{error:{code,message,details?}}`；Fastify request ID 关联日志。CLI 的 `{ok,data,error,requestId}` 是客户端包装。
 - 所有资源操作按认证 `userId` 做属主校验；个人首版也不接受客户端提交任意 owner 作为查询权限。
 
-版本以 Inwit manifest 为参考，在本仓库锁定并验证；不使用浮动 latest 作为生产依赖。具体参考版本、目录结构与代码链接见 [基建参考](research/inwit-server-baseline.md)。
+版本以 Inwit manifest 为参考，在本仓库锁定并验证；不使用浮动 latest 作为生产依赖。具体参考版本、目录结构与代码链接见 [基建参考](archive/research/inwit-server-baseline.md)。
 
 ## 2. Swift 客户端划分
 
@@ -107,7 +107,7 @@ Command 模型：模板正文、参数 schema、`invocation: userOnly`、`native
 
 Codex preset 绑定保存 slot（0–9）、label、input 与配置作用域；槽位总数和 8,000 UTF-8 字节等限制在编译前检查。不能默认占据槽 0，也不自动把已有命名 Command 改成编号入口。Skill 的调用策略只影响 Skill 自身，不是 Command 适配选项。
 
-Skill 包统一管理，额外记录 requiredSemantics 与 optionalExtensions。通用 Skill 默认采用 [单份实体包布局](research/shared-skills.md)，待对应版本 POC 通过后开放。对全部 effectiveReaders 校验必需行为，未知/不支持语义阻止共享部署；不能把厂商字段的“可解析”当成跨端等价。
+Skill 包统一管理，额外记录 requiredSemantics 与 optionalExtensions。通用 Skill 默认采用 [单份实体包布局](archive/research/shared-skills.md)。runtimeVerified 的原生 Skill 已按这条布局安装；未知或不支持的语义仍然阻止共享部署，不能把厂商字段的“可解析”当成跨端等价。
 
 ## 4. S3 内容发布与下载
 
@@ -171,7 +171,7 @@ Swift `discover/plan/apply` 负责实际目录。服务器只下发逻辑路径�
 
 原生 Command 校验不仅检查菜单名，还检查模型调用禁用字段，YAML 错误直接失败。Codex preset 只可更新 `tui.presets.<slot>.input/label`；用保留注释/格式的 TOML 编辑方式处理，既有槽未纳管时不能覆盖。同槽按字段合并，产物同时提供 input/label，无标签明确写空字符串。记录每键 preimage/owner，识别可信项目/CLI override 来源与 TUI 的只读限制，不能把它误当本机来源文件可任意覆盖。外部 TOML 变更热重载未验证，提示新会话/重启。不能整份重写配置或修改无关设置。
 
-Rulesync 的 Codex 旧 prompts 输出不适用于已查当前 CLI，Antigravity Command→Skill 则违反本产品类型边界，均禁用，而非补元数据后继续使用。只评估真正同类原生格式的有限复用，并用自己的 golden fixtures 验证；不采用全目标生成。[复用评估](research/open-source.md)
+Rulesync 的 Codex 旧 prompts 输出不适用于已查当前 CLI，Antigravity Command→Skill 则违反本产品类型边界，均禁用，而非补元数据后继续使用。只评估真正同类原生格式的有限复用，并用自己的 golden fixtures 验证；不采用全目标生成。[复用评估](archive/research/open-source.md)
 
 目录范围与任意 glob 不能混为一谈；存在缺口返回 `UNSUPPORTED_RULE_TRIGGER`，不提供改成始终加载的降级。能力状态 `native/native_limited/unsupported/unknown` 与 docs/source/runtime 证据分离；原生有限入口须明确选择，其限制不能靠“接受转换”绕过。
 
@@ -255,7 +255,7 @@ GUI、CLI、helper 共用 Swift core 并使用同一跨进程锁；凭据通过�
 - 更新包中路径逃逸、大小写碰撞、外链、解包超限被拒绝。
 - 两个进程同时更新同一项目、部署期间用户修改文件、磁盘满、进程中断均保留可解释状态。
 - `.agents` 共享和 Grok 兼容读取导致的额外可见性在计划里出现。
-- 四个客户端的发现/调用/重载使用独立运行证据；详见 [验收计划](acceptance.md)。
+- 四个客户端的发现/调用/重载使用独立运行证据；详见 [验收计划](archive/plans/acceptance.md)。
 
 ## 12. 需要评审的取舍
 
@@ -271,4 +271,4 @@ Swift 原生客户端不承载 Node 转换器；中心编译减少 Mac 依赖，
 
 生产三个进程共用一个固定 SHA/digest 的 GHCR 镜像：migrate 成功后启动 API 与 worker，发布前停止旧 worker；采用兼容迁移，避免旧 API 被新 schema 破坏。Compose 连接已有外部 PG/S3，通过独立反代域名/端口访问；具体资源在实施时分配。镜像仅打包 DTO、compiler、server 与迁移 SQL，Swift 单独发行。
 
-CI 在构建镜像前运行类型检查、DTO/编译器构建、Vitest 与专用 PG 集成测试。纯单测不启动数据库；集成测试缺 PG 应失败。API 存活与 readiness、worker 心跳分别验证；PG 备份和不可变源包备份共同构成恢复基础。实现映射、与 Inwit 的差异和发布细节见 [基建参考](research/inwit-server-baseline.md)。
+CI 在构建镜像前运行类型检查、DTO/编译器构建、Vitest 与专用 PG 集成测试。纯单测不启动数据库；集成测试缺 PG 应失败。API 存活与 readiness、worker 心跳分别验证；PG 备份和不可变源包备份共同构成恢复基础。实现映射、与 Inwit 的差异和发布细节见 [基建参考](archive/research/inwit-server-baseline.md)。

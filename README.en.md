@@ -65,7 +65,8 @@ Use the native macOS app whenever you want to browse, edit, fill prompt variable
 > [!NOTE]
 > **Current Availability**:
 > - Asset management, version history, Prompt variable filling/copying, project bindings, and deployment plan previews are ready to use.
-> - To protect your real local configs until full runtime acceptance passes across all four CLIs, **formal file deployment is gated off by default** (`deploy apply` safely stops with `PRECONDITION_FAILED` without touching your local agent folders).
+> - The macOS app can install a runtime-verified native Skill onto a chosen agent, globally or in a project, and can update installations it owns. It does not take over an unowned file of the same name, and it does not overwrite a target you edited outside the app.
+> - The compiler gate stays closed for commands, prompts, and rules. `agent-hub deploy apply` has no verified payload and returns `PRECONDITION_FAILED` without writing agent directories.
 > - Local macOS builds are currently **unnotarized**. On first launch, Control-click the app in Finder and select **Open**, or allow it in **System Settings → Privacy & Security → Open Anyway**.
 
 ### Step 1: Start Your Personal Server
@@ -111,7 +112,7 @@ agent-hub assets create --kind prompt --slug ah-review --title "Code Review" --j
 agent-hub bindings add ... --generation 0 --json
 agent-hub deploy plan ... --json > plan.json
 
-# Apply a plan (currently stops safely with PRECONDITION_FAILED while the gate is closed)
+# Apply a plan (this command has no verified payload and returns PRECONDITION_FAILED)
 agent-hub deploy apply --plan-file plan.json --json
 ```
 

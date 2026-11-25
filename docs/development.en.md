@@ -207,7 +207,7 @@ Most deep design and validation docs are written in Chinese:
 | [architecture.md](architecture.md) | Overall architecture, data model, S3 flow & API design |
 | [deployment-protocol.md](deployment-protocol.md) | Shared target aggregation, plan validation, baselines & concurrency |
 | [compatibility.md](compatibility.md) | Native capability audit across the four CLIs |
-| [implementation-status.md](implementation-status.md) | Contract vocabulary & implementation ledger |
-| [implementation/macos-reuse-result.md](implementation/macos-reuse-result.md) | macOS component reuse delivery & integration checks |
-| [acceptance.md](acceptance.md) | Compatibility & product acceptance plan |
+| [Archive: implementation ledger](archive/plans/implementation-status.md) | Historical vocabulary and T00–T12 ledger, not a current restriction |
+| [Archive: macOS reuse delivery](archive/implementation/macos-reuse-result.md) | Component-reuse delivery record |
+| [Archive: acceptance plan](archive/plans/acceptance.md) | 2026-11-22 case definitions |
 | [running.md](running.md) | Local API, production Compose & macOS runtime notes |

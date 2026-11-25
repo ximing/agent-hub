@@ -18,7 +18,7 @@ caller can inspect it. `loadAlias` substitutes its referenced node at that stage
 Duplicate-key hashing resolves key tags, losing implicit versus explicit `!!str`
 provenance. Holding the parser alive preserves anchors, but does not provide a
 way to reject aliases **before** dereferencing or apply a per-parser depth/node
-budget. See the [full report](../../../docs/implementation/validation/rr14y.md).
+budget. See the [full report](../../../docs/archive/implementation/validation/rr14y.md).
 
 Run from the repository root (Swift 6.2.1, macOS minimum target 14):
 

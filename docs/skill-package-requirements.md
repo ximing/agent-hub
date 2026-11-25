@@ -25,7 +25,7 @@ Mac 端现在的新建路径不是这样。`AssetEditorModel.beginNewDraft(.skil
 ## 不做什么
 
 - 不改 Command、Prompt、Rule 的内容模型。
-- 不打开正式部署门，不把文件写进真实的 Claude、Codex、Grok 或 Antigravity 配置目录。
+- 不借本文放宽编译器门禁。正式 Skill 安装走已验证的原生路径；Command、Prompt、Rule 仍然不能靠这次导入写进 Agent 目录。
 - 不调用 Inwit 的生产接口。GitHub 导入只读公开的 `api.github.com`，不把 token 写进仓库或资产。
 - 不跟随符号链接，不读取符号链接目标。
 - 不接收二进制或非 UTF-8 文件。

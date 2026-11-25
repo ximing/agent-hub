@@ -1,6 +1,6 @@
 # 原生基础控件
 
-设计基线：`macos-app.html`。业务入口位于 `apps/macos/Sources/AgentHubAppUI/HubControls.swift`、`HubStyle.swift`、`HubComponents.swift`；资产上下文 List 位于 `MainView.swift`。四栏 `HSplitView` 保持不变。
+设计基线：`macos-app.html` 只保留控件几何和视觉标记。稿里「正式部署门关闭」「只演示沙盒写入」是旧交互稿文案，不是当前安装行为。当前 Skill 安装以 `ManagedAssetInstaller` 为准。业务入口位于 `apps/macos/Sources/AgentHubAppUI/HubControls.swift`、`HubStyle.swift`、`HubComponents.swift`；资产上下文 List 位于 `MainView.swift`。四栏 `HSplitView` 保持不变。
 
 ## 统一规格与系统取舍
 
@@ -31,7 +31,7 @@ List 没有初选时不由应用自动挑选第一项。行不再包 Button，�
 
 显式 `assetListSelection` binding 的 getter 只向 List 投影当前可见的选中 ID；setter 通过 `proposeAssetSelection` 在提交前校验新 ID 仍可见且确实变化。List 给出的 nil（取消行高亮、筛选隐藏或加载期间）不创建新草稿、不清除业务 ID。切回全部时可恢复当前项高亮；请求完成后的缺失 ID 仍由 AssetBrowserModel 原有刷新策略清除。稳定的 Asset ID 用作 row tag，分页追加不以行索引替换选择。
 
-RR-12 已在 `proposeAssetSelection` 赋值之前接入草稿保存、放弃与取消。协调器见 `apps/macos/Sources/AgentHubUI/DraftTransitionCoordinator.swift`，验证记录见 [RR-12](../implementation/validation/rr12.md)。新建草稿和其他业务路由保留原有入口。搜索焦点快捷键、Command-R 与现有命令入口保持；实际原生快捷键验收见下文。
+RR-12 已在 `proposeAssetSelection` 赋值之前接入草稿保存、放弃与取消。协调器见 `apps/macos/Sources/AgentHubUI/DraftTransitionCoordinator.swift`，验证记录见 [RR-12](../archive/implementation/validation/rr12.md)。新建草稿和其他业务路由保留原有入口。搜索焦点快捷键、Command-R 与现有命令入口保持；实际原生快捷键验收见下文。
 
 ## 页面使用
 
@@ -49,6 +49,6 @@ HubAction(title: "保存", label: "保存草稿", enabled: canSave) { save() }
 
 ## 验证
 
-RR-10 的命令、测试、视觉差异和原生 QA 范围以 [rr10 验证记录](../implementation/validation/rr10.md) 为准。旧实现在 2026-11-23 的窗口检查不证明当前系统 Picker/List 通过 VoiceOver、键盘或 macOS 14 验收；不能仅凭样式源码将 G-07 标为通过。
+RR-10 的命令、测试、视觉差异和原生 QA 范围以 [rr10 验证记录](../archive/implementation/validation/rr10.md) 为准。旧实现在 2026-11-23 的窗口检查不证明当前系统 Picker/List 通过 VoiceOver、键盘或 macOS 14 验收；不能仅凭样式源码将 G-07 标为通过。
 
 实现依据：[Apple Picker](https://developer.apple.com/documentation/swiftui/picker)、[横向 radio group](https://developer.apple.com/documentation/swiftui/view/horizontalradiogrouplayout())、[List](https://developer.apple.com/documentation/swiftui/list)。

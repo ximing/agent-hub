@@ -18,5 +18,5 @@ conversion, as documented in the fixed-tag [public source](https://github.com/dd
 The dictionary is never serialized. This POC provides no writer or source spans.
 The dependency is [MIT licensed](https://github.com/dduan/TOMLDecoder/blob/0.4.5/LICENSE.md).
 
-See [the implementation report](../../../docs/implementation/validation/rr14t.md)
+See [the implementation report](../../../docs/archive/implementation/validation/rr14t.md)
 for the adopted Core subset, byte-span proof, actual runs and limitations.

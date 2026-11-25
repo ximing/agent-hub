@@ -32,13 +32,13 @@
 | Grok | $GROK_HOME/commands/*.md（默认 ~/.grok） / CWD→仓库根各层 .grok/commands/*.md | /name；平铺，不支持 Claude 式子目录命名；必须 disable-model-invocation: true |
 | Antigravity | 暂无已确认可部署的独立 Command 路径 | 不生成 Workflow 或 Skill 冒充确认支持；旧文件导入不等于部署有效 |
 
-Codex 的 tui.presets.<digit>.input/label 是官方公开配置，原稿把它视为内部 quick_dials hack 不准确，已撤回。原生有限入口需要用户明确选槽，不占用已有槽，也不静默替换命名命令绑定。同槽逐字段合并，输出 input 和 label（无标签时空字符串）避免误继承。项目/CLI override 来源可能被 TUI 视为只读；Hub 只修改已授权的真实来源。外部改 TOML 的热重载未验收，先建议新会话/重启。详见 [Codex 专项](research/codex.md)。
+Codex 的 tui.presets.<digit>.input/label 是官方公开配置，原稿把它视为内部 quick_dials hack 不准确，已撤回。原生有限入口需要用户明确选槽，不占用已有槽，也不静默替换命名命令绑定。同槽逐字段合并，输出 input 和 label（无标签时空字符串）避免误继承。项目/CLI override 来源可能被 TUI 视为只读；Hub 只修改已授权的真实来源。外部改 TOML 的热重载未验收，先建议新会话/重启。详见 [Codex 专项](archive/research/codex.md)。
 
 Claude/Grok 内部共用 Skill 解析模块是厂商实现细节；Hub 仍只写原生 commands 目录，不把 Command 改写到 skills。禁用模型调用是原生元数据契约，不是 OS 文件读取权限。
 
 ## 4. Skill 与 Rules 输出
 
-下表列原生直接读取目录。通用 Skill 的开发默认布局采用 `.agents/skills` 单份实体包、Claude 逐包软链接与 Antigravity 全局 manifest，详见 [共享 Skill 布局](research/shared-skills.md)；具体版本通过运行验收后才开放，不能将 Rules 的软链接限制套用到 Skill。共享解绑与语义校验按 [部署协议](deployment-protocol.md) 执行。
+下表列原生直接读取目录。通用 Skill 的开发默认布局采用 `.agents/skills` 单份实体包、Claude 逐包软链接与 Antigravity 全局 manifest，详见 [共享 Skill 布局](archive/research/shared-skills.md)；具体版本通过运行验收后才开放，不能将 Rules 的软链接限制套用到 Skill。共享解绑与语义校验按 [部署协议](deployment-protocol.md) 执行。
 
 | CLI | Skill 项目 / 全局 | 本项目 Rules |
 |---|---|---|
@@ -51,7 +51,7 @@ Claude 官方列出的触发包括 Read/Write/Edit 与支持的单文件 Bash �
 
 Antigravity 的**发现**由工作根、祖先和 manifest 决定；已发现规则的**激活**才随文件交互发生。从仓库根启动后，不能靠在未发现的子目录放 rules 就承诺读取时加载。always_on/model_decision/manual 不计为本次自动条件 Rules。
 
-Grok 公开 main 的 AgentsMdTracker.check_path() 明确无生产调用者，启动规则加载器剥离 frontmatter。此前把函数存在写成动态加载支持是错误，已纠正。[Grok 证据](research/grok-build.md)
+Grok 公开 main 的 AgentsMdTracker.check_path() 明确无生产调用者，启动规则加载器剥离 frontmatter。此前把函数存在写成动态加载支持是错误，已纠正。[Grok 证据](archive/research/grok-build.md)
 
 ## 5. 共享读取与部署门槛
 
@@ -69,4 +69,4 @@ Grok 公开 main 的 AgentsMdTracker.check_path() 明确无生产调用者，启
 
 禁止 Command→Skill、Rules→启动指令/Skill/custom hook 的兼容转换。没有 lossy 自动兜底；原生入口受限时拒绝不满足的绑定，只能另行选择满足限制的原生入口。
 
-详细报告：[Claude](research/claude-code.md)、[Codex](research/codex.md)、[Grok](research/grok-build.md)、[Antigravity](research/antigravity.md)。运行门槛见 [验收计划](acceptance.md)。
+详细报告：[Claude](archive/research/claude-code.md)、[Codex](archive/research/codex.md)、[Grok](archive/research/grok-build.md)、[Antigravity](archive/research/antigravity.md)。运行门槛见 [验收计划](archive/plans/acceptance.md)。

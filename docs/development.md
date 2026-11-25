@@ -205,7 +205,7 @@ tools/macos-release/release.py verify --stage local \
 | [architecture.md](architecture.md) | 总体架构、数据模型、S3 上传/下载流程与 API 契约 |
 | [deployment-protocol.md](deployment-protocol.md) | 共享目标聚合、计划校验、基线恢复与文件竞争协议 |
 | [compatibility.md](compatibility.md) | 四款 CLI 的原生能力复核 |
-| [implementation-status.md](implementation-status.md) | 契约词汇与实现台账 |
-| [implementation/macos-reuse-result.md](implementation/macos-reuse-result.md) | macOS 组件复用工程交付与集成验证记录 |
-| [acceptance.md](acceptance.md) | 兼容性与产品验收计划 |
+| [归档：实现台账](archive/plans/implementation-status.md) | 历史契约词汇与 T00–T12 台账，不是当前限制 |
+| [归档：macOS 复用交付](archive/implementation/macos-reuse-result.md) | 组件复用工程的交付记录 |
+| [归档：验收计划](archive/plans/acceptance.md) | 2026-11-22 用例定义 |
 | [running.md](running.md) | 本地 API、生产 Compose 与 macOS 运行细节 |

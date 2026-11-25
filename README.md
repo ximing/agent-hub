@@ -64,9 +64,10 @@
 
 > [!NOTE]
 > **当前阶段提示**：
-> - 资产管理、版本历史、Prompt 填参复制、项目绑定与部署计划预览均已可用。
-> - 为保护你的本机真实配置，在四款 CLI 的完整实机验收通过前，**正式落盘开关默认关闭**（执行 `deploy apply` 会安全拦截并返回 `PRECONDITION_FAILED`，不会改动本机 Agent 目录）。
-> - 目前本地构建的 macOS 应用为**未公证**版本，首次打开时请在 Finder 中按住 Control 点击应用选择「打开」，或在「系统设置 → 隐私与安全性」中点击「仍要打开」。
+> - 资产管理、版本历史、Prompt 填参复制、项目绑定与部署计划预览可用。
+> - macOS 应用可以把已验证的原生 Skill 安装到选定 Agent 的全局或项目位置，并按安装记录自动更新。它不接管没有归属的同名文件，也不覆盖你在外部改过的目标。
+> - Command、Prompt、Rule 的编译门仍然关闭。不带已校验载荷的 `agent-hub deploy apply` 会返回 `PRECONDITION_FAILED`，不会改本机 Agent 目录。
+> - 本地构建的 macOS 应用尚未公证。首次打开时请在 Finder 中按住 Control 点击应用并选择「打开」，或在「系统设置 → 隐私与安全性」中点击「仍要打开」。
 
 ### 第一步：启动你的个人服务端
 
@@ -111,7 +112,7 @@ agent-hub assets create --kind prompt --slug ah-review --title "Code Review" --j
 agent-hub bindings add ... --generation 0 --json
 agent-hub deploy plan ... --json > plan.json
 
-# 执行部署（当前门禁关闭时会安全提示 PRECONDITION_FAILED）
+# 执行部署（这条命令没有已校验载荷，会返回 PRECONDITION_FAILED）
 agent-hub deploy apply --plan-file plan.json --json
 ```
 

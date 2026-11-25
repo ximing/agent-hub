@@ -1,8 +1,8 @@
 # Agent Hub 产品需求评审稿
 
-状态：2026-11-22 需求契约。macOS 应用、服务端与 CLI 已在仓库中。正式 `deploy apply` 仍关闭，四端运行验收未完成。下文是产品边界。
+状态：2026-11-22 需求契约，安装行为以当前代码和 [产品主线](product-core-workflow.md) 为准。macOS 应用可以对已验证的原生 Skill 做正式安装和自动更新。无载荷的 CLI `deploy apply` 仍拒绝写盘。Command、Prompt、Rule 的编译门保持关闭。四端真实调用、双物理 Mac、签名公证尚未验收。下文是产品边界，不是「尚未实现应用」。
 
-本轮已按评审 R1–R6 修正需求与部署契约。任务定义见 [任务清单](development-tasks.md)，完成记录见 [实现台账](implementation-status.md)，详细约束见 [部署协议](deployment-protocol.md)。文档修正不代表运行验收已经完成。
+本轮已按评审 R1–R6 修正需求与部署契约。当时的任务定义见 [归档任务清单](archive/plans/development-tasks.md)，完成记录见 [归档台账](archive/plans/implementation-status.md)，详细约束见 [部署协议](deployment-protocol.md)。
 
 ## 1. 产品目标与已确认边界
 
@@ -12,9 +12,9 @@ Agent Hub 是个人 AI 资产管理应用。用户维护一份内容，将 comma
 
 严格遵守原生类型边界：Command/Prompt 由人主动调用；Rule 由 harness 随匹配目录/文件访问自动加载。禁止用 Skill 模拟 Command，禁止用 AGENTS/CLAUDE/GEMINI 启动指令、权限策略或自定义 hook 模拟 Rule。缺少原生能力就标不支持；资料不足就标未核实，不强行补齐四端功能。
 
-服务端基建参考 `~/project/mygithub/inwit`：沿用 Fastify、Drizzle/PostgreSQL、Zod、PG worker、S3-compatible 存储和 Docker/GHCR 部署结构；具体差异见 [基建参考](research/inwit-server-baseline.md)。本产品独立部署与存储，不要求 Inwit 应用在线。
+服务端基建参考 `~/project/mygithub/inwit`：沿用 Fastify、Drizzle/PostgreSQL、Zod、PG worker、S3-compatible 存储和 Docker/GHCR 部署结构；具体差异见 [基建参考](archive/research/inwit-server-baseline.md)。本产品独立部署与存储，不要求 Inwit 应用在线。
 
-产品要解决的核心问题是资产整理、跨客户端格式差异、全局/项目分发，以及通过 Agent 管理同一资产库。具体兼容事实见 [兼容矩阵](compatibility.md) 和四份 research 文档。
+产品要解决的核心问题是资产整理、跨客户端格式差异、全局/项目分发，以及通过 Agent 管理同一资产库。具体兼容事实见 [兼容矩阵](compatibility.md) 和 [归档调研](archive/research/) 里的 Claude、Codex、Grok、Antigravity 四份记录。
 
 ## 2. 资产定义
 
@@ -158,7 +158,7 @@ Skill 可以是多文件包。导入时保留支持文件、相对路径及可�
 
 ## 8. 里程碑与完成标准
 
-1. **兼容性 POC**：使用隔离 HOME/临时项目，对已选客户端版本完成 [验收矩阵](acceptance.md)，冻结第一版能力表。
+1. **兼容性 POC**：使用隔离 HOME/临时项目，对已选客户端版本完成 [验收矩阵](archive/plans/acceptance.md)，冻结第一版能力表。
 2. **单机闭环**：Swift UI + 服务端 + S3，四类 CRUD、导入预览、绑定、下载部署、撤销。
 3. **多机与 Agent 闭环**：设备映射、自动更新、冲突、helper、CLI + 管理 skill。
 4. **发行验收**：断网/中断恢复、更新兼容、用户信任未公证应用后能打开、资源清理和文档。Developer ID 与公证不是这条验收的前提。

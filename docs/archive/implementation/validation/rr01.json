@@ -1,0 +1,81 @@
+{
+  "task": "RR-01",
+  "outcome": "succeeded",
+  "workspace": "/Users/ximing/project/mygithub/agent-hub",
+  "filesModified": [
+    "swift/AgentHubContract/Sources/AgentHubContract/ContractCanonical.swift",
+    "swift/AgentHubContract/Sources/AgentHubContract/OwnerSetDigest.swift",
+    "swift/AgentHubContract/Tests/AgentHubContractTests/CanonicalTests.swift",
+    "swift/AgentHubCore/Sources/AgentHubCore/OwnerSetCanonical.swift",
+    "swift/AgentHubCore/Tests/AgentHubCoreTests/OwnerSetCanonicalTests.swift",
+    "packages/dto/src/canonical-v1.test.ts",
+    "tests/fixtures/contract/canonical-v1.fixture"
+  ],
+  "publicAPI": {
+    "OwnerSetDigestInput": "Equatable, Sendable; five public var String fields ownerId, generation, resolvedRevisionId, digest, semantics; public init(ownerId:generation:resolvedRevisionId:digest:semantics:) has the previous Core Member signature",
+    "ContractCanonical.ownerSetDigest": "public static func ownerSetDigest(_ inputs: [OwnerSetDigestInput]) -> String",
+    "ArtifactTreeDigestEntry": "Equatable, Sendable; public var path: String, text: String; public init(path: String, text: String)",
+    "ContractCanonical.artifactTreeDigestV1": "public static func artifactTreeDigestV1(_ entries: [ArtifactTreeDigestEntry]) -> String",
+    "compatibility": "Contract internal OwnerSetDigest.hex maps validated OwnerSetMember values into the facade; Core OwnerSetCanonical.Member is a public typealias to OwnerSetDigestInput and public hex forwards to the facade; no deprecations"
+  },
+  "algorithms": {
+    "ownerSet": "JSON.stringify-compatible arrays of all five raw string fields; sort complete encoded rows by UTF-16 units; join using LF without trailing LF; SHA-256 of UTF-8 document as lowercase hex; no Unicode normalization, generation numeric conversion, or member deduplication",
+    "treeV1": "Sort entry raw paths by UTF-16 units; render path + space + lowercase SHA-256 of UTF-8 text; join using LF without trailing LF; hash resulting UTF-8 document as lowercase SHA-256; input array retains composed and decomposed path spellings",
+    "emptyInput": "Both public functions return SHA-256 of the empty document: e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "referencesReviewed": [
+      "packages/dto/src/owner-set.ts",
+      "apps/server/src/deploy/plan-logic.ts",
+      "apps/server/src/jobs/compile-artifact.ts"
+    ]
+  },
+  "sharedFixtures": {
+    "ownerSetVectors": 15,
+    "artifactTreeVectors": 9,
+    "coverage": "Non-BMP, composed/decomposed Unicode, both canonically equivalent paths together, all U+0000 through U+001F owner string escapes, slash/backslash/quote, U+2028/U+2029, member reordering, independent mutations of each of five fields, raw large and leading-zero generations, empty arrays, duplicate owner members, empty/control-character file text, changed text, and fixtures distinguishing complete encoded owner-row sorting from raw owner sorting and raw tree-path sorting from rendered-line sorting",
+    "extension": "JSON content uses .fixture to keep existing recursive .json wire-schema scanners unchanged",
+    "typescriptTreeReference": "Pure test reference matches server treeDigest directly; the service module is not imported because its database/storage imports are unrelated to canonical bytes"
+  },
+  "verification": [
+    {
+      "command": "swift test --package-path swift/AgentHubContract --scratch-path /tmp/agent-hub-rr01-contract --jobs 4",
+      "exitCode": 0,
+      "result": "16 tests, 0 failures: 7 existing plus 9 canonical tests"
+    },
+    {
+      "command": "swift test --package-path swift/AgentHubCore --scratch-path /tmp/agent-hub-rr01-core --jobs 4",
+      "exitCode": 0,
+      "result": "Final rerun: 56 tests, 0 failures, including 3 RR-01 canonical tests and concurrent RR-02 additions",
+      "earlierFailure": "An earlier run captured 55 tests with 2 assertions failing in the concurrently edited RR-02 SkillPackage text validation test; coordinator arranged RR-02 repair, then requested this successful rerun; RR-01 did not modify those files"
+    },
+    {
+      "command": "fnm exec --using=22.22.1 pnpm --filter @agent-hub/dto test",
+      "exitCode": 0,
+      "result": "2 test files, 122 tests passed, including 27 new canonical fixture/reference tests"
+    },
+    {
+      "command": "fnm exec --using=22.22.1 pnpm --filter @agent-hub/dto typecheck",
+      "exitCode": 0,
+      "result": "Passed"
+    },
+    {
+      "command": "git diff --check -- swift/AgentHubContract swift/AgentHubCore/Sources/AgentHubCore/OwnerSetCanonical.swift swift/AgentHubCore/Tests/AgentHubCoreTests/OwnerSetCanonicalTests.swift packages/dto/src/canonical-v1.test.ts tests/fixtures/contract/canonical-v1.fixture",
+      "exitCode": 0,
+      "result": "Passed"
+    }
+  ],
+  "environment": {
+    "swift": "Apple Swift 6.2.1 (swiftlang-6.2.1.4.8)",
+    "host": "arm64 macOS 15.6",
+    "deploymentTarget": "Existing package minimum macOS 14; Swift tests report arm64e-apple-macos14.0 target",
+    "node": "22.22.1 through fnm exec",
+    "macOS14PhysicalEvidence": false
+  },
+  "limitsAndDownstream": [
+    "RR-01 is complete within its assigned owner scope; macOS 14 runtime evidence remains a release validation gap because this host runs macOS 15.6",
+    "Tree V1 is an additive pure helper and is not connected to local ContentDigest.treeHashes, manifest/journal, deployment gates, or formal artifact directory verification",
+    "Downstream new artifact validation can construct [ArtifactTreeDigestEntry] from faithfully retained raw path/text entries and compare ContractCanonical.artifactTreeDigestV1(entries) to the expected content digest",
+    "The helper does not recover raw paths already collapsed by a Swift dictionary; if existing decoding collapses canonically equivalent keys, downstream must reject content digest mismatch and must not normalize or overwrite and continue",
+    "Path policy, exact raw path uniqueness, and filesystem collision handling remain caller responsibilities; accepting entry arrays does not establish storage support for equivalent filenames",
+    "No real services accessed, no libraries installed, no Package dependencies changed, no CI/UI/CLI/docs/archive/implementation or other worker-owned files edited, no automatic commits or destructive git operations"
+  ]
+}
