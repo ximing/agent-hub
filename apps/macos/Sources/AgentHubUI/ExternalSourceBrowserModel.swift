@@ -87,25 +87,25 @@ public final class ExternalSourceBrowserModel {
         searchGeneration += 1; let generation = searchGeneration
         let request = ExternalSkillSearchRequest(query: query, filters: filters, page: nextPage ? page + 1 : 1)
         isSearching = true; failure = nil
+        defer { if generation == searchGeneration { isSearching = false } }
         if !nextPage { items = []; page = 0; hasMore = false }
         do {
             let result = try await services.search(request)
             guard generation == searchGeneration, !Task.isCancelled else { return }
-            let existing = Set(items.map(\.id))
-            items += result.items.filter { !existing.contains($0.id) }
+            var seen = Set(items.map(\.id))
+            items += result.items.filter { seen.insert($0.id).inserted }
             page = result.page; hasMore = result.hasMore
         } catch { if generation == searchGeneration { failure = HubFailureMap.isCancellation(error) ? nil : externalFailure(error) } }
-        if generation == searchGeneration { isSearching = false }
     }
     public func select(_ summary: ExternalSkillSummary) async {
         fetchGeneration += 1; let generation = fetchGeneration
         preview?.cleanup(); preview = nil; isFetching = true; failure = nil
+        defer { if generation == fetchGeneration { isFetching = false } }
         do {
             let fetched = try await services.fetch(summary)
             guard generation == fetchGeneration, !Task.isCancelled else { fetched.cleanup(); return }
             preview = fetched
         } catch { if generation == fetchGeneration { failure = HubFailureMap.isCancellation(error) ? nil : externalFailure(error) } }
-        if generation == fetchGeneration { isFetching = false }
     }
     public func close() {
         searchGeneration += 1; fetchGeneration += 1

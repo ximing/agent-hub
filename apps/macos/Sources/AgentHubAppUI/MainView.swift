@@ -237,6 +237,11 @@ struct MainView: View {
             await model.githubSync.refreshTokenStatus()
             await model.githubSync.runPeriodicSync()
         }
+        .task(id: ObjectIdentifier(model.externalInstallations)) {
+            model.externalInstallations.onChange = { Task { await shell.inventory.refresh() } }
+            await model.plugins.refresh()
+            await model.externalInstallations.runAutomaticUpdates(plugins: model.plugins)
+        }
         .onChange(of: model.session.authenticated) { _, authenticated in
             if authenticated {
                 shell.destination = .assets(model.browser.kind)
@@ -270,7 +275,7 @@ struct MainView: View {
     }
 
     private var installedAssetIDs: Set<String> {
-        Set(model.installations.records.map(\.assetID))
+        Set(model.installations.records.map(\.assetID) + model.externalInstallations.records.compactMap(\.externalHubAssetID))
     }
 
     // MARK: - Account Content
@@ -442,7 +447,7 @@ struct MainView: View {
                 systemImage: "internaldrive",
                 destination: .localAssets,
                 tint: palette.success,
-                count: model.installations.records.count
+                count: model.installations.records.count + model.externalInstallations.records.count
             )
             sourceItem(
                 "按 Agent 查看",

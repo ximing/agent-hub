@@ -82,7 +82,8 @@ public final class PluginManagementModel {
         }
     }
     public func beginConfiguration(_ plugin: PluginRegistration) {
-        configuringID = plugin.id; configuration = plugin.config; secrets = [:]; failure = nil
+        let keys = Set(plugin.manifest.configSchema.filter { $0.type != "secret" }.map(\.key)).union(["nodePath"])
+        configuringID = plugin.id; configuration = plugin.config.filter { keys.contains($0.key) }; secrets = [:]; failure = nil
         for field in plugin.manifest.configSchema where field.type != "secret" && configuration[field.key] == nil {
             configuration[field.key] = field.defaultValue
         }

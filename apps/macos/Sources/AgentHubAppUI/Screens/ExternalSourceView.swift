@@ -118,6 +118,13 @@ struct ExternalSkillInstallationSheet: View {
     @State private var projectDirectory: URL?
     @State private var selectionError: String?
     @State private var submitted = false
+    @State private var syncMetadata = false
+    @State private var note = ""
+    @State private var submitting = false
+    @State private var completedRecordID: String?
+    @State private var automaticUpdates = true
+
+    private var metadata: ExternalReferenceSyncModel { app.externalInstallations.metadataSync }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
@@ -131,36 +138,68 @@ struct ExternalSkillInstallationSheet: View {
                 }
                 Toggle("安装到项目", isOn: $projectScope)
                 if projectScope {
+                    if !rememberedProjects.isEmpty {
+                        Picker("已记住的项目", selection: $projectDirectory) {
+                            Text("选择项目…").tag(nil as URL?)
+                            ForEach(rememberedProjects, id: \.self) { Text($0.path).tag(Optional($0)) }
+                        }
+                    }
                     Button(projectDirectory?.path ?? "选择项目目录…", action: selectProject)
                 }
             }
             Text("内容由本机插件获取并由 Agent Hub 校验安装，不上传文件内容。").font(.caption).foregroundStyle(.secondary)
+            Toggle("自动更新（应用运行期间）", isOn: $automaticUpdates).disabled(completedRecordID != nil)
+            Toggle("同步引用元数据到云端（不上传内容）", isOn: $syncMetadata)
+                .disabled(!app.session.authenticated || completedRecordID != nil)
+            if syncMetadata {
+                TextField("非敏感备注（可选，默认留空）", text: $note)
+                    .disabled(completedRecordID != nil)
+                Text("仅同步名称、标签、来源 ID、版本和指纹；不会自动复制上游描述或文件。").font(.caption).foregroundStyle(.secondary)
+            }
             if let selectionError { Text(selectionError).foregroundStyle(.red) }
             if submitted {
-                Text(app.externalInstallations.status).textSelection(.enabled)
+                Text(completedRecordID.map { metadata.isPending($0) ? ExternalReferenceSyncModel.pendingMessage : "已安装到此 Mac。" } ?? app.externalInstallations.status).textSelection(.enabled)
                 if let failure = app.externalInstallations.failure { HubErrorBanner(failure: failure) }
+                if let id = completedRecordID, metadata.isPending(id) {
+                    if let failure = metadata.failures[id] { HubErrorBanner(failure: failure) }
+                    Button("重试同步引用元数据") { Task { await metadata.retry(id); await app.externalInstallations.refresh() } }
+                        .disabled(!metadata.canRetry(id))
+                }
             }
             HStack {
-                Button(submitted && app.externalInstallations.installedRecord != nil ? "完成" : "取消") { dismiss() }
+                Button(completedRecordID != nil ? "完成" : "取消") { dismiss() }
                     .keyboardShortcut(.cancelAction)
                 Spacer()
                 Button(existing == nil ? "立即安装" : "更新") { Task { await install() } }
                     .keyboardShortcut(.defaultAction)
-                    .disabled((existing == nil && projectScope && projectDirectory == nil) || (submitted && app.externalInstallations.installedRecord != nil))
+                    .disabled((existing == nil && projectScope && projectDirectory == nil) || completedRecordID != nil)
             }
         }.padding(24).frame(width: 540)
-            .disabled(app.externalInstallations.isBusy).interactiveDismissDisabled(app.externalInstallations.isBusy)
+            .disabled(app.externalInstallations.isBusy || submitting).interactiveDismissDisabled(app.externalInstallations.isBusy || submitting)
+            .onAppear { syncMetadata = app.session.authenticated; automaticUpdates = existing?.automaticUpdates ?? true }
     }
     private func selectProject() {
         do {
             projectDirectory = try DirectorySelectionService().select(.init(purpose: .projectPathDraft, selection: .single, initialDirectory: nil, prompt: "选择项目"))?.first
         } catch { selectionError = error.localizedDescription }
     }
+    private var rememberedProjects: [URL] {
+        Array(Set((app.installations.records + app.externalInstallations.records).compactMap(\.projectDirectory))).sorted { $0.path < $1.path }
+    }
     private func install() async {
-        submitted = true
+        guard !submitting else { return }
+        submitted = true; submitting = true
+        defer { submitting = false }
+        let context = syncMetadata ? metadata.contextProvider() : nil
         do {
             let authorization = try existing.map(ExternalInstallationCoordinator.authorization) ?? ManagedInstallationAuthorization(product: product, projectDirectory: projectScope ? projectDirectory : nil)
-            _ = await app.externalInstallations.install(preview: preview, pluginID: plugin.id, authorization: authorization, existing: existing, hubAssetID: hubAssetID)
+            if let record = await app.externalInstallations.install(preview: preview, pluginID: plugin.id, authorization: authorization, existing: existing, hubAssetID: hubAssetID, automaticUpdates: automaticUpdates) {
+                completedRecordID = record.id
+                if let context {
+                    await metadata.enqueueAndSync(record: record, preview: preview, manifest: plugin.manifest, note: note, context: context)
+                    await app.externalInstallations.refresh()
+                } else if !syncMetadata { metadata.disableAutomaticSync(record.id) }
+            }
             await app.installations.refreshRecords()
         } catch { selectionError = error.localizedDescription }
     }

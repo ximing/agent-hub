@@ -7,11 +7,17 @@ public struct ExternalInstallationServices: Sendable {
     public var records: @Sendable () async throws -> [ManagedInstallationRecord]
     public var status: @Sendable (ManagedInstallationRecord) async -> ManagedInstallationStatus
     public var uninstall: @Sendable (ManagedInstallationRecord, ManagedInstallationAuthorization) async throws -> Void
+    public var setAutomaticUpdates: @Sendable (ManagedInstallationRecord, Bool) async throws -> Void
+    public var fetchPreview: @Sendable (String, ExternalSkillSummary, any SkillSourceProvider) async throws -> ExternalSkillPreview
     public init(installer: LocalExternalSkillInstaller, store: ManagedInstallationStore) {
         apply = { try await installer.apply($0) }
         records = { try await store.records() }
         status = { await installer.status(record: $0) }
         uninstall = { try await installer.uninstall(id: $0.id, identity: $0.identity, authorization: $1) }
+        setAutomaticUpdates = { try await store.setAutomaticUpdates(id: $0.id, identity: $0.identity, enabled: $1) }
+        fetchPreview = { id, summary, provider in
+            try await ExternalSourceServices(pluginID: id, provider: { _ in provider }).fetch(summary)
+        }
     }
 }
 
@@ -27,7 +33,10 @@ public final class ExternalInstallationCoordinator {
     public var onChange: (@MainActor () -> Void)?
     public var mayManage: @MainActor (ManagedInstallationRecord) -> Bool = { $0.identity == .localOnly }
     public let services: ExternalInstallationServices
-    public init(services: ExternalInstallationServices) { self.services = services }
+    public let metadataSync: ExternalReferenceSyncModel
+    public init(services: ExternalInstallationServices, metadataSync: ExternalReferenceSyncModel? = nil) {
+        self.services = services; self.metadataSync = metadataSync ?? ExternalReferenceSyncModel()
+    }
 
     public func refresh() async {
         do {
@@ -64,10 +73,9 @@ public final class ExternalInstallationCoordinator {
                 guard let update = values.first(where: { $0.externalId == id }) else { throw PluginError(code: "INVALID_RESPONSE", message: "来源没有返回此 Skill 的更新状态。") }
                 updates[record.id] = update.hasUpdate
             } else {
-                let fetched = try await provider.fetch(.init(externalId: id, name: name))
-                defer { try? fetched.cleanup() }
-                let package = try fetched.readPackage()
-                updates[record.id] = ContentDigest.treeHashes(Dictionary(uniqueKeysWithValues: package.files.map { ($0.relativePath, ContentDigest.text($0.text)) })) != digest
+                let fetched = try await services.fetchPreview(manifest.id, .init(externalId: id, slug: record.slug, name: name, title: record.assetName), provider)
+                defer { fetched.cleanup() }
+                updates[record.id] = fetched.digest != digest
             }
             status = updates[record.id] == true ? "上游有新版本。" : "已是最新版本。"
         } catch { failure = externalFailure(error) }
@@ -79,8 +87,44 @@ public final class ExternalInstallationCoordinator {
             guard mayManage(record) else { throw ManagedInstallationError.ownershipMismatch }
             let authorization = try Self.authorization(record)
             try await services.uninstall(record, authorization)
+            metadataSync.disableAutomaticSync(record.id)
             status = "已从此 Mac 卸载。"; await refresh(); onChange?()
         } catch { failure = externalFailure(error) }
+    }
+    public func setAutomaticUpdates(_ record: ManagedInstallationRecord, enabled: Bool) async {
+        guard !isBusy, mayManage(record) else { return }
+        do { try await services.setAutomaticUpdates(record, enabled); await refresh() }
+        catch { failure = externalFailure(error) }
+    }
+    public func checkAutomaticUpdates(plugins: PluginManagementModel) async {
+        guard !isBusy, !metadataSync.isSyncing else { return }
+        await refresh()
+        for record in records where record.automaticUpdates && mayManage(record) {
+            guard integrity[record.id] == .intact else {
+                if integrity[record.id] == .modified { status = "本机有修改，未覆盖。" }
+                continue
+            }
+            guard let id = record.externalPluginID, let plugin = plugins.searchablePlugins.first(where: { $0.id == id }) else { continue }
+            do {
+                let provider = try await plugins.services.provider(id)
+                await checkUpdate(record: record, provider: provider, manifest: plugin.manifest)
+                guard updates[record.id] == true, !isBusy, mayManage(record) else { continue }
+                guard case .externalPlugin(_, let externalID, let name, _, _, _) = record.origin else { continue }
+                let preview = try await services.fetchPreview(id, .init(externalId: externalID, slug: record.slug, name: name, title: record.assetName), provider)
+                defer { preview.cleanup() }
+                guard !Task.isCancelled, mayManage(record), records.first(where: { $0.id == record.id })?.automaticUpdates == true else { continue }
+                let authorization = try Self.authorization(record)
+                if let updated = await install(preview: preview, pluginID: id, authorization: authorization, existing: record) {
+                    await metadataSync.syncUpdateIfSelected(record: updated, preview: preview, manifest: plugin.manifest)
+                }
+            } catch { failure = externalFailure(error) }
+        }
+    }
+    public func runAutomaticUpdates(plugins: PluginManagementModel) async {
+        while !Task.isCancelled {
+            await checkAutomaticUpdates(plugins: plugins)
+            do { try await Task.sleep(for: .seconds(60)) } catch { return }
+        }
     }
     public static func authorization(_ record: ManagedInstallationRecord) throws -> ManagedInstallationAuthorization {
         try .init(home: record.homeDirectory, product: record.product, projectDirectory: record.projectDirectory, configurationRoot: record.configurationRoot)

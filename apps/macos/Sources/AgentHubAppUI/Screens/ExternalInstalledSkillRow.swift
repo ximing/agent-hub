@@ -35,8 +35,17 @@ struct ExternalInstalledSkillRow: View {
                     HubScopeChip(projectName: record.projectDirectory?.lastPathComponent)
                     if case .externalPlugin(_, _, _, _, let version, _) = record.origin { Text(version ?? "未标记版本").font(.caption) }
                     if app.externalInstallations.updates[record.id] == true { HubBadge(title: "有更新", tone: .warning) }
+                    Toggle("自动更新", isOn: Binding(get: { record.automaticUpdates }, set: { enabled in
+                        Task { await app.externalInstallations.setAutomaticUpdates(record, enabled: enabled) }
+                    })).disabled(app.externalInstallations.isBusy || !app.externalInstallations.mayManage(record))
                 }
                 Text(record.installedURL.path).font(.caption.monospaced()).textSelection(.enabled)
+                if app.externalInstallations.metadataSync.isPending(record.id) {
+                    Text(ExternalReferenceSyncModel.pendingMessage).font(.callout)
+                    Button("重试同步引用元数据") { Task { await app.externalInstallations.metadataSync.retry(record.id); await app.externalInstallations.refresh() } }
+                        .disabled(!app.externalInstallations.metadataSync.canRetry(record.id))
+                    if let error = app.externalInstallations.metadataSync.failures[record.id] { HubErrorBanner(failure: error) }
+                }
                 if plugin == nil { Text("来源插件未安装或未启用，仍可核验或安全卸载。").font(.caption).foregroundStyle(.secondary) }
                 if let failure { HubErrorBanner(failure: failure) }
                 HStack {

@@ -111,6 +111,7 @@ struct PluginsSettingsView: View {
                         Toggle(field.label, isOn: Binding(get: { model.configuration[field.key] == .bool(true) }, set: { model.configuration[field.key] = .bool($0) }))
                     } else if field.type == "enum" {
                         Picker(field.label, selection: configText(field.key)) {
+                            Text("请选择").tag("")
                             ForEach(field.options ?? [], id: \.self) { Text($0).tag($0) }
                         }
                     } else {

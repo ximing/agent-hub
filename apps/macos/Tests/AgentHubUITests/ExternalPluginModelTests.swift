@@ -1,4 +1,5 @@
 import AgentHubCore
+import AgentHubContract
 import Foundation
 import Testing
 @testable import AgentHubUI
@@ -15,6 +16,13 @@ private actor PluginCalls {
     func configure(_ values: [String: PluginValue], _ secretValues: [String: String]) {
         configurations.append(values); secrets.append(secretValues)
     }
+}
+
+private struct FakeUpdatesProvider: SkillSourceProvider {
+    func healthcheck() async throws -> PluginHealthcheckResult { .init(status: "ok", message: "Connected") }
+    func search(_ request: ExternalSkillSearchRequest) async throws -> ExternalSkillSearchResult { .init(page: request.page, pageSize: 20, total: 0, hasMore: false, items: []) }
+    func fetch(_ request: ExternalSkillFetchRequest) async throws -> ExternalSkillFetchResult { throw CancellationError() }
+    func checkUpdates(_ items: [ExternalSkillUpdateItem]) async throws -> [ExternalSkillUpdate] { items.map { .init(externalId: $0.externalId, latestVersion: "2", hasUpdate: true) } }
 }
 
 private func temporaryPluginHome() throws -> URL {
@@ -34,6 +42,15 @@ private func samplePackage(_ directory: URL) throws -> SkillPackageDraft {
     return try LiveSkillPackageImporter().readLocalDirectory(url: directory)
 }
 
+private func cloudReferenceAsset(_ reference: ExternalReference, slug: String = "sample-skill") throws -> Asset {
+    let referenceObject = try JSONSerialization.jsonObject(with: JSONEncoder().encode(reference))
+    let object: [String: Any] = ["id": "22222222-2222-4222-8222-222222222222", "kind": "skill", "slug": slug,
+        "title": "Sample", "description": NSNull(), "tags": [], "favorite": false, "headRevisionId": NSNull(),
+        "source": NSNull(), "createdAt": "2026-11-22T12:00:00.000Z", "updatedAt": "2026-11-22T12:00:00.000Z",
+        "storageMode": "externalReference", "externalReference": referenceObject]
+    return try JSONDecoder().decode(Asset.self, from: JSONSerialization.data(withJSONObject: object))
+}
+
 @MainActor struct ExternalPluginModelTests {
     @Test func trustCancellationDoesNotInstallAndSecretsStaySeparate() async throws {
         let home = try temporaryPluginHome(); defer { try? FileManager.default.removeItem(at: home) }
@@ -45,6 +62,7 @@ private func samplePackage(_ directory: URL) throws -> SkillPackageDraft {
         var services = PluginManagementServices(registry: registry, installer: PluginInstaller(registry: registry))
         let calls = PluginCalls()
         services.configure = { _, config, secrets in await calls.configure(config, secrets) }
+        services.provider = { _ in FakeUpdatesProvider() }
         let model = PluginManagementModel(services: services)
         await model.prepare(directory: source)
         #expect(model.pendingTrust?.manifest.id == "example-skills")
@@ -60,8 +78,20 @@ private func samplePackage(_ directory: URL) throws -> SkillPackageDraft {
         #expect(model.secrets.isEmpty)
         #expect(await calls.configurations.first?["credential"] == nil)
         #expect(await calls.secrets.first?["credential"] == "sample-private-value")
+        await model.testConnection("example-skills")
+        #expect(model.health["example-skills"]?.status == "ok")
+        let updatedManifest = PluginManifest(id: "example-skills", displayName: "Example", version: "2.0.0", executable: "adapter")
+        try JSONEncoder().encode(updatedManifest).write(to: source.appendingPathComponent("provider.json"))
+        await model.checkUpdate("example-skills")
+        #expect(model.pendingTrust?.manifest.version == "2.0.0")
+        #expect(model.plugins.first?.manifest.version == "1.0.0")
+        await model.acceptTrust()
+        #expect(model.plugins.first?.manifest.version == "2.0.0")
+        #expect(model.configuration.isEmpty)
         await model.setEnabled("example-skills", false)
         #expect(model.searchablePlugins.isEmpty)
+        await model.remove("example-skills")
+        #expect(model.plugins.isEmpty)
     }
 
     @Test func searchPassesDynamicFiltersAndPages() async throws {
@@ -88,6 +118,10 @@ private func samplePackage(_ directory: URL) throws -> SkillPackageDraft {
         #expect(record.identity == .localOnly)
         #expect(model.records.count == 1)
         #expect(model.integrity[record.id] == .intact)
+        let hubSession = SessionModel(makeClient: { _ in FakeHub() })
+        let hosted = InstallationModel(session: hubSession, stateDirectory: installer.stateDirectory)
+        await hosted.refreshRecords()
+        #expect(hosted.records.isEmpty)
         try "user edit".write(to: record.installedURL.appendingPathComponent("SKILL.md"), atomically: true, encoding: .utf8)
         #expect(await model.install(preview: preview, pluginID: "example-skills", authorization: authorization, existing: record) == nil)
         await model.uninstall(record)
@@ -101,13 +135,117 @@ private func samplePackage(_ directory: URL) throws -> SkillPackageDraft {
         let home = try temporaryPluginHome(); defer { try? FileManager.default.removeItem(at: home) }
         let source = home.appendingPathComponent("source"); let package = try samplePackage(source)
         let summary = ExternalSkillSummary(externalId: "1", slug: "sample-skill", name: "sample-skill", title: "Sample")
+        let (started, startedContinuation) = AsyncStream<Void>.makeStream()
         let model = ExternalSourceBrowserModel(manifest: sampleManifest(), services: .init(search: { _ in .init(page: 1, pageSize: 20, total: 0, hasMore: false, items: []) }, fetch: { summary in
+            startedContinuation.yield()
             try await Task.sleep(for: .milliseconds(20))
             return ExternalSkillPreview(summary: summary, package: package, directory: source, cleanup: { try? FileManager.default.removeItem(at: source) })
         }))
         let selection = Task { await model.select(summary) }
-        await Task.yield(); model.close(); await selection.value
+        for await _ in started { break }
+        model.close(); await selection.value
         #expect(model.preview == nil)
         #expect(!FileManager.default.fileExists(atPath: source.path))
+    }
+
+    @Test func metadataFailureRetainsLocalInstallAndDurableRetrySendsNoContent() async throws {
+        let home = try temporaryPluginHome(); defer { try? FileManager.default.removeItem(at: home) }
+        let source = home.appendingPathComponent("source"); let package = try samplePackage(source)
+        let preview = ExternalSkillPreview(summary: .init(externalId: "1", slug: "sample-skill", name: "sample-skill", title: "Sample",
+            description: "private upstream description", tags: ["review"]), package: package, directory: source, upstreamVersion: "1")
+        let store = ManagedInstallationStore(directory: home.appendingPathComponent("state"))
+        let coordinator = ExternalInstallationCoordinator(services: .init(installer: .init(stateDirectory: store.directory), store: store))
+        let record = try #require(await coordinator.install(preview: preview, pluginID: "example-skills", authorization: .init(home: home, product: .claude)))
+        let hub = FakeHub(); hub.pages["skill"] = try ModelTestFixtures.assetPage(assets: [])
+        var requests: [CreateAssetRequest] = []
+        hub.createAssetHandler = { request in requests.append(request); throw URLError(.notConnectedToInternet) }
+        var saved: [PendingExternalReferenceSync] = []
+        let metadata = ExternalReferenceSyncModel(persist: { saved = $0 }, link: { try await store.setExternalHubAssetID(id: $0, identity: $1, hubAssetID: $2) })
+        let context = ExternalReferenceSyncContext(api: hub, serviceURL: "https://hub.test", accountID: "11111111-1111-4111-8111-111111111111", isCurrent: { true })
+        metadata.contextProvider = { context }
+        await metadata.enqueueAndSync(record: record, preview: preview, manifest: sampleManifest(), note: "", context: context)
+        #expect(metadata.isPending(record.id))
+        #expect(metadata.failures[record.id] != nil)
+        #expect(coordinator.installedRecord != nil)
+        #expect(FileManager.default.fileExists(atPath: record.installedURL.appendingPathComponent("SKILL.md").path))
+        let request = try #require(requests.first)
+        #expect(request.storageMode == .externalReference)
+        #expect(request.description == "")
+        let serialized = String(decoding: try JSONEncoder().encode(request), as: UTF8.self)
+        #expect(!serialized.contains("private upstream description"))
+        #expect(!serialized.contains("SKILL.md"))
+        #expect(!serialized.contains("A sample skill"))
+        #expect(hub.revisionRequests.isEmpty)
+        #expect(hub.assetQueries.allSatisfy { $0.storageMode == .externalReference })
+        let savedID = try #require(saved.first?.id)
+        let restored = ExternalReferenceSyncModel(pending: saved, persist: { saved = $0 }, link: { try await store.setExternalHubAssetID(id: $0, identity: $1, hubAssetID: $2) })
+        restored.contextProvider = { context }
+        hub.createAssetHandler = { request in requests.append(request); return try cloudReferenceAsset(#require(request.externalReference)) }
+        await restored.retry(record.id)
+        #expect(!restored.isPending(record.id))
+        #expect(saved.isEmpty)
+        #expect(requests.count == 2)
+        #expect(requests[0] == requests[1])
+        #expect(savedID.count > 0)
+        #expect(try await store.records().first?.externalHubAssetID == "22222222-2222-4222-8222-222222222222")
+    }
+
+    @Test func existingReferenceIsPatchedAndAccountSwitchStopsCloudWrites() async throws {
+        let home = try temporaryPluginHome(); defer { try? FileManager.default.removeItem(at: home) }
+        let source = home.appendingPathComponent("source"); let package = try samplePackage(source)
+        let preview = ExternalSkillPreview(summary: .init(externalId: "1", slug: "sample-skill", name: "sample-skill", title: "Sample"), package: package, directory: source)
+        let store = ManagedInstallationStore(directory: home.appendingPathComponent("state"))
+        let coordinator = ExternalInstallationCoordinator(services: .init(installer: .init(stateDirectory: store.directory), store: store))
+        let record = try #require(await coordinator.install(preview: preview, pluginID: "example-skills", authorization: .init(home: home, product: .claude)))
+        let reference = try ExternalReference(pluginId: "example-skills", externalId: "1", externalName: "sample-skill", upstreamVersion: nil, expectedDigest: nil, locatorHints: [:])
+        let asset = try cloudReferenceAsset(reference)
+        let hub = FakeHub(); hub.pages["skill"] = try ModelTestFixtures.assetPage(assets: [asset]); hub.updateAssetResult = .success(asset)
+        let metadata = ExternalReferenceSyncModel()
+        var current = true
+        let context = ExternalReferenceSyncContext(api: hub, serviceURL: "https://hub.test", accountID: "11111111-1111-4111-8111-111111111111", isCurrent: { current })
+        metadata.contextProvider = { context }
+        await metadata.enqueueAndSync(record: record, preview: preview, manifest: sampleManifest(), note: "manual public note", context: context)
+        #expect(hub.updateAssetRequests.count == 1)
+        #expect(hub.updateAssetRequests.first?.description == .value("manual public note"))
+        #expect(hub.updateAssetRequests.first?.externalReference?.expectedDigest != .unchanged)
+        #expect(!metadata.isPending(record.id))
+        hub.listAssetsHandler = { _ in current = false; return try ModelTestFixtures.assetPage(assets: []) }
+        await metadata.enqueueAndSync(record: record, preview: preview, manifest: sampleManifest(), note: "", context: context)
+        #expect(metadata.isPending(record.id))
+        #expect(!metadata.canRetry(record.id))
+        #expect(hub.updateAssetRequests.count == 1)
+        #expect(hub.revisionRequests.isEmpty)
+    }
+
+    @Test func automaticUpdatesApplyLocallyAndPauseForUserEdits() async throws {
+        let home = try temporaryPluginHome(); defer { try? FileManager.default.removeItem(at: home) }
+        let source = home.appendingPathComponent("source"); let original = try samplePackage(source)
+        let summary = ExternalSkillSummary(externalId: "1", slug: "sample-skill", name: "sample-skill", title: "Sample")
+        let initial = ExternalSkillPreview(summary: summary, package: original, directory: source)
+        let store = ManagedInstallationStore(directory: home.appendingPathComponent("state"))
+        let installer = LocalExternalSkillInstaller(stateDirectory: store.directory)
+        var services = ExternalInstallationServices(installer: installer, store: store)
+        let updateSource = home.appendingPathComponent("update"); _ = try samplePackage(updateSource)
+        try "new version".write(to: updateSource.appendingPathComponent("README.md"), atomically: true, encoding: .utf8)
+        let updatePackage = try LiveSkillPackageImporter().readLocalDirectory(url: updateSource)
+        services.fetchPreview = { _, summary, _ in ExternalSkillPreview(summary: summary, package: updatePackage, directory: updateSource, upstreamVersion: "2") }
+        let coordinator = ExternalInstallationCoordinator(services: services)
+        let record = try #require(await coordinator.install(preview: initial, pluginID: "example-skills", authorization: .init(home: home, product: .claude)))
+        let registry = PluginRegistryStore(directory: home.appendingPathComponent("registry"), credentials: InMemoryCredentialStore())
+        var pluginServices = PluginManagementServices(registry: registry, installer: PluginInstaller(registry: registry))
+        let registration = PluginRegistration(manifest: sampleManifest(), sourceSpec: .localDirectory(url: source, developmentLink: false),
+            resolvedRevision: nil, packageDigest: String(repeating: "a", count: 64), installedAt: Date(), enabled: true, config: [:], developmentDirectory: nil)
+        pluginServices.list = { [registration] in [registration] }
+        pluginServices.provider = { _ in FakeUpdatesProvider() }
+        let plugins = PluginManagementModel(services: pluginServices); await plugins.refresh()
+        await coordinator.checkAutomaticUpdates(plugins: plugins)
+        #expect(try String(contentsOf: record.installedURL.appendingPathComponent("README.md"), encoding: .utf8) == "new version")
+        #expect(coordinator.records.first?.externalPluginID == "example-skills")
+        try "user edit".write(to: record.installedURL.appendingPathComponent("README.md"), atomically: true, encoding: .utf8)
+        await coordinator.checkAutomaticUpdates(plugins: plugins)
+        #expect(coordinator.status == "本机有修改，未覆盖。")
+        #expect(try String(contentsOf: record.installedURL.appendingPathComponent("README.md"), encoding: .utf8) == "user edit")
+        await coordinator.setAutomaticUpdates(try #require(coordinator.records.first), enabled: false)
+        #expect(coordinator.records.first?.automaticUpdates == false)
     }
 }

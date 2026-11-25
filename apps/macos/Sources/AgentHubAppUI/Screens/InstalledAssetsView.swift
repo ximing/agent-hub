@@ -129,6 +129,7 @@ struct InstalledAssetsView: View {
         let autoUpdateCount = records.filter(\.automaticUpdates).count
         let coveredProducts = Set(records.map(\.product))
         let attentionCount = records.filter {
+            if let external = model.externalInstallations.integrity[$0.id] { return external != .intact }
             let state = model.installations.localStates[$0.id] ?? .unknown
             return state == .modified || state == .missing || state == .unreadable
         }.count
