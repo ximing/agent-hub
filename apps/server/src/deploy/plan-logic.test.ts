@@ -308,6 +308,16 @@ describe('D-05 begin retry and late receipt', () => {
 });
 
 describe('readers, paths, and sync cursors', () => {
+  it('keeps unverified user-only invocation closed for an isolated native Claude directory', () => {
+    const input = group([owner({ ownerId: OWNER_A, resolvedRevisionId: REV_1, desiredDigest: D1, requiredSemantics: userOnly, semantics: JSON.stringify(userOnly) })], {
+      logicalPath: { root: 'claudeUserSkills', relativePath: 'ah-review' }, requestedProducts: ['claude'],
+    });
+    const rejected = planPhysicalGroup(input);
+    expect(rejected).toMatchObject({ ok: false, code: 'CROSS_READER_SEMANTIC_GAP', replacesPackage: false,
+      diagnostics: [{ reader: 'claude', semantic: 'invocation:userOnly', expression: 'unknown', evidenceKind: null, requiredSemantics: userOnly }] });
+    expect(planPhysicalGroup({ ...input, owners: [owner({ ownerId: OWNER_A, resolvedRevisionId: REV_1, desiredDigest: D1 })] }).ok).toBe(true);
+  });
+
   it('rejects equal skill bytes when a reader cannot preserve userOnly', () => {
     const planned = planPhysicalGroup(
       group([

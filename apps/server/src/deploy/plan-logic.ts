@@ -188,9 +188,9 @@ function skillConstraintDiagnostics(readers: readonly string[], required: Requir
   if (required.invocation === 'userOnly') {
     constraints.push({
       semantic: 'invocation:userOnly',
-      expression: 'unsupported',
-      evidenceKind: 'source',
-      message: 'userOnly is not proven for every reader. A shared byte package does not preserve it.',
+      expression: 'unknown',
+      evidenceKind: null,
+      message: 'Required user-only invocation has no verified reader expression. Check the asset invocation requirement and native invocation fields; explicitly edit incorrect requirements before planning again.',
     });
   }
   if (required.toolAuthorization) {
@@ -232,14 +232,13 @@ function skillConstraintDiagnostics(readers: readonly string[], required: Requir
       continue;
     }
     for (const constraint of constraints) {
-      const expression: SemanticExpression = reader === 'grok' && constraint.semantic === 'invocation:userOnly' ? 'unsupported' : constraint.expression;
       diagnostics.push({
         code: 'CROSS_READER_SEMANTIC_GAP',
         reader,
         semantic: constraint.semantic,
-        expression,
+        expression: constraint.expression,
         evidenceKind: constraint.evidenceKind,
-        message: `${reader} cannot preserve ${constraint.semantic}. ${constraint.message}`,
+        message: `${reader} has no verified expression for ${constraint.semantic}. ${constraint.message}`,
         requiredSemantics: required,
       });
     }

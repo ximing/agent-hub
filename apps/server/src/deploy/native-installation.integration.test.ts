@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { FastifyInstance } from 'fastify';
 import { deploymentPlanSchema, beginDeploymentResponseSchema, type DeploymentPlan } from '@agent-hub/dto';
@@ -80,6 +80,42 @@ describe('native Skill installation server prerequisites (real test PG, no objec
     const differentAsset = await asset(world.token);
     const mismatched = await send(world.token, 'POST', `/api/v1/assets/${differentAsset.id}/revisions/${older.id}/compile`);
     expect(mismatched.statusCode).toBe(404);
+  });
+
+  it.each(['modelSelectable', 'userOnly'] as const)('checks %s invocation on an independent native Claude directory without weakening the gate', async (invocation) => {
+    const world = await account(); const item = await asset(world.token);
+    const requiredSemantics = { ...semantics, invocation };
+    const text = `---\nname: ${item.slug}\ndescription: Native invocation regression\ndisable-model-invocation: ${invocation === 'userOnly'}\n---\n\nRead references progressively.\n`;
+    const created = await send(world.token, 'POST', `/api/v1/assets/${item.id}/revisions`, { baseRevisionId: null, content: {
+      kind: 'skill', description: 'Native invocation regression', requiredSemantics, optionalExtensions: [],
+      files: [{ relativePath: 'SKILL.md', byteLength: Buffer.byteLength(text), digest: createHash('sha256').update(text).digest('hex'), mediaType: 'text/markdown', executable: false, text }],
+    } });
+    expect(created.statusCode).toBe(201);
+    const rev = created.json() as { id: string };
+    await pool.query('update revisions set source_object_key=$1 where id=$2', [`accounts/${world.userId}/revisions/${rev.id}/source.bundle`, rev.id]);
+    await pool.query('insert into artifacts (user_id,revision_id,adapter_version,profile_key,digest,object_key) values ($1,$2,$3,$4,$5,$6)',
+      [world.userId, rev.id, '2026-11-22', 'claude:skill', digest, `accounts/${world.userId}/revisions/${rev.id}/artifacts/${digest}.bundle`]);
+    const binding = await send(world.token, 'POST', '/api/v1/bindings', { assetId: item.id, scope: 'user', projectId: null,
+      targets: [{ product: 'claude', surface: 'user', nativeEntry: 'native-skill-directory' }], revisionSelector: { kind: 'pinned', revisionId: rev.id }, enabled: true, generation: '0', requiredSemantics: null });
+    expect(binding.statusCode).toBe(201);
+    const bindingId = (binding.json() as { id: string }).id;
+    const subscribed = await send(world.token, 'PUT', `/api/v1/devices/${world.deviceId}/subscriptions/${bindingId}`, { baseGeneration: '0', localInstanceIds: [world.deviceId], enabled: true, tombstone: false });
+    expect(subscribed.statusCode).toBe(200);
+    const planned = await send(world.token, 'POST', '/api/v1/deployment-plans', { deviceId: world.deviceId, localInstanceId: world.deviceId,
+      targetGroupId: `native-${randomUUID()}`, logicalPath: { root: 'claudeUserSkills', relativePath: item.slug }, expectedExistingState: { kind: 'absent', digest: null, identity: null, mode: null, linkTarget: null },
+      localMappingGeneration: '1', rootIdentityDigest: 'b'.repeat(64), discoveredReaders: ['claude'] });
+    if (invocation === 'userOnly') {
+      expect(planned.statusCode).toBe(409);
+      expect(planned.json()).toMatchObject({ error: { code: 'CROSS_READER_SEMANTIC_GAP', details: { replacesPackage: false, diagnostics: [{ reader: 'claude', semantic: 'invocation:userOnly', expression: 'unknown', evidenceKind: null, requiredSemantics }] } } });
+      expect((await pool.query('select id from deployment_plans where user_id=$1', [world.userId])).rows).toHaveLength(0);
+      expect((await pool.query('select id from deployment_attempts where user_id=$1', [world.userId])).rows).toHaveLength(0);
+      return;
+    }
+    expect(planned.statusCode, planned.body).toBe(201);
+    const plan = deploymentPlanSchema.parse(planned.json());
+    expect(plan.ownerSet.map((member) => member.ownerId)).toEqual([bindingId]);
+    expect(plan.operations[0]?.kind).toBe('replaceManagedDirectory');
+    expect((await send(world.token, 'POST', `/api/v1/deployment-plans/${plan.id}/begin`, begin(plan))).statusCode).toBe(200);
   });
 
   it('keeps different pinned copies independent while preserving legacy shared owner conflicts', async () => {
