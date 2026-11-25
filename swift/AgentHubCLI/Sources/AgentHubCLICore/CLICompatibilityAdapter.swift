@@ -38,7 +38,7 @@ enum CLICompatibilityAdapter {
                 words.append(contentsOf: arguments.dropFirst(index + 1))
                 break
             }
-            if argument == "--json" || argument == "--favorite" {
+            if ["--json", "--favorite", "--yes", "--link", "--sync-metadata", "--local-only"].contains(argument) {
                 options.append(argument)
             } else if argument == "--password" || argument.hasPrefix("--password=") {
                 throw CLIFailure.usage("do not pass a password flag; set AGENT_HUB_PASSWORD in the environment")
@@ -55,7 +55,7 @@ enum CLICompatibilityAdapter {
                     index += 1
                     tokens.append(arguments[index])
                 }
-                if name != "tag", seen.contains(name) { throw CLIFailure.usage("duplicate --\(name)") }
+                if !["tag", "filter", "set"].contains(name), seen.contains(name) { throw CLIFailure.usage("duplicate --\(name)") }
                 seen.insert(name)
                 options.append(contentsOf: tokens)
                 if globalValues.contains(name) { globals.append(contentsOf: tokens) }

@@ -16,6 +16,8 @@ struct Invocation {
     var favorite: Bool
     var password: String
     var displayNameFromEnvironment: String
+    var pluginContext: PluginCLIContext? = nil
+    var environment: [String: String] = [:]
 
     func client(session: URLSession) -> HubAPIClient {
         HubAPIClient(
@@ -48,6 +50,11 @@ func parseInvocation(arguments: [String], environment: [String: String]) throws 
     } catch let failure as CLIFailure {
         throw failure
     } catch {
+        // ArgumentParser may quote unexpected argv. A malformed secret command
+        // must not echo a value accidentally supplied after the secret key.
+        if normalized.arguments.prefix(2) == ["plugins", "config"] {
+            throw CLIFailure.usage("invalid plugins config arguments; use --secret key to read a value from stdin")
+        }
         throw CLIFailure.usage(RootCommand.message(for: error))
     }
     let options = command.globals

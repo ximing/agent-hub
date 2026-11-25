@@ -9,8 +9,18 @@ let cliDiscussion = """
 新建绑定的 generation 传 0。deploy plan 的请求体来自 AgentHubCore，不含本机绝对路径。
 deploy apply 读取计划 JSON，或 deploy plan --json 的整封信封。
 有 PAT 时 apply 会先调用 begin。技能 profile 可以通过 begin；命令、提示词和规则仍被拒绝。
-本机产品入口不写 Agent 目录。
+deploy apply 不写 Agent 目录。sources install 通过 Core 的正式本机安装器落盘。
 apply 若拒绝则非 0 退出，error.code 原样保留，不得报告已部署。
+
+plugins install <url-or-path> [--link] [--yes] 先打印信任摘要；非交互安装与更新必须 --yes。
+plugins list|config|check|update|remove 管理本机插件。
+plugins config <id> --set key=value 保存普通配置；--secret key 的值仅从 stdin 读取。
+sources search <plugin-id> [keyword] [--filter key=value] [--page n] 搜索外部来源。
+sources preview <plugin-id> <external-id> 拉取、校验并预览本机文件。
+sources install <plugin-id> <external-id> --agent claude|codex|grok|antigravity --scope global|project [--project dir]
+  默认 --local-only；--sync-metadata 需要 PAT，安装成功后仅同步非敏感引用元数据。
+  描述默认留空；--note 明确填写非敏感备注。云端失败时保留本机安装，显示元数据待同步。
+  重复 sources install 安全更新同一来源；外部修改会阻止更新。插件移除保留已安装 Skill。
 
 退出码:
   0 成功

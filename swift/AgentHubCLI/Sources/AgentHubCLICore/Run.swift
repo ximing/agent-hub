@@ -8,7 +8,8 @@ public enum AgentHubCLI {
         arguments: [String],
         environment: [String: String],
         session: URLSession? = nil,
-        diagnostics: any DiagnosticSink = OSLogDiagnosticSink()
+        diagnostics: any DiagnosticSink = OSLogDiagnosticSink(),
+        pluginContext: PluginCLIContext? = nil
     ) async -> CLIResult {
         let start = ContinuousClock.now
         var diagnosticPhase = DiagnosticPhase.failed
@@ -33,7 +34,9 @@ public enum AgentHubCLI {
         let session = session ?? HubAPIClient.ephemeralSession()
         var parsed: Invocation?
         do {
-            let invocation = try parseInvocation(arguments: arguments, environment: environment)
+            var invocation = try parseInvocation(arguments: arguments, environment: environment)
+            invocation.pluginContext = pluginContext
+            invocation.environment = environment
             parsed = invocation
             diagnosticRequestId = invocation.requestId
             let result = try await invocation.command.execute(invocation, session: session)
@@ -48,6 +51,10 @@ public enum AgentHubCLI {
             diagnosticCode = .classify(error)
             diagnosticPhase = diagnosticCode == .canceled ? .canceled : .failed
             diagnosticRequestId = parsed?.requestId ?? environment["AGENT_HUB_REQUEST_ID"]
+            if let failure = mapPluginCommandFailure(error) {
+                return renderFailure(json: parsed?.json ?? arguments.contains("--json"),
+                    requestId: parsed?.requestId ?? "cli", failure: failure)
+            }
             if let failure = mapTransportFailure(error) {
                 let requestId = parsed?.requestId ?? CLICompatibilityAdapter.failureRequestId(arguments: arguments, environment: environment)
                 return renderFailure(json: arguments.contains("--json"), requestId: requestId, failure: failure)
