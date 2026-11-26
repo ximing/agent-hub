@@ -13,6 +13,7 @@
 - [运行说明](running.md)
 - [macOS 登录凭据与本机资产／Agent 需求](macos-credentials-global-agents-requirements.md)
 - [Skill 包创建与预览](skill-package-requirements.md)
+- [外部技能源插件与仅元数据同步方案](skill-source-plugins.md)
 - [原生基础控件](design/native-controls.md)、[界面几何稿](design/macos-app.html)
 
 和代码对齐的安装边界：
