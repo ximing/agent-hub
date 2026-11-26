@@ -30,39 +30,44 @@ struct ExternalSourceView: View {
             HSplitView {
                 if referenceAsset == nil {
                     VStack(alignment: .leading, spacing: 0) {
-                        List(browser.items) { item in
-                            let isSelected = browser.preview?.summary.id == item.id
-                            Button { Task { await browser.select(item) } } label: {
-                                VStack(alignment: .leading, spacing: 4) {
-                                    HStack(spacing: 6) {
-                                        Text(item.title).font(.headline).lineLimit(1)
-                                        if item.verified == true {
-                                            Image(systemName: "checkmark.seal.fill")
-                                                .font(.caption)
-                                                .foregroundStyle(palette.accent)
+                        if browser.isSearching && browser.items.isEmpty {
+                            ProgressView("正在加载 Skill 列表…")
+                                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        } else {
+                            List(browser.items) { item in
+                                let isSelected = browser.preview?.summary.id == item.id
+                                Button { Task { await browser.select(item) } } label: {
+                                    VStack(alignment: .leading, spacing: 4) {
+                                        HStack(spacing: 6) {
+                                            Text(item.title).font(.headline).lineLimit(1)
+                                            if item.verified == true {
+                                                Image(systemName: "checkmark.seal.fill")
+                                                    .font(.caption)
+                                                    .foregroundStyle(palette.accent)
+                                            }
+                                        }
+                                        Text(item.description ?? item.name)
+                                            .font(.caption)
+                                            .foregroundStyle(.secondary)
+                                            .lineLimit(3)
+                                        HStack(spacing: 6) {
+                                            if let author = item.author, !author.isEmpty {
+                                                Text(author).font(.caption2).foregroundStyle(.tertiary)
+                                            }
+                                            if let tags = item.tags, !tags.isEmpty {
+                                                Text(tags.joined(separator: " · ")).font(.caption2).foregroundStyle(.tertiary).lineLimit(1)
+                                            }
                                         }
                                     }
-                                    Text(item.description ?? item.name)
-                                        .font(.caption)
-                                        .foregroundStyle(.secondary)
-                                        .lineLimit(3)
-                                    HStack(spacing: 6) {
-                                        if let author = item.author, !author.isEmpty {
-                                            Text(author).font(.caption2).foregroundStyle(.tertiary)
-                                        }
-                                        if let tags = item.tags, !tags.isEmpty {
-                                            Text(tags.joined(separator: " · ")).font(.caption2).foregroundStyle(.tertiary).lineLimit(1)
-                                        }
-                                    }
-                                }
-                                .padding(.vertical, 4)
-                                .padding(.horizontal, 6)
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                                .background(
-                                    isSelected ? palette.selection : Color.clear,
-                                    in: RoundedRectangle(cornerRadius: 6, style: .continuous)
-                                )
-                            }.buttonStyle(.plain)
+                                    .padding(.vertical, 4)
+                                    .padding(.horizontal, 6)
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                                    .background(
+                                        isSelected ? palette.selection : Color.clear,
+                                        in: RoundedRectangle(cornerRadius: 6, style: .continuous)
+                                    )
+                                }.buttonStyle(.plain)
+                            }
                         }
                         if browser.page > 0 {
                             Divider().overlay(palette.separator)
@@ -106,6 +111,8 @@ struct ExternalSourceView: View {
                 await browser.select(.init(externalId: reference.externalId, slug: referenceAsset!.slug,
                     name: reference.externalName, title: referenceAsset!.title, tags: referenceAsset!.tags,
                     locatorHints: reference.locatorHints))
+            } else if browser.page == 0 {
+                await browser.goToPage(1)
             }
         }
         .onDisappear { browser.close() }
@@ -155,11 +162,17 @@ struct ExternalSourceView: View {
             }
             ForEach(plugin.manifest.filters, id: \.key) { filter in
                 if filter.type == "boolean" {
-                    Toggle(filter.label, isOn: SwiftUI.Binding(get: { browser.filters[filter.key] == .bool(true) }, set: { browser.filters[filter.key] = .bool($0) }))
+                    Toggle(filter.label, isOn: SwiftUI.Binding(get: { browser.filters[filter.key] == .bool(true) }, set: {
+                        browser.filters[filter.key] = .bool($0)
+                        Task { await browser.goToPage(1) }
+                    }))
                 } else if filter.type == "enum" {
                     Picker(filter.label, selection: filterText(filter.key)) {
                         Text("全部").tag("")
                         ForEach(filter.options ?? [], id: \.self) { Text($0).tag($0) }
+                    }
+                    .onChange(of: browser.filters[filter.key]) { _, _ in
+                        Task { await browser.goToPage(1) }
                     }
                 } else {
                     TextField(filter.label, text: filterText(filter.key))
