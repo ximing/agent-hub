@@ -4,18 +4,17 @@ import AgentHubUI
 import SwiftUI
 
 struct ExternalSourceView: View {
+    @Environment(\.hubPalette) private var palette
     let app: AppModel
     let plugin: PluginRegistration
     let referenceAsset: Asset?
     @State private var browser: ExternalSourceBrowserModel
-    @State private var previewEditor: AssetEditorModel
     @State private var presentsInstall = false
 
     init(app: AppModel, plugin: PluginRegistration, referenceAsset: Asset? = nil) {
         self.app = app; self.plugin = plugin; self.referenceAsset = referenceAsset
         _browser = State(initialValue: ExternalSourceBrowserModel(manifest: plugin.manifest,
             services: .init(pluginID: plugin.id, provider: app.plugins.services.provider)))
-        _previewEditor = State(initialValue: AssetEditorModel(session: app.session))
     }
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -30,23 +29,62 @@ struct ExternalSourceView: View {
             if browser.isFetching { ProgressView("正在获取并校验 Skill…") }
             HSplitView {
                 if referenceAsset == nil {
-                    VStack(alignment: .leading) {
+                    VStack(alignment: .leading, spacing: 0) {
                         List(browser.items) { item in
+                            let isSelected = browser.preview?.summary.id == item.id
                             Button { Task { await browser.select(item) } } label: {
                                 VStack(alignment: .leading, spacing: 4) {
-                                    Text(item.title).font(.headline)
-                                    Text(item.description ?? item.name).font(.caption).foregroundStyle(.secondary).lineLimit(3)
-                                    if let tags = item.tags { Text(tags.joined(separator: " · ")).font(.caption2) }
-                                }.frame(maxWidth: .infinity, alignment: .leading)
+                                    HStack(spacing: 6) {
+                                        Text(item.title).font(.headline).lineLimit(1)
+                                        if item.verified == true {
+                                            Image(systemName: "checkmark.seal.fill")
+                                                .font(.caption)
+                                                .foregroundStyle(palette.accent)
+                                        }
+                                    }
+                                    Text(item.description ?? item.name)
+                                        .font(.caption)
+                                        .foregroundStyle(.secondary)
+                                        .lineLimit(3)
+                                    HStack(spacing: 6) {
+                                        if let author = item.author, !author.isEmpty {
+                                            Text(author).font(.caption2).foregroundStyle(.tertiary)
+                                        }
+                                        if let tags = item.tags, !tags.isEmpty {
+                                            Text(tags.joined(separator: " · ")).font(.caption2).foregroundStyle(.tertiary).lineLimit(1)
+                                        }
+                                    }
+                                }
+                                .padding(.vertical, 4)
+                                .padding(.horizontal, 6)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .background(
+                                    isSelected ? palette.selection : Color.clear,
+                                    in: RoundedRectangle(cornerRadius: 6, style: .continuous)
+                                )
                             }.buttonStyle(.plain)
                         }
-                        if browser.hasMore { Button("加载更多") { Task { await browser.search(nextPage: true) } }.disabled(browser.isSearching) }
-                    }.frame(minWidth: 220, idealWidth: 280, maxWidth: 350)
+                        if browser.page > 0 {
+                            Divider().overlay(palette.separator)
+                            paginationBar
+                        }
+                    }.frame(minWidth: 240, idealWidth: 300, maxWidth: 380)
                 }
                 ScrollView {
                     VStack(alignment: .leading, spacing: 12) {
                         if let preview = browser.preview {
-                            Text(preview.summary.title).font(.title2.bold())
+                            HStack(alignment: .center, spacing: 10) {
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(preview.summary.title).font(.title2.bold())
+                                    Text(preview.summary.name)
+                                        .font(.caption.monospaced())
+                                        .foregroundStyle(.secondary)
+                                }
+                                Spacer()
+                                Button("安装到此 Mac…") { presentsInstall = true }
+                                    .buttonStyle(.borderedProminent)
+                                    .disabled(!preview.canInstall || app.externalInstallations.isBusy)
+                            }
                             if let expected = referenceAsset?.externalReference?.expectedDigest {
                                 Text(expected.raw == preview.digest ? "与上次同步指纹一致" : "上游已有新版本，当前将安装最新版")
                                     .font(.callout).foregroundStyle(.secondary)
@@ -54,9 +92,7 @@ struct ExternalSourceView: View {
                             ForEach(Array(preview.diagnostics.enumerated()), id: \.offset) { _, diagnostic in
                                 Text(diagnostic).font(.caption).foregroundStyle(.secondary)
                             }
-                            Button("安装到此 Mac…") { presentsInstall = true }
-                                .disabled(!preview.canInstall || app.externalInstallations.isBusy)
-                            SkillPackageEditorSection(editor: previewEditor, readOnly: true)
+                            ExternalSkillPackagePreviewSection(package: preview.externalPackage)
                         } else if !browser.isFetching {
                             ContentUnavailableView("选择一个 Skill 预览", systemImage: "doc.text.magnifyingglass",
                                 description: Text("插件将内容获取到本机临时目录，关闭预览时清理。"))
@@ -65,9 +101,6 @@ struct ExternalSourceView: View {
                 }.frame(minWidth: 380, maxWidth: .infinity)
             }
         }.padding(16)
-        .onChange(of: browser.preview?.directory) { _, _ in
-            if let preview = browser.preview { previewEditor.importLocalSkillDirectory(url: preview.directory) }
-        }
         .task {
             if let reference = referenceAsset?.externalReference {
                 await browser.select(.init(externalId: reference.externalId, slug: referenceAsset!.slug,
@@ -83,11 +116,42 @@ struct ExternalSourceView: View {
         }
     }
 
+    private var paginationBar: some View {
+        HStack(spacing: 8) {
+            Text("共 \(browser.total) 条 · 第 \(browser.page)/\(browser.totalPages) 页")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
+            Spacer(minLength: 4)
+            Button {
+                Task { await browser.previousPage() }
+            } label: {
+                Label("上一页", systemImage: "chevron.left")
+                    .labelStyle(.titleOnly)
+            }
+            .controlSize(.small)
+            .disabled(!browser.hasPreviousPage || browser.isSearching)
+
+            Button {
+                Task { await browser.nextPage() }
+            } label: {
+                Label("下一页", systemImage: "chevron.right")
+                    .labelStyle(.titleOnly)
+            }
+            .controlSize(.small)
+            .disabled(!browser.hasNextPage || browser.isSearching)
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 8)
+    }
+
     private var searchControls: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack {
-                TextField("搜索外部 Skill", text: Bindable(browser).query).onSubmit { Task { await browser.search() } }
-                Button(browser.isSearching ? "搜索中…" : "搜索") { Task { await browser.search() } }.disabled(browser.isSearching)
+                TextField("搜索外部 Skill", text: Bindable(browser).query)
+                    .onSubmit { Task { await browser.goToPage(1) } }
+                Button(browser.isSearching ? "搜索中…" : "搜索") { Task { await browser.goToPage(1) } }
+                    .disabled(browser.isSearching)
             }
             ForEach(plugin.manifest.filters, id: \.key) { filter in
                 if filter.type == "boolean" {
@@ -97,12 +161,165 @@ struct ExternalSourceView: View {
                         Text("全部").tag("")
                         ForEach(filter.options ?? [], id: \.self) { Text($0).tag($0) }
                     }
-                } else { TextField(filter.label, text: filterText(filter.key)) }
+                } else {
+                    TextField(filter.label, text: filterText(filter.key))
+                        .onSubmit { Task { await browser.goToPage(1) } }
+                }
             }
         }
     }
     private func filterText(_ key: String) -> SwiftUI.Binding<String> {
         SwiftUI.Binding(get: { browser.filters[key]?.stringValue ?? "" }, set: { browser.filters[key] = $0.isEmpty ? nil : .string($0) })
+    }
+}
+
+private struct ExternalSkillPackagePreviewSection: View {
+    @Environment(\.hubPalette) private var palette
+    let package: ExternalSkillPackage
+    @State private var selectedPath = "SKILL.md"
+
+    private var selectedFile: ExternalSkillPackageFile? {
+        package.file(selectedPath) ?? package.file("SKILL.md") ?? package.files.first
+    }
+
+    private var frontmatter: SkillFrontmatter {
+        SkillFrontmatterParser.parse(package.file("SKILL.md")?.text ?? "")
+    }
+
+    var body: some View {
+        HubSection(title: "技能包", label: "Skill 目录只读预览") {
+            Text("由本机插件拉取的只读预览，内容未上传到云端。")
+                .font(.caption)
+                .foregroundStyle(palette.secondaryText)
+            HStack(alignment: .top, spacing: 12) {
+                fileTree
+                    .frame(minWidth: 220, maxWidth: 280, alignment: .topLeading)
+                parsedFrontmatter
+                    .frame(maxWidth: .infinity, alignment: .topLeading)
+            }
+            selectedFilePreview
+        }
+        .onChange(of: package.treeDigest) { _, _ in
+            selectedPath = package.file("SKILL.md") != nil ? "SKILL.md" : (package.files.first?.relativePath ?? "SKILL.md")
+        }
+    }
+
+    private var fileTree: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text("目录（\(package.files.count) 个文件）")
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(palette.secondaryText)
+            ScrollView {
+                VStack(alignment: .leading, spacing: 2) {
+                    ForEach(package.files, id: \.relativePath) { file in
+                        Button {
+                            selectedPath = file.relativePath
+                        } label: {
+                            HStack(alignment: .firstTextBaseline, spacing: 6) {
+                                Text(file.relativePath)
+                                    .font(.body.monospaced())
+                                    .foregroundStyle(palette.text)
+                                    .lineLimit(2)
+                                Spacer(minLength: 4)
+                                Text("\(file.byteLength) 字节")
+                                    .font(.caption.monospaced())
+                                    .foregroundStyle(palette.secondaryText)
+                                if file.isBinary {
+                                    Text("二进制")
+                                        .font(.caption2.weight(.semibold))
+                                        .foregroundStyle(palette.warning)
+                                } else if file.executable {
+                                    Text("可执行")
+                                        .font(.caption2.weight(.semibold))
+                                        .foregroundStyle(palette.selectionText)
+                                }
+                            }
+                            .padding(.horizontal, 6)
+                            .padding(.vertical, 5)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .background(
+                                selectedFile?.relativePath == file.relativePath ? palette.selection : Color.clear,
+                                in: RoundedRectangle(cornerRadius: 5)
+                            )
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+            }
+            .frame(maxHeight: 240)
+        }
+    }
+
+    private var parsedFrontmatter: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text("SKILL.md 解析")
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(palette.secondaryText)
+            labeled("name", frontmatter.name ?? "—")
+            labeled("description", frontmatter.description ?? "—")
+            if let disable = frontmatter.disableModelInvocation {
+                labeled("disable-model-invocation", disable ? "true" : "false")
+            }
+        }
+    }
+
+    private func labeled(_ key: String, _ value: String) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(key).font(.caption.monospaced()).foregroundStyle(palette.tertiaryText)
+            Text(value).font(.callout).foregroundStyle(palette.text).textSelection(.enabled)
+        }
+    }
+
+    private var selectedFilePreview: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            if let file = selectedFile {
+                HStack {
+                    Text(file.relativePath)
+                        .font(.caption.monospaced().weight(.semibold))
+                        .foregroundStyle(palette.secondaryText)
+                    Spacer()
+                    Text("\(file.byteLength) 字节 · \(file.mediaType)")
+                        .font(.caption2.monospaced())
+                        .foregroundStyle(palette.tertiaryText)
+                }
+                if let text = file.text {
+                    ScrollView {
+                        Text(text)
+                            .font(.system(.callout, design: .monospaced))
+                            .foregroundStyle(palette.text)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .textSelection(.enabled)
+                            .padding(10)
+                    }
+                    .frame(minHeight: 180, maxHeight: 380)
+                    .background(palette.surface, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                    .overlay {
+                        RoundedRectangle(cornerRadius: 8, style: .continuous)
+                            .stroke(palette.separator, lineWidth: 1)
+                    }
+                } else {
+                    VStack(alignment: .leading, spacing: 6) {
+                        Label("二进制文件（不作为文本预览）", systemImage: "doc.fill")
+                            .font(.callout.weight(.semibold))
+                            .foregroundStyle(palette.text)
+                        Text("安装时将原样写入目标目录并纳入 SHA-256 完整性校验。")
+                            .font(.caption)
+                            .foregroundStyle(palette.secondaryText)
+                        Text("SHA-256: \(file.digest)")
+                            .font(.caption2.monospaced())
+                            .foregroundStyle(palette.tertiaryText)
+                            .textSelection(.enabled)
+                    }
+                    .padding(12)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(palette.surface, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                    .overlay {
+                        RoundedRectangle(cornerRadius: 8, style: .continuous)
+                            .stroke(palette.separator, lineWidth: 1)
+                    }
+                }
+            }
+        }
     }
 }
 

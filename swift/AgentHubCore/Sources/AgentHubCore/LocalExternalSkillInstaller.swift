@@ -44,16 +44,15 @@ public actor LocalExternalSkillInstaller {
               request.hubAssetID == nil || Id.isValid(request.hubAssetID!),
               request.upstreamVersion == nil || request.upstreamVersion!.utf8.count <= 128 else { throw ManagedInstallationError.invalidIdentity }
         _ = try ManagedDirectory(url: request.sourceDirectory, create: false)
-        let package = try LiveSkillPackageImporter().readLocalDirectory(url: request.sourceDirectory)
-        if let error = SkillPackageValidation.validateDraft(package).first { throw error }
-        guard let markdown = package.file("SKILL.md") else { throw SkillIntakeError.missingSkillMarkdown }
-        let frontmatter = SkillFrontmatterParser.parse(markdown.text)
+        let package = try ExternalSkillPackageReader.read(url: request.sourceDirectory)
+        guard let markdown = package.file("SKILL.md"), let markdownText = markdown.text else { throw SkillIntakeError.missingSkillMarkdown }
+        let frontmatter = SkillFrontmatterParser.parse(markdownText)
         guard frontmatter.issues.isEmpty, let slug = frontmatter.name, PluginManifestValidator.validID(slug) else { throw SkillIntakeError.frontmatterInvalid("name must be a lowercase skill slug") }
         guard frontmatter.description?.isEmpty == false else { throw SkillIntakeError.emptyDescription }
         var bytes: [String: Data] = [:]
         for file in package.files {
             guard !file.relativePath.split(separator: "/").contains(".filebackend") else { throw ManagedInstallationError.unsupportedPayload }
-            bytes[file.relativePath] = Data(file.text.utf8)
+            bytes[file.relativePath] = file.data
         }
         // Freeze intake bytes before acquiring installation authority. The source
         // URL is never reopened while committing to an Agent directory.

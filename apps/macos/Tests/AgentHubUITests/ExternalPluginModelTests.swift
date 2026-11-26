@@ -100,9 +100,44 @@ private func cloudReferenceAsset(_ reference: ExternalReference, slug: String = 
         model.query = "sample"; model.filters["verified"] = .bool(true)
         await model.search(); await model.search(nextPage: true)
         #expect(model.items.map(\.id) == ["1", "2"])
+        #expect(model.total == 2)
         #expect(!model.hasMore)
         #expect(await calls.requests.first?.filters["verified"] == .bool(true))
         #expect(await calls.requests.last?.page == 2)
+        // Page-by-page navigation replaces items and supports previous/next transitions.
+        await model.previousPage()
+        #expect(model.page == 1)
+        #expect(model.items.map(\.id) == ["1"])
+        #expect(model.hasNextPage)
+        #expect(!model.hasPreviousPage)
+        await model.nextPage()
+        #expect(model.page == 2)
+        #expect(model.items.map(\.id) == ["2"])
+        #expect(model.hasPreviousPage)
+        #expect(!model.hasNextPage)
+    }
+
+    @Test func externalPreviewAllowsBinaryFilesAndFormatsIntakeErrors() async throws {
+        let home = try temporaryPluginHome(); defer { try? FileManager.default.removeItem(at: home) }
+        let source = home.appendingPathComponent("source")
+        _ = try samplePackage(source)
+        let sigBytes = Data([0x00, 0xFF, 0x10, 0x20, 0x30])
+        try sigBytes.write(to: source.appendingPathComponent("skill.sig"))
+        let extPackage = try ExternalSkillPackageReader.read(url: source)
+        let preview = ExternalSkillPreview(
+            summary: .init(externalId: "1", slug: "sample-skill", name: "sample-skill", title: "Sample"),
+            externalPackage: extPackage, directory: source
+        )
+        #expect(preview.canInstall)
+        #expect(preview.externalPackage.binaryFiles.map(\.relativePath) == ["skill.sig"])
+        #expect(preview.diagnostics.contains { $0.contains("skill.sig") })
+        let installer = LocalExternalSkillInstaller(stateDirectory: home.appendingPathComponent("state"))
+        let model = ExternalInstallationCoordinator(services: .init(installer: installer, store: .init(directory: installer.stateDirectory)))
+        let record = try #require(await model.install(preview: preview, pluginID: "example-skills", authorization: .init(home: home, product: .claude)))
+        #expect(try Data(contentsOf: record.installedURL.appendingPathComponent("skill.sig")) == sigBytes)
+        let presented = externalFailure(SkillIntakeError.notUTF8(path: "SKILL.md"))
+        #expect(presented.code == "INVALID_SKILL_PACKAGE")
+        #expect(presented.message.contains("UTF-8"))
     }
 
     @Test func previewCleanupAndSignedOutInstallationProtectUserChanges() async throws {

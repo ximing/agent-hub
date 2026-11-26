@@ -119,7 +119,13 @@ func acceptPluginTrust(_ prepared: PreparedPluginInstall, yes: Bool, context: Pl
     guard try await context.confirmTrust() else { throw CLIFailure.usage("plugin trust was declined; no plugin installed") }
 }
 
-private struct PreviewFile: Encodable { let path: String; let text: String; let executable: Bool }
+private struct PreviewFile: Encodable {
+    let path: String
+    let text: String?
+    let binary: Bool
+    let byteLength: Int
+    let executable: Bool
+}
 private struct PreviewResult: Encodable {
     let pluginId: String
     let externalId: String
@@ -134,17 +140,22 @@ func previewExternalSource(_ invocation: Invocation, pluginID: String, externalI
     let fetched = try await context.registry.provider(id: pluginID, resolver: context.resolver)
         .fetch(ExternalSkillFetchRequest(externalId: externalID, name: externalID))
     defer { try? fetched.cleanup() }
-    let package = try fetched.readPackage()
+    let package = try fetched.readExternalPackage()
     let markdown = package.file("SKILL.md")?.text ?? ""
     let frontmatter = SkillFrontmatterParser.parse(markdown)
     let slug = frontmatter.name ?? fetched.slug
     var issues = frontmatter.issues
     if !PluginManifestValidator.validID(slug) { issues.append("Skill name must be a lowercase slug; installation is blocked.") }
     if slug != fetched.skillDirectory.lastPathComponent { issues.append("Final installation directory: \(slug)") }
+    let binaryFiles = package.binaryFiles
+    if !binaryFiles.isEmpty {
+        issues.append("Contains \(binaryFiles.count) binary file(s) (\(binaryFiles.map(\.relativePath).joined(separator: ", "))) preserved verbatim on install.")
+    }
     let result = PreviewResult(pluginId: pluginID, externalId: externalID, title: fetched.title, slug: slug,
-        files: package.files.map { PreviewFile(path: $0.relativePath, text: $0.text, executable: $0.executable) }, diagnostics: issues)
+        files: package.files.map { PreviewFile(path: $0.relativePath, text: $0.text, binary: $0.isBinary, byteLength: $0.byteLength, executable: $0.executable) },
+        diagnostics: issues)
     return try pluginResult(invocation, value: result,
-        text: (["\(fetched.title) — \(slug)"] + package.files.map(\.relativePath) + issues + [markdown]).joined(separator: "\n"))
+        text: (["\(fetched.title) — \(slug)"] + package.files.map { $0.isBinary ? "\($0.relativePath) [binary, \($0.byteLength) bytes]" : $0.relativePath } + issues + [markdown]).joined(separator: "\n"))
 }
 
 private struct SourceInstallationResult: Encodable {

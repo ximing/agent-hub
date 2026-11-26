@@ -147,4 +147,22 @@ final class LocalExternalSkillInstallerTests: XCTestCase, @unchecked Sendable {
         var expected = first; expected.automaticUpdates = false
         let reloaded = try await store.records(); XCTAssertEqual(reloaded, [expected])
     }
+    func testExternalSkillWithBinarySignatureInstallsVerifiesDetectsDriftAndUninstalls() async throws {
+        let root = try temporary(), state = root.appendingPathComponent("state"), installer = LocalExternalSkillInstaller(stateDirectory: state)
+        let input = try request(root, product: .claude)
+        let binaryBytes = Data([0x00, 0xFF, 0x89, 0x50, 0x4E, 0x47, 0xDE, 0xAD, 0xBE, 0xEF])
+        try binaryBytes.write(to: input.sourceDirectory.appendingPathComponent("skill.sig"))
+        let package = try ExternalSkillPackageReader.read(url: input.sourceDirectory)
+        XCTAssertEqual(package.binaryFiles.map(\.relativePath), ["skill.sig"])
+        XCTAssertNil(package.file("skill.sig")?.text)
+        let installed = try await installer.apply(input)
+        let installedSig = installed.entityURL.appendingPathComponent("skill.sig")
+        XCTAssertEqual(try Data(contentsOf: installedSig), binaryBytes)
+        let intact = await installer.status(record: installed); XCTAssertEqual(intact, .intact)
+        try Data([0x01, 0x02]).write(to: installedSig)
+        let modified = await installer.status(record: installed); XCTAssertEqual(modified, .modified)
+        try binaryBytes.write(to: installedSig)
+        try await installer.uninstall(id: installed.id, authorization: input.authorization)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: installed.entityURL.path))
+    }
 }

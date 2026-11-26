@@ -112,5 +112,14 @@ public final class PluginManagementModel {
 
 func externalFailure(_ error: Error) -> PresentedFailure {
     if let plugin = error as? PluginError { return .init(code: plugin.code, message: plugin.message, status: nil) }
+    if let intake = error as? SkillIntakeError {
+        return .init(code: "INVALID_SKILL_PACKAGE", message: intake.errorDescription ?? String(describing: intake), status: nil)
+    }
+    if let managed = error as? ManagedInstallationError {
+        return .init(code: "INSTALLATION_ERROR", message: managed.errorDescription ?? String(describing: managed), status: nil)
+    }
+    if let localized = error as? LocalizedError, let description = localized.errorDescription, !description.isEmpty {
+        return .init(code: "EXTERNAL_PLUGIN_ERROR", message: description, status: nil)
+    }
     return HubFailureMap.present(error)
 }

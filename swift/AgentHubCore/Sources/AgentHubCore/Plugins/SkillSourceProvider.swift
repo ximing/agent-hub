@@ -66,6 +66,7 @@ public struct ExternalSkillFetchResult: Equatable, Sendable {
     public let upstreamVersion: String?
     public let locatorHints: [String: String]
     public func readPackage() throws -> SkillPackageDraft { try LiveSkillPackageImporter().readLocalDirectory(url: skillDirectory) }
+    public func readExternalPackage() throws -> ExternalSkillPackage { try ExternalSkillPackageReader.read(url: skillDirectory) }
     public func cleanup() throws { try FileManager.default.removeItem(at: stagingDirectory) }
 }
 public struct ExternalSkillUpdateItem: Codable, Equatable, Sendable {
