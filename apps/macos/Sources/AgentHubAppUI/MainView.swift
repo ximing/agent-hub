@@ -148,10 +148,18 @@ struct MainView: View {
                 }
                 if case .externalSource(let id) = shell.destination {
                     if let plugin = model.plugins.searchablePlugins.first(where: { $0.id == id }) {
-                        ExternalSourceView(app: model, plugin: plugin).id(plugin.id)
-                            .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        ExternalSourceView(
+                            app: model,
+                            plugin: plugin,
+                            showsSidebar: showsSidebar,
+                            onToggleSidebar: { showsSidebar.toggle() }
+                        )
+                        .id(plugin.id)
+                        .modifier(HubIntegratedTitlebarTopEdge())
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
                     } else {
                         ContentUnavailableView("插件未启用", systemImage: "shippingbox", description: Text("请在设置 → 插件中安装或启用来源。"))
+                            .modifier(HubIntegratedTitlebarTopEdge())
                     }
                 } else if isLocalDestination {
                     InstalledAssetsView(
