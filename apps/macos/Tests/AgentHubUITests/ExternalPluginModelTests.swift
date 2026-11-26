@@ -140,6 +140,55 @@ private func cloudReferenceAsset(_ reference: ExternalReference, slug: String = 
         #expect(presented.message.contains("UTF-8"))
     }
 
+    @Test func nestedMetadataMapFrontmatterAllowsInstallAndNewSearchSupersedesInFlightSearch() async throws {
+        let home = try temporaryPluginHome(); defer { try? FileManager.default.removeItem(at: home) }
+        let source = home.appendingPathComponent("nested-meta")
+        try FileManager.default.createDirectory(at: source, withIntermediateDirectories: true)
+        let markdown = """
+        ---
+        name: nested-meta
+        description: "Skill with nested metadata map"
+
+        metadata:
+          vendor.creator: "team-a"
+          vendor.version: "V12"
+        ---
+
+        # Nested Metadata Skill
+        """
+        try markdown.write(to: source.appendingPathComponent("SKILL.md"), atomically: true, encoding: .utf8)
+        try Data([0x00, 0xAB, 0xCD]).write(to: source.appendingPathComponent("skill.sig"))
+        let extPackage = try ExternalSkillPackageReader.read(url: source)
+        let preview = ExternalSkillPreview(
+            summary: .init(externalId: "1", slug: "nested-meta", name: "nested-meta", title: "Nested"),
+            externalPackage: extPackage, directory: source
+        )
+        #expect(preview.canInstall)
+        #expect(preview.parsedFrontmatter.issues.isEmpty)
+
+        // Superseding search cancels the previous slow request instead of ignoring user input.
+        let (firstStarted, firstStartedCont) = AsyncStream<Void>.makeStream()
+        let model = ExternalSourceBrowserModel(manifest: sampleManifest(), services: .init(search: { request in
+            if request.query == "slow" {
+                firstStartedCont.yield()
+                try await Task.sleep(for: .seconds(5))
+                return .init(page: 1, pageSize: 20, total: 1, hasMore: false,
+                             items: [.init(externalId: "slow", slug: "slow", name: "slow", title: "Slow")])
+            }
+            return .init(page: 1, pageSize: 20, total: 1, hasMore: false,
+                         items: [.init(externalId: "fast", slug: "fast", name: "fast", title: "Fast")])
+        }, fetch: { _ in throw CancellationError() }))
+        model.query = "slow"
+        let slowTask = Task { await model.goToPage(1) }
+        for await _ in firstStarted { break }
+        #expect(model.isSearching)
+        model.query = "fast"
+        await model.goToPage(1)
+        await slowTask.value
+        #expect(!model.isSearching)
+        #expect(model.items.map(\.id) == ["fast"])
+    }
+
     @Test func previewCleanupAndSignedOutInstallationProtectUserChanges() async throws {
         let home = try temporaryPluginHome(); defer { try? FileManager.default.removeItem(at: home) }
         let source = home.appendingPathComponent("source")

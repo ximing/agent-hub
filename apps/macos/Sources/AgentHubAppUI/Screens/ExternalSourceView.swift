@@ -9,6 +9,7 @@ struct ExternalSourceView: View {
     let plugin: PluginRegistration
     let referenceAsset: Asset?
     @State private var browser: ExternalSourceBrowserModel
+    @State private var queryInput = ""
     @State private var presentsInstall = false
 
     init(app: AppModel, plugin: PluginRegistration, referenceAsset: Asset? = nil) {
@@ -26,10 +27,27 @@ struct ExternalSourceView: View {
             }
             if referenceAsset == nil { searchControls }
             if let failure = browser.failure { HubErrorBanner(failure: failure) }
-            if browser.isFetching { ProgressView("正在获取并校验 Skill…") }
+            if browser.isFetching {
+                HStack(spacing: 8) {
+                    ProgressView().controlSize(.small)
+                    Text("正在获取并校验 Skill…").font(.callout).foregroundStyle(.secondary)
+                    Button("取消") { browser.cancelFetch() }.controlSize(.small)
+                }
+            }
             HSplitView {
                 if referenceAsset == nil {
                     VStack(alignment: .leading, spacing: 0) {
+                        if browser.isSearching {
+                            HStack(spacing: 6) {
+                                ProgressView().controlSize(.small)
+                                Text("正在搜索…").font(.caption).foregroundStyle(.secondary)
+                                Spacer()
+                                Button("取消") { browser.cancelSearch() }.controlSize(.mini)
+                            }
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 6)
+                            Divider().overlay(palette.separator)
+                        }
                         if browser.isSearching && browser.items.isEmpty {
                             ProgressView("正在加载 Skill 列表…")
                                 .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -97,7 +115,7 @@ struct ExternalSourceView: View {
                             ForEach(Array(preview.diagnostics.enumerated()), id: \.offset) { _, diagnostic in
                                 Text(diagnostic).font(.caption).foregroundStyle(.secondary)
                             }
-                            ExternalSkillPackagePreviewSection(package: preview.externalPackage)
+                            ExternalSkillPackagePreviewSection(package: preview.externalPackage, frontmatter: preview.parsedFrontmatter)
                         } else if !browser.isFetching {
                             ContentUnavailableView("选择一个 Skill 预览", systemImage: "doc.text.magnifyingglass",
                                 description: Text("插件将内容获取到本机临时目录，关闭预览时清理。"))
@@ -155,16 +173,19 @@ struct ExternalSourceView: View {
     private var searchControls: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack {
-                TextField("搜索外部 Skill", text: Bindable(browser).query)
-                    .onSubmit { Task { await browser.goToPage(1) } }
-                Button(browser.isSearching ? "搜索中…" : "搜索") { Task { await browser.goToPage(1) } }
-                    .disabled(browser.isSearching)
+                TextField("搜索外部 Skill", text: $queryInput)
+                    .onSubmit { triggerSearch(page: 1) }
+                Button("搜索") { triggerSearch(page: 1) }
+                if browser.isSearching {
+                    ProgressView().controlSize(.small)
+                    Button("取消") { browser.cancelSearch() }
+                }
             }
             ForEach(plugin.manifest.filters, id: \.key) { filter in
                 if filter.type == "boolean" {
                     Toggle(filter.label, isOn: SwiftUI.Binding(get: { browser.filters[filter.key] == .bool(true) }, set: {
                         browser.filters[filter.key] = .bool($0)
-                        Task { await browser.goToPage(1) }
+                        triggerSearch(page: 1)
                     }))
                 } else if filter.type == "enum" {
                     Picker(filter.label, selection: filterText(filter.key)) {
@@ -172,14 +193,19 @@ struct ExternalSourceView: View {
                         ForEach(filter.options ?? [], id: \.self) { Text($0).tag($0) }
                     }
                     .onChange(of: browser.filters[filter.key]) { _, _ in
-                        Task { await browser.goToPage(1) }
+                        triggerSearch(page: 1)
                     }
                 } else {
                     TextField(filter.label, text: filterText(filter.key))
-                        .onSubmit { Task { await browser.goToPage(1) } }
+                        .onSubmit { triggerSearch(page: 1) }
                 }
             }
         }
+    }
+
+    private func triggerSearch(page: Int) {
+        browser.query = queryInput
+        Task { await browser.goToPage(page) }
     }
     private func filterText(_ key: String) -> SwiftUI.Binding<String> {
         SwiftUI.Binding(get: { browser.filters[key]?.stringValue ?? "" }, set: { browser.filters[key] = $0.isEmpty ? nil : .string($0) })
@@ -189,14 +215,11 @@ struct ExternalSourceView: View {
 private struct ExternalSkillPackagePreviewSection: View {
     @Environment(\.hubPalette) private var palette
     let package: ExternalSkillPackage
+    let frontmatter: SkillFrontmatter
     @State private var selectedPath = "SKILL.md"
 
     private var selectedFile: ExternalSkillPackageFile? {
         package.file(selectedPath) ?? package.file("SKILL.md") ?? package.files.first
-    }
-
-    private var frontmatter: SkillFrontmatter {
-        SkillFrontmatterParser.parse(package.file("SKILL.md")?.text ?? "")
     }
 
     var body: some View {

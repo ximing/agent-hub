@@ -902,12 +902,17 @@ private func parseFrontmatterHead(_ head: String) -> ParsedSkillHead {
             index += 1
             continue
         }
+        let trimmed = line.trimmingCharacters(in: .whitespaces)
+        if trimmed.isEmpty || trimmed.hasPrefix("#") {
+            index += 1
+            continue
+        }
         if line.hasPrefix("  - ") {
             issues.append("YAML list item has no key")
             index += 1
             continue
         }
-        if line.isEmpty || line.hasPrefix(" ") || line.hasPrefix("-") {
+        if line.hasPrefix(" ") || line.hasPrefix("-") {
             issues.append("YAML frontmatter line is not a key")
             index += 1
             continue
@@ -925,23 +930,50 @@ private func parseFrontmatterHead(_ head: String) -> ParsedSkillHead {
         }
         if keyLine.raw == nil {
             index += 1
-            var failed = false
-            while index < lines.count, lines[index].hasPrefix("  - ") {
-                switch parseScalar(String(lines[index].dropFirst(4))) {
-                case .success(.string):
-                    break
-                case .success(.bool):
-                    issues.append("YAML list items must be strings")
-                    failed = true
-                case .failure(let message):
-                    issues.append(message)
-                    failed = true
+            let isCoreKey = ["name", "description", "disable-model-invocation"].contains(keyLine.key)
+            if isCoreKey {
+                var failed = false
+                while index < lines.count, lines[index].hasPrefix("  - ") {
+                    switch parseScalar(String(lines[index].dropFirst(4))) {
+                    case .success(.string):
+                        break
+                    case .success(.bool):
+                        issues.append("YAML list items must be strings")
+                        failed = true
+                    case .failure(let message):
+                        issues.append(message)
+                        failed = true
+                    }
+                    index += 1
+                    if failed { break }
                 }
-                index += 1
-                if failed { break }
-            }
-            if !duplicate {
-                assignNonScalarKey(keyLine.key, issues: &issues)
+                while index < lines.count, lines[index].hasPrefix(" ") {
+                    index += 1
+                }
+                if !duplicate {
+                    assignNonScalarKey(keyLine.key, issues: &issues)
+                }
+            } else {
+                // Non-core top-level keys (such as `metadata:` or `allowed-tools:`) may hold
+                // standard indented YAML maps or lists per the Agent Skills specification.
+                while index < lines.count {
+                    let nested = lines[index]
+                    if nested.contains("\t") {
+                        issues.append("YAML frontmatter contains a tab")
+                        index += 1
+                        break
+                    }
+                    let nestedTrimmed = nested.trimmingCharacters(in: .whitespaces)
+                    if nestedTrimmed.isEmpty || nestedTrimmed.hasPrefix("#") {
+                        index += 1
+                        continue
+                    }
+                    if nested.hasPrefix(" ") || nested.hasPrefix("- ") {
+                        index += 1
+                        continue
+                    }
+                    break
+                }
             }
             continue
         }

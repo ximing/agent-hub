@@ -11,6 +11,10 @@ public final class ExternalSkillPreview: @unchecked Sendable {
     public let directory: URL
     public let upstreamVersion: String?
     public let locatorHints: [String: String]
+    public let digest: String
+    public let parsedFrontmatter: SkillFrontmatter
+    public let diagnostics: [String]
+    public let canInstall: Bool
     private let lock = NSLock()
     private var cleanupAction: (@Sendable () -> Void)?
 
@@ -23,6 +27,47 @@ public final class ExternalSkillPreview: @unchecked Sendable {
         self.directory = directory
         self.upstreamVersion = upstreamVersion
         self.locatorHints = locatorHints
+        self.digest = externalPackage.treeDigest
+        let markdownText = externalPackage.file("SKILL.md")?.text
+        let parsed = SkillFrontmatterParser.parse(markdownText ?? "")
+        self.parsedFrontmatter = parsed
+
+        var values: [String] = []
+        if externalPackage.files.isEmpty {
+            values.append(SkillIntakeError.emptyPackage.errorDescription ?? "技能包里没有文件。")
+        }
+        if let markdownText {
+            let binaryFiles = externalPackage.binaryFiles
+            if !binaryFiles.isEmpty {
+                let names = binaryFiles.map(\.relativePath).joined(separator: "、")
+                values.append("包含 \(binaryFiles.count) 个二进制文件（\(names)），不作为文本预览，安装时将原样保留并校验完整性。")
+            }
+            if externalPackage.files.contains(where: { $0.relativePath != "SKILL.md" && ($0.text?.contains("\r") == true) }) {
+                values.append("部分辅助文件含 CR 换行；源文件将原样保留。")
+            }
+            values += parsed.issues.map { String(describing: $0) }
+            if let slug = parsed.name {
+                if !PluginManifestValidator.validID(slug) {
+                    values.append("name 必须是小写字母、数字和连字符组成的合法 slug。")
+                } else {
+                    values.append("最终安装目录：\(slug)")
+                }
+            }
+            if parsed.description?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ?? true {
+                values.append(SkillIntakeError.emptyDescription.errorDescription ?? "SKILL.md 的 description 不能为空。")
+            }
+            self.canInstall = !externalPackage.files.isEmpty
+                && externalPackage.files.count <= SkillPackageLimits.maxFiles
+                && !markdownText.contains("\r")
+                && externalPackage.files.allSatisfy({ !$0.relativePath.split(separator: "/").contains(".filebackend") })
+                && parsed.issues.isEmpty
+                && parsed.name.map(PluginManifestValidator.validID) == true
+                && parsed.description?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false
+        } else {
+            values.append(SkillIntakeError.missingSkillMarkdown.errorDescription ?? "根上没有 SKILL.md。")
+            self.canInstall = false
+        }
+        self.diagnostics = values
         cleanupAction = cleanup
     }
 
@@ -37,54 +82,6 @@ public final class ExternalSkillPreview: @unchecked Sendable {
         lock.lock(); let action = cleanupAction; cleanupAction = nil; lock.unlock(); action?()
     }
     deinit { cleanup() }
-
-    public var digest: String { externalPackage.treeDigest }
-
-    public var diagnostics: [String] {
-        var values: [String] = []
-        if externalPackage.files.isEmpty {
-            values.append(SkillIntakeError.emptyPackage.errorDescription ?? "技能包里没有文件。")
-        }
-        guard let markdown = externalPackage.file("SKILL.md"), let markdownText = markdown.text else {
-            values.append(SkillIntakeError.missingSkillMarkdown.errorDescription ?? "根上没有 SKILL.md。")
-            return values
-        }
-        let binaryFiles = externalPackage.binaryFiles
-        if !binaryFiles.isEmpty {
-            let names = binaryFiles.map(\.relativePath).joined(separator: "、")
-            values.append("包含 \(binaryFiles.count) 个二进制文件（\(names)），不作为文本预览，安装时将原样保留并校验完整性。")
-        }
-        if externalPackage.files.contains(where: { $0.relativePath != "SKILL.md" && ($0.text?.contains("\r") == true) }) {
-            values.append("部分辅助文件含 CR 换行；源文件将原样保留。")
-        }
-        let parsed = SkillFrontmatterParser.parse(markdownText)
-        values += parsed.issues.map { String(describing: $0) }
-        if let slug = parsed.name {
-            if !PluginManifestValidator.validID(slug) {
-                values.append("name 必须是小写字母、数字和连字符组成的合法 slug。")
-            } else {
-                values.append("最终安装目录：\(slug)")
-            }
-        }
-        if parsed.description?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ?? true {
-            values.append(SkillIntakeError.emptyDescription.errorDescription ?? "SKILL.md 的 description 不能为空。")
-        }
-        return values
-    }
-
-    public var canInstall: Bool {
-        guard !externalPackage.files.isEmpty,
-              externalPackage.files.count <= SkillPackageLimits.maxFiles,
-              let markdown = externalPackage.file("SKILL.md"),
-              let markdownText = markdown.text,
-              !markdownText.contains("\r"),
-              externalPackage.files.allSatisfy({ !$0.relativePath.split(separator: "/").contains(".filebackend") })
-        else { return false }
-        let parsed = SkillFrontmatterParser.parse(markdownText)
-        return parsed.issues.isEmpty
-            && parsed.name.map(PluginManifestValidator.validID) == true
-            && parsed.description?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false
-    }
 }
 
 public struct ExternalSourceServices: Sendable {
@@ -95,14 +92,20 @@ public struct ExternalSourceServices: Sendable {
         self.search = search; self.fetch = fetch
     }
     public init(pluginID: String, provider: @escaping @Sendable (String) async throws -> any SkillSourceProvider) {
-        search = { try await provider(pluginID).search($0) }
+        search = { request in
+            try await Task.detached(priority: .userInitiated) {
+                try await provider(pluginID).search(request)
+            }.value
+        }
         fetch = { summary in
-            let fetched = try await provider(pluginID).fetch(.init(externalId: summary.externalId, name: summary.name,
-                locatorHints: summary.locatorHints ?? [:]))
-            do {
-                return try ExternalSkillPreview(summary: summary, externalPackage: fetched.readExternalPackage(), directory: fetched.skillDirectory,
-                    upstreamVersion: fetched.upstreamVersion, locatorHints: fetched.locatorHints, cleanup: { try? fetched.cleanup() })
-            } catch { try? fetched.cleanup(); throw error }
+            try await Task.detached(priority: .userInitiated) {
+                let fetched = try await provider(pluginID).fetch(.init(externalId: summary.externalId, name: summary.name,
+                    locatorHints: summary.locatorHints ?? [:]))
+                do {
+                    return try ExternalSkillPreview(summary: summary, externalPackage: fetched.readExternalPackage(), directory: fetched.skillDirectory,
+                        upstreamVersion: fetched.upstreamVersion, locatorHints: fetched.locatorHints, cleanup: { try? fetched.cleanup() })
+                } catch { try? fetched.cleanup(); throw error }
+            }.value
         }
     }
 }
@@ -124,6 +127,8 @@ public final class ExternalSourceBrowserModel {
     private let services: ExternalSourceServices
     private var searchGeneration = 0
     private var fetchGeneration = 0
+    @ObservationIgnored private var activeSearchTask: Task<ExternalSkillSearchResult, Error>?
+    @ObservationIgnored private var activeFetchTask: Task<ExternalSkillPreview, Error>?
 
     public var totalPages: Int {
         guard pageSize > 0 else { return max(page, 1) }
@@ -140,33 +145,55 @@ public final class ExternalSourceBrowserModel {
 
     public func search(nextPage: Bool = false) async {
         guard !nextPage || (hasMore && !isSearching) else { return }
+        activeSearchTask?.cancel()
         searchGeneration += 1; let generation = searchGeneration
         let request = ExternalSkillSearchRequest(query: query, filters: filters, page: nextPage ? page + 1 : 1, pageSize: pageSize)
         isSearching = true; failure = nil
-        defer { if generation == searchGeneration { isSearching = false } }
+        defer {
+            if generation == searchGeneration {
+                isSearching = false
+                activeSearchTask = nil
+            }
+        }
         if !nextPage { items = []; page = 0; total = 0; hasMore = false }
+        let searchService = services.search
+        let task = Task.detached(priority: .userInitiated) { try await searchService(request) }
+        activeSearchTask = task
         do {
-            let result = try await services.search(request)
+            let result = try await withTaskCancellationHandler { try await task.value } onCancel: { task.cancel() }
             guard generation == searchGeneration, !Task.isCancelled else { return }
             var seen = Set(items.map(\.id))
             items += result.items.filter { seen.insert($0.id).inserted }
             page = result.page; pageSize = result.pageSize; total = result.total; hasMore = result.hasMore
-        } catch { if generation == searchGeneration { failure = HubFailureMap.isCancellation(error) ? nil : externalFailure(error) } }
+        } catch {
+            if generation == searchGeneration { failure = HubFailureMap.isCancellation(error) ? nil : externalFailure(error) }
+        }
     }
 
     public func goToPage(_ targetPage: Int) async {
-        guard targetPage >= 1, !isSearching else { return }
+        guard targetPage >= 1 else { return }
+        activeSearchTask?.cancel()
         searchGeneration += 1; let generation = searchGeneration
         let request = ExternalSkillSearchRequest(query: query, filters: filters, page: targetPage, pageSize: pageSize)
         isSearching = true; failure = nil
-        defer { if generation == searchGeneration { isSearching = false } }
+        defer {
+            if generation == searchGeneration {
+                isSearching = false
+                activeSearchTask = nil
+            }
+        }
+        let searchService = services.search
+        let task = Task.detached(priority: .userInitiated) { try await searchService(request) }
+        activeSearchTask = task
         do {
-            let result = try await services.search(request)
+            let result = try await withTaskCancellationHandler { try await task.value } onCancel: { task.cancel() }
             guard generation == searchGeneration, !Task.isCancelled else { return }
             var seen = Set<String>()
             items = result.items.filter { seen.insert($0.id).inserted }
             page = result.page; pageSize = result.pageSize; total = result.total; hasMore = result.hasMore
-        } catch { if generation == searchGeneration { failure = HubFailureMap.isCancellation(error) ? nil : externalFailure(error) } }
+        } catch {
+            if generation == searchGeneration { failure = HubFailureMap.isCancellation(error) ? nil : externalFailure(error) }
+        }
     }
 
     public func nextPage() async {
@@ -179,19 +206,46 @@ public final class ExternalSourceBrowserModel {
         await goToPage(page - 1)
     }
 
+    public func cancelSearch() {
+        searchGeneration += 1
+        activeSearchTask?.cancel()
+        activeSearchTask = nil
+        isSearching = false
+    }
+
     public func select(_ summary: ExternalSkillSummary) async {
+        activeFetchTask?.cancel()
         fetchGeneration += 1; let generation = fetchGeneration
         preview?.cleanup(); preview = nil; isFetching = true; failure = nil
-        defer { if generation == fetchGeneration { isFetching = false } }
+        defer {
+            if generation == fetchGeneration {
+                isFetching = false
+                activeFetchTask = nil
+            }
+        }
+        let fetchService = services.fetch
+        let task = Task.detached(priority: .userInitiated) { try await fetchService(summary) }
+        activeFetchTask = task
         do {
-            let fetched = try await services.fetch(summary)
+            let fetched = try await withTaskCancellationHandler { try await task.value } onCancel: { task.cancel() }
             guard generation == fetchGeneration, !Task.isCancelled else { fetched.cleanup(); return }
             preview = fetched
-        } catch { if generation == fetchGeneration { failure = HubFailureMap.isCancellation(error) ? nil : externalFailure(error) } }
+        } catch {
+            if generation == fetchGeneration { failure = HubFailureMap.isCancellation(error) ? nil : externalFailure(error) }
+        }
+    }
+
+    public func cancelFetch() {
+        fetchGeneration += 1
+        activeFetchTask?.cancel()
+        activeFetchTask = nil
+        isFetching = false
     }
 
     public func close() {
         searchGeneration += 1; fetchGeneration += 1
+        activeSearchTask?.cancel(); activeSearchTask = nil
+        activeFetchTask = nil
         preview?.cleanup(); preview = nil; isFetching = false; isSearching = false
     }
 }

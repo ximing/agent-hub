@@ -1,6 +1,16 @@
 import Darwin
 import Foundation
 
+/// Caches verified Node runtime versions per executable path so repeated searches
+/// do not spawn an extra `node --version` subprocess on every request.
+private actor VerifiedNodeRuntimeCache {
+    static let shared = VerifiedNodeRuntimeCache()
+    private var versions: [String: String] = [:]
+
+    func version(for path: String) -> String? { versions[path] }
+    func store(_ version: String, for path: String) { versions[path] = version }
+}
+
 /// One process per request. No shell, ambient credentials, or profile-dependent PATH.
 public struct ExecPluginRunner: Sendable {
     public let root: URL
@@ -46,11 +56,25 @@ public struct ExecPluginRunner: Sendable {
                 binary = URL(fileURLWithPath: node.path); arguments = [executable.path]
                 directories.append(binary.deletingLastPathComponent().path)
                 if let minimum = checked.runtime?.minVersion {
-                    let result = try await PluginProcess.execute(binary: binary, arguments: ["--version"], directory: root,
-                        environment: controlledEnvironment(directories), input: Data(), timeout: 5, stdoutLimit: 1024)
-                    let version = String(decoding: result.stdout, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines).trimmingCharacters(in: CharacterSet(charactersIn: "v"))
-                    guard result.status == 0, version.range(of: "^[0-9]+\\.[0-9]+\\.[0-9]+$", options: .regularExpression) != nil,
-                          version.compare(minimum, options: .numeric) != .orderedAscending else { throw pluginFailure("RUNTIME_VERSION", "Plugin runtime is older than the required version.") }
+                    let version: String
+                    if let cached = await VerifiedNodeRuntimeCache.shared.version(for: binary.path) {
+                        version = cached
+                    } else {
+                        let result = try await PluginProcess.execute(binary: binary, arguments: ["--version"], directory: root,
+                            environment: controlledEnvironment(directories), input: Data(), timeout: 5, stdoutLimit: 1024)
+                        let detected = String(decoding: result.stdout, as: UTF8.self)
+                            .trimmingCharacters(in: .whitespacesAndNewlines)
+                            .trimmingCharacters(in: CharacterSet(charactersIn: "v"))
+                        guard result.status == 0,
+                              detected.range(of: "^[0-9]+\\.[0-9]+\\.[0-9]+$", options: .regularExpression) != nil else {
+                            throw pluginFailure("RUNTIME_VERSION", "Plugin runtime is older than the required version.")
+                        }
+                        await VerifiedNodeRuntimeCache.shared.store(detected, for: binary.path)
+                        version = detected
+                    }
+                    guard version.compare(minimum, options: .numeric) != .orderedAscending else {
+                        throw pluginFailure("RUNTIME_VERSION", "Plugin runtime is older than the required version.")
+                    }
                 }
             } else { binary = executable; arguments = [] }
             let input = PluginValue.object(["protocolVersion": .number(1), "action": .string(action),
@@ -107,23 +131,68 @@ public struct ExecPluginRunner: Sendable {
 
 struct PluginProcessResult: Sendable { let stdout: Data; let stderr: Data; let status: Int32 }
 
+private final class ProcessCancellationFlag: @unchecked Sendable {
+    private let lock = NSLock()
+    private var value = false
+    var isCancelled: Bool { lock.lock(); defer { lock.unlock() }; return value }
+    func cancel() { lock.lock(); value = true; lock.unlock() }
+}
+
 enum PluginProcess {
-    /// Nonblocking pipes drain both streams while writing stdin, so a child can
-    /// neither deadlock us by filling stderr nor allocate unbounded output.
+    /// Runs process lifecycle and nonblocking pipe I/O on a dedicated background
+    /// DispatchQueue using POSIX `poll()`, never occupying `@MainActor` or Swift's
+    /// cooperative thread pool.
     static func execute(binary: URL, arguments: [String], directory: URL, environment: [String: String],
                         input: Data, timeout: TimeInterval, stdoutLimit: Int = 4_194_304,
                         stderrLimit: Int = 262_144) async throws -> PluginProcessResult {
         try Task.checkCancellation()
+        let cancelled = ProcessCancellationFlag()
+        return try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { continuation in
+                DispatchQueue.global(qos: .userInitiated).async {
+                    let result = Result {
+                        try runBlockingOnBackgroundQueue(
+                            binary: binary,
+                            arguments: arguments,
+                            directory: directory,
+                            environment: environment,
+                            input: input,
+                            timeout: timeout,
+                            stdoutLimit: stdoutLimit,
+                            stderrLimit: stderrLimit,
+                            cancelled: cancelled
+                        )
+                    }
+                    continuation.resume(with: result)
+                }
+            }
+        } onCancel: {
+            cancelled.cancel()
+        }
+    }
+
+    private static func runBlockingOnBackgroundQueue(
+        binary: URL,
+        arguments: [String],
+        directory: URL,
+        environment: [String: String],
+        input: Data,
+        timeout: TimeInterval,
+        stdoutLimit: Int,
+        stderrLimit: Int,
+        cancelled: ProcessCancellationFlag
+    ) throws -> PluginProcessResult {
+        if cancelled.isCancelled { throw CancellationError() }
         let process = Process(), stdin = Pipe(), stdout = Pipe(), stderr = Pipe()
         process.executableURL = binary; process.arguments = arguments; process.currentDirectoryURL = directory
         process.environment = environment; process.standardInput = stdin; process.standardOutput = stdout; process.standardError = stderr
         do { try process.run() } catch { throw pluginFailure("BINARY_NOT_FOUND", "Cannot start the plugin executable.") }
         let pid = process.processIdentifier
-        // Foundation normally creates a dedicated group. Signal that group only
-        // when the kernel confirms ownership, so adapter children stop as well.
         let ownedGroup = getpgid(pid) == pid ? pid : nil
         try? stdin.fileHandleForReading.close(); try? stdout.fileHandleForWriting.close(); try? stderr.fileHandleForWriting.close()
-        let writeFD = stdin.fileHandleForWriting.fileDescriptor, outFD = stdout.fileHandleForReading.fileDescriptor, errFD = stderr.fileHandleForReading.fileDescriptor
+        let writeFD = stdin.fileHandleForWriting.fileDescriptor
+        let outFD = stdout.fileHandleForReading.fileDescriptor
+        let errFD = stderr.fileHandleForReading.fileDescriptor
         for fd in [writeFD, outFD, errFD] { _ = fcntl(fd, F_SETFL, fcntl(fd, F_GETFL) | O_NONBLOCK) }
         _ = fcntl(writeFD, F_SETNOSIGPIPE, 1)
         var inputClosed = false
@@ -133,10 +202,9 @@ enum PluginProcess {
         }
         var output = Data(), errors = Data(), offset = 0, outEOF = false, errEOF = false
         let clock = ContinuousClock(), deadline = clock.now.advanced(by: .seconds(max(0.01, timeout)))
+
         func drain(_ fd: Int32, into data: inout Data, limit: Int) throws -> Bool {
             var buffer = [UInt8](repeating: 0, count: 16_384)
-            // Bound work per poll so a continuously writing child cannot starve
-            // timeout/cancellation checks.
             for _ in 0..<32 {
                 let count = buffer.withUnsafeMutableBytes { Darwin.read(fd, $0.baseAddress, $0.count) }
                 if count == 0 { return true }
@@ -150,9 +218,10 @@ enum PluginProcess {
             }
             return false
         }
+
         do {
             while true {
-                try Task.checkCancellation()
+                if cancelled.isCancelled { throw CancellationError() }
                 guard clock.now < deadline else { throw pluginFailure("PLUGIN_TIMEOUT", "Plugin request timed out.") }
                 if !outEOF { outEOF = try drain(outFD, into: &output, limit: stdoutLimit) }
                 if !errEOF { errEOF = try drain(errFD, into: &errors, limit: stderrLimit) }
@@ -165,10 +234,17 @@ enum PluginProcess {
                     if offset == input.count { try stdin.fileHandleForWriting.close(); inputClosed = true }
                 }
                 if !process.isRunning && outEOF && errEOF { break }
-                try await Task.sleep(for: .milliseconds(10))
+
+                var fds: [pollfd] = []
+                if !outEOF { fds.append(pollfd(fd: outFD, events: Int16(POLLIN), revents: 0)) }
+                if !errEOF { fds.append(pollfd(fd: errFD, events: Int16(POLLIN), revents: 0)) }
+                if !inputClosed && offset < input.count { fds.append(pollfd(fd: writeFD, events: Int16(POLLOUT), revents: 0)) }
+                if fds.isEmpty {
+                    usleep(10_000)
+                } else {
+                    _ = fds.withUnsafeMutableBufferPointer { Darwin.poll($0.baseAddress, nfds_t($0.count), 50) }
+                }
             }
-            // isRunning is already false. waitUntilExit installs a thread-local
-            // run loop and can stall when an async task resumes on another thread.
             return PluginProcessResult(stdout: output, stderr: errors, status: process.terminationStatus)
         } catch {
             let signalTarget = ownedGroup.map { -$0 } ?? pid

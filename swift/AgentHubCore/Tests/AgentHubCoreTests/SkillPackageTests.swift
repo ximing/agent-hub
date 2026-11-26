@@ -540,6 +540,31 @@ final class SkillPackageTests: XCTestCase {
         }
     }
 
+    func testFrontmatterAcceptsBlankLinesCommentsAndNestedMetadataMap() {
+        let markdown = """
+        ---
+        name: example-skill
+        description: "Example skill with nested metadata"
+
+        # Optional Agent Skills metadata
+        metadata:
+          author: "team-a"
+          version: "V49"
+          nested.key: "true"
+        allowed-tools:
+          - Bash
+          - Read
+        ---
+
+        # Body
+        """
+        let parsed = SkillFrontmatterParser.parse(markdown)
+        XCTAssertEqual(parsed.issues, [])
+        XCTAssertEqual(parsed.name, "example-skill")
+        XCTAssertEqual(parsed.description, "Example skill with nested metadata")
+        XCTAssertTrue(parsed.body.contains("# Body"))
+    }
+
     private func foldedInwitSkill() -> String {
         """
         ---
