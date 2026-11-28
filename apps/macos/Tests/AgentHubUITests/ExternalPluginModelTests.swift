@@ -140,6 +140,42 @@ private func cloudReferenceAsset(_ reference: ExternalReference, slug: String = 
         #expect(presented.message.contains("UTF-8"))
     }
 
+    @Test func eeCodeFrontmatterAllowsManagedInstallAndPreservesPackage() async throws {
+        let home = try temporaryPluginHome(); defer { try? FileManager.default.removeItem(at: home) }
+        let source = home.appendingPathComponent("download")
+        try FileManager.default.createDirectory(at: source, withIntermediateDirectories: true)
+        let markdown = """
+        ---
+        name: ee-code
+        description: Manage PRs, review comments, and run `code-cli`.
+        version: 2.1.0
+        tag: [PR, PullRequest, CodeReview, CI]
+
+        metadata:
+          skillhub.version: "V4"
+          skillhub.source: "FRIDAY Skillhub"
+        ---
+        # Code
+        """
+        try Data(markdown.utf8).write(to: source.appendingPathComponent("SKILL.md"))
+        let signature = Data([0x00, 0xFF, 0x10, 0x20, 0x30])
+        try signature.write(to: source.appendingPathComponent("skill.sig"))
+        let package = try ExternalSkillPackageReader.read(url: source)
+        let preview = ExternalSkillPreview(
+            summary: .init(externalId: "3439", slug: "ee-code", name: "ee-code", title: "Code-代码托管"),
+            externalPackage: package, directory: source
+        )
+        #expect(preview.canInstall)
+        #expect(preview.parsedFrontmatter.issues.isEmpty)
+        #expect(package.suggestedSlug == "ee-code")
+        let installer = LocalExternalSkillInstaller(stateDirectory: home.appendingPathComponent("state"))
+        let model = ExternalInstallationCoordinator(services: .init(installer: installer, store: .init(directory: installer.stateDirectory)))
+        let record = try #require(await model.install(preview: preview, pluginID: "example-skills", authorization: .init(home: home, product: .claude)))
+        #expect(record.installedURL.lastPathComponent == "ee-code")
+        #expect(try Data(contentsOf: record.installedURL.appendingPathComponent("SKILL.md")) == Data(markdown.utf8))
+        #expect(try Data(contentsOf: record.installedURL.appendingPathComponent("skill.sig")) == signature)
+    }
+
     @Test func nestedMetadataMapFrontmatterAllowsInstallAndNewSearchSupersedesInFlightSearch() async throws {
         let home = try temporaryPluginHome(); defer { try? FileManager.default.removeItem(at: home) }
         let source = home.appendingPathComponent("nested-meta")

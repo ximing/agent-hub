@@ -17,7 +17,8 @@ plugins list|config|check|update|remove 管理本机插件。
 plugins config <id> --set key=value 保存普通配置；--secret key 的值仅从 stdin 读取。
 sources search <plugin-id> [keyword] [--filter key=value] [--page n] 搜索外部来源。
 sources preview <plugin-id> <external-id> 拉取、校验并预览本机文件。
-sources install <plugin-id> <external-id> --agent claude|codex|grok|antigravity --scope global|project [--project dir]
+sources install <plugin-id> <external-id> --agent <product> --scope global|project [--project dir]
+  product 可以是 claude、codex、grok、antigravity，以及 cursor、opencode、gemini_cli、github_copilot、openclaw、trae、cline、kimi、pi、qoder、trae_cn、zcode、hermes、workbuddy、deepseek_harness、catpaw。
   默认 --local-only；--sync-metadata 需要 PAT，安装成功后仅同步非敏感引用元数据。
   描述默认留空；--note 明确填写非敏感备注。云端失败时保留本机安装，显示元数据待同步。
   重复 sources install 安全更新同一来源；外部修改会阻止更新。插件移除保留已安装 Skill。

@@ -64,6 +64,36 @@ export const LOGICAL_ROOTS = [
   'antigravityUserSkillsManifest',
   'codexUserPresetSlot',
   'codexProjectPresetSlot',
+  'cursorUserSkills',
+  'cursorProjectSkills',
+  'opencodeUserSkills',
+  'opencodeProjectSkills',
+  'geminiCliUserSkills',
+  'geminiCliProjectSkills',
+  'githubCopilotUserSkills',
+  'githubCopilotProjectSkills',
+  'openclawUserSkills',
+  'openclawProjectSkills',
+  'traeUserSkills',
+  'traeProjectSkills',
+  'kimiUserSkills',
+  'kimiProjectSkills',
+  'piUserSkills',
+  'piProjectSkills',
+  'qoderUserSkills',
+  'qoderProjectSkills',
+  'traeCnUserSkills',
+  'traeCnProjectSkills',
+  'zcodeUserSkills',
+  'zcodeProjectSkills',
+  'hermesUserSkills',
+  'hermesProjectSkills',
+  'workbuddyUserSkills',
+  'workbuddyProjectSkills',
+  'deepseekHarnessUserSkills',
+  'deepseekHarnessProjectSkills',
+  'catpawUserSkills',
+  'catpawProjectSkills',
 ] as const;
 export const LOCAL_OPERATION_KINDS = [
   'upsertManagedFile',
@@ -81,7 +111,28 @@ export const SEMANTIC_EXPRESSIONS = ['preserved', 'unsupported', 'unknown', 'nat
 export const INVOCATION_MODES = ['userOnly', 'modelSelectable'] as const;
 export const EXISTING_NODE_KINDS = ['absent', 'file', 'directory', 'symlink'] as const;
 export const BINDING_SCOPES = ['user', 'project'] as const;
-export const AGENT_PRODUCTS = ['claude', 'grok', 'codex', 'antigravity'] as const;
+export const AGENT_PRODUCTS = [
+  'claude',
+  'grok',
+  'codex',
+  'antigravity',
+  'cursor',
+  'opencode',
+  'gemini_cli',
+  'github_copilot',
+  'openclaw',
+  'trae',
+  'cline',
+  'kimi',
+  'pi',
+  'qoder',
+  'trae_cn',
+  'zcode',
+  'hermes',
+  'workbuddy',
+  'deepseek_harness',
+  'catpaw',
+] as const;
 export const MATCH_BASES = ['project', 'sessionPrimaryCwd'] as const;
 export const RULE_TRIGGER_EVENTS = ['read', 'write', 'edit', 'singleFileBash'] as const;
 export const UPLOAD_SESSION_STATES = ['open', 'validating', 'published', 'failed', 'expired'] as const;

@@ -1,0 +1,29 @@
+{
+  "name": "binding-request-unknown-product",
+  "schema": "BindingRequest",
+  "expect": "reject",
+  "value": {
+    "assetId": "23232323-2323-4232-8232-232323232323",
+    "scope": "project",
+    "projectId": "55555555-5555-4555-8555-555555555555",
+    "targets": [
+      {
+        "product": "notepad",
+        "surface": "project",
+        "nativeEntry": "skill"
+      }
+    ],
+    "revisionSelector": {
+      "kind": "pinned",
+      "revisionId": "33333333-3333-4333-8333-333333333333"
+    },
+    "enabled": true,
+    "generation": "0",
+    "requiredSemantics": {
+      "invocation": "userOnly",
+      "toolAuthorization": false,
+      "subAgent": false,
+      "dynamicPreprocess": false
+    }
+  }
+}

@@ -1,7 +1,7 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { FastifyInstance } from 'fastify';
-import { deploymentPlanSchema, beginDeploymentResponseSchema, type DeploymentPlan } from '@agent-hub/dto';
+import { ADDITIONAL_SKILL_AGENTS, deploymentPlanSchema, beginDeploymentResponseSchema, type DeploymentPlan } from '@agent-hub/dto';
 import { pool } from '../db/index.js';
 import { applyMigrations } from '../db/migrator.js';
 import { buildApp } from '../app.js';
@@ -60,10 +60,12 @@ describe('native Skill installation server prerequisites (real test PG, no objec
     expect(response.headers['cache-control']).toBe('no-store');
     expect(response.json()).toMatchObject({ protocolVersion: 1, exactRevisionCompile: true, nativeSkillEntry: 'native-skill-directory', adapterVersion: '2026-11-22' });
     const body = response.json() as { nativeSkillTargets: { logicalRoot: string; deploymentEnabled: boolean }[] };
-    expect(body.nativeSkillTargets).toHaveLength(8);
+    expect(body.nativeSkillTargets).toHaveLength(8 + ADDITIONAL_SKILL_AGENTS.length * 2);
     expect(body.nativeSkillTargets.every((target) => target.deploymentEnabled)).toBe(true);
     expect(body.nativeSkillTargets.some((target) => target.logicalRoot === 'claudeUserSkillLink')).toBe(false);
     expect(body.nativeSkillTargets.some((target) => target.logicalRoot === 'antigravityUserSkillsManifest')).toBe(false);
+    expect(body.nativeSkillTargets.some((target) => target.logicalRoot === 'catpawUserSkills')).toBe(true);
+    expect(body.nativeSkillTargets.some((target) => target.logicalRoot === 'catpawProjectSkills')).toBe(true);
   });
   it('compiles a precise older revision without replacing it with the current Head and isolates ownership', async () => {
     const world = await account(); const item = await asset(world.token);
@@ -160,6 +162,8 @@ describe('native Skill installation server prerequisites (real test PG, no objec
     ['claude', 'user', 'claudeUserSkills'], ['claude', 'project', 'claudeProjectSkills'],
     ['antigravity', 'user', 'antigravityUserSkills'], ['antigravity', 'project', 'agentsProjectSkills'],
     ['codex', 'user', 'agentsUserSkills'], ['grok', 'project', 'agentsProjectSkills'],
+    ['catpaw', 'user', 'catpawUserSkills'], ['opencode', 'project', 'opencodeProjectSkills'],
+    ['cline', 'project', 'agentsProjectSkills'], ['pi', 'user', 'piUserSkills'],
   ] as const)('plans and begins a native directory for %s/%s without pretending local runtime verification', async (product, scope, root) => {
     const world = await account(); const item = await asset(world.token); const rev = await revision(world.token, item.id, null);
     await pool.query('update revisions set source_object_key=$1 where id=$2', [`accounts/${world.userId}/revisions/${rev.id}/source.bundle`, rev.id]);

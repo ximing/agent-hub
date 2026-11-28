@@ -167,7 +167,9 @@ private struct SourceInstallationResult: Encodable {
 }
 
 func installExternalSource(_ invocation: Invocation, command: SourceInstallCommand, session: URLSession) async throws -> CLIResult {
-    guard let product = LocalAgentProduct(rawValue: command.agent) else { throw CLIFailure.usage("agent must be claude, codex, grok, or antigravity") }
+    guard let product = LocalAgentProduct(rawValue: command.agent) else {
+        throw CLIFailure.usage("agent must be \(LocalAgentProduct.allCases.map(\.rawValue).joined(separator: ", "))")
+    }
     guard ["global", "project"].contains(command.scope),
           (command.scope == "project") == (command.project != nil) else {
         throw CLIFailure.usage("scope must be global or project; --project is required only for project scope")

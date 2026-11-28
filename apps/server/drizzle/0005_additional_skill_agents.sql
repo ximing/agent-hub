@@ -1,0 +1,2 @@
+ALTER TABLE "agent_profiles" DROP CONSTRAINT "agent_profiles_product_check";--> statement-breakpoint
+ALTER TABLE "agent_profiles" ADD CONSTRAINT "agent_profiles_product_check" CHECK ("agent_profiles"."product" in ('claude', 'grok', 'codex', 'antigravity', 'cursor', 'opencode', 'gemini_cli', 'github_copilot', 'openclaw', 'trae', 'cline', 'kimi', 'pi', 'qoder', 'trae_cn', 'zcode', 'hermes', 'workbuddy', 'deepseek_harness', 'catpaw'));

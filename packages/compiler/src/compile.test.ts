@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { utf8ByteLength } from '@agent-hub/dto';
+import { ADDITIONAL_SKILL_AGENTS, utf8ByteLength } from '@agent-hub/dto';
 import { describe, expect, it } from 'vitest';
 import {
   CAPABILITY_EVIDENCE,
@@ -129,7 +129,7 @@ function skillRequest(product: string, files: unknown = skillFiles()): CompileRe
 }
 
 describe('capability gate', () => {
-  it('opens only the four skill profiles', () => {
+  it('opens the runtime-verified skills and the directory-adopted skills', () => {
     expect(CAPABILITY_EVIDENCE.pass + CAPABILITY_EVIDENCE.fail + CAPABILITY_EVIDENCE.blocked + CAPABILITY_EVIDENCE.notRun).toBe(
       CAPABILITY_EVIDENCE.cells,
     );
@@ -144,7 +144,33 @@ describe('capability gate', () => {
       }
     }
     expect(open).toEqual(['claude:skill', 'grok:skill', 'codex:skill', 'antigravity:skill']);
-    expect(compilerDeployableProfiles).toEqual(open);
+    expect(compilerDeployableProfiles).toEqual([...open, ...ADDITIONAL_SKILL_AGENTS.map((agent) => `${agent.product}:skill`)]);
+  });
+
+  it('adopts extra skill directories without a client run and keeps commands closed', () => {
+    const catpaw = deploymentEnabled('catpaw', 'skill');
+    expect(catpaw).toMatchObject({ enabled: true, support: 'native', runtimeVerified: false, profileVersion: 'unverified' });
+    expect(catpaw.reason).toContain('.catpaw/skills');
+    expect(catpaw.reason).toContain('was not run');
+    expect(deploymentEnabled('catpaw', 'command')).toMatchObject({ enabled: false, support: 'unknown', runtimeVerified: false });
+    expect(deploymentEnabled('catpaw', 'rule').enabled).toBe(false);
+    expect(deploymentEnabled('cline', 'skill')).toMatchObject({ enabled: true, runtimeVerified: false });
+    expect(deploymentEnabled('cline', 'skill').reason).toContain('.agents/skills');
+
+    const user = compileForDeployment({ ...skillRequest('catpaw'), scope: 'user' });
+    expect(user.deployable).toBe(true);
+    expect(user.files[0]?.logicalRoot).toBe('catpawUserSkills');
+    expect(user.files[0]?.packagePath).toBe('.catpaw/skills/ah-review/SKILL.md');
+    const project = compileForDeployment(skillRequest('opencode'));
+    expect(project.files[0]?.logicalRoot).toBe('opencodeProjectSkills');
+    expect(project.files[0]?.packagePath).toBe('.opencode/skills/ah-review/SKILL.md');
+    const pi = compileForDeployment({ ...skillRequest('pi'), scope: 'user' });
+    expect(pi.files[0]?.logicalRoot).toBe('piUserSkills');
+    expect(pi.files[0]?.packagePath).toBe('.pi/agent/skills/ah-review/SKILL.md');
+    const cline = compileForDeployment(skillRequest('cline'));
+    expect(cline.files.every((file) => file.logicalRoot === 'agentsProjectSkills' && file.packagePath.startsWith('.agents/skills/'))).toBe(true);
+    expect(compileForDeployment(commandRequest('cursor')).files).toEqual([]);
+    expect(compileForDeployment(commandRequest('catpaw')).deployable).toBe(false);
   });
 
   it('records the skill resource reads that opened deployment', () => {

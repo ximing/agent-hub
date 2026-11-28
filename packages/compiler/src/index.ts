@@ -8,7 +8,7 @@ export type { CompiledFile, CompileRequest, CompileResult, DeploymentDecision, D
 
 const ADAPTER_VERSION = '2026-11-22' as const;
 
-/** Deployment entry. Skill profiles emit the shared package. Every other profile stays an empty tree. */
+/** Deployment entry. Open skill profiles emit their package. Every other profile stays an empty tree. */
 export function compileForDeployment(request: CompileRequest): CompileResult {
   return compileDeployment(request, deploymentEnabled(request.product, request.assetKind));
 }

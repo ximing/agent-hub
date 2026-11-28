@@ -9,7 +9,7 @@ export type YamlResult<T> = { readonly ok: true; readonly value: T } | { readonl
 
 const KEY_LINE = /^([A-Za-z][A-Za-z0-9_-]*):(?: (.*))?$/;
 // Keep in sync with Core's parseScalar: Unicode text, no controls or line separators.
-// YAML structural indicators are rejected separately before matching this pattern.
+// YAML indicators are checked in context before matching this pattern.
 const PLAIN = /^[\p{L}\p{N}][\p{L}\p{M}\p{N}\p{P}\p{S} ]*$/u;
 
 /** Double-quoted YAML scalar. Rejects control characters we will not emit. */
@@ -187,7 +187,8 @@ function parseScalar(raw: string): YamlResult<string | boolean> {
   }
   if (raw.startsWith('"')) return parseDouble(raw);
   if (raw.startsWith("'")) return parseSingle(raw);
-  if (/[[\]{},&*!|>%@`#:]/.test(raw)) return { ok: false, error: 'YAML flow or tagged scalar is rejected' };
+  if (/^[[\]{}&*!|>%@`]/.test(raw)) return { ok: false, error: 'YAML flow or tagged scalar is rejected' };
+  if (/:(?:[ \t]|$)|[ \t]#/.test(raw)) return { ok: false, error: 'YAML plain scalar contains a mapping or comment indicator' };
   if (!PLAIN.test(raw)) return { ok: false, error: 'YAML plain scalar is rejected' };
   return { ok: true, value: raw };
 }

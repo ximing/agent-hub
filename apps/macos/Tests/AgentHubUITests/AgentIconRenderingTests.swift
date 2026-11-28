@@ -6,6 +6,17 @@ import XCTest
 
 final class AgentIconRenderingTests: XCTestCase {
     @MainActor
+    func testEveryAgentResolvesBundledArtwork() {
+        for product in LocalAgentProduct.allCases {
+            let name = HubAgentIcon.artworkName(for: product)
+            let image = HubAgentIcon.bundledImage(for: product)
+            XCTAssertNotNil(image, "\(product.rawValue) is missing \(name)")
+            XCTAssertGreaterThan(image?.size.width ?? 0, 0, product.rawValue)
+            XCTAssertGreaterThan(image?.size.height ?? 0, 0, product.rawValue)
+        }
+    }
+
+    @MainActor
     func testEveryAgentDrawsVisibleArtworkInBothThemes() throws {
         for palette in [HubPalette.light, .dark] {
             for product in LocalAgentProduct.allCases {

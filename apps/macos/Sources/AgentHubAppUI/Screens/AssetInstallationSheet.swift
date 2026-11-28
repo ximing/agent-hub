@@ -394,6 +394,7 @@ struct AssetInstallationSheet: View {
         case .codex: ".agents/skills"
         case .grok: ".agents/skills"
         case .antigravity: ".gemini/config"
+        default: SkillAgentCatalog.directoryHint(agent)
         }
     }
 

@@ -106,6 +106,13 @@ export type {
 } from './enums.js';
 
 export {
+  ADDITIONAL_SKILL_AGENTS,
+  additionalSkillAgent,
+  isAdditionalSkillRoot,
+} from './skill-agents.js';
+export type { AdditionalSkillAgent } from './skill-agents.js';
+
+export {
   decimalStringSchema,
   idSchema,
   generationSchema,

@@ -415,7 +415,10 @@ export const agentProfiles = pgTable(
   (table) => [
     uniqueIndex('agent_profiles_device_product_surface_uidx').on(table.deviceId, table.product, table.surface),
     decimalCheck(table.generation, 'agent_profiles_generation_check'),
-    check('agent_profiles_product_check', sql`${table.product} in ('claude', 'grok', 'codex', 'antigravity')`),
+    check(
+      'agent_profiles_product_check',
+      sql`${table.product} in ('claude', 'grok', 'codex', 'antigravity', 'cursor', 'opencode', 'gemini_cli', 'github_copilot', 'openclaw', 'trae', 'cline', 'kimi', 'pi', 'qoder', 'trae_cn', 'zcode', 'hermes', 'workbuddy', 'deepseek_harness', 'catpaw')`,
+    ),
     check('agent_profiles_support_check', sql`${table.support} in ('native', 'native_limited', 'unsupported', 'unknown')`),
     check(
       'agent_profiles_capabilities_digest_check',

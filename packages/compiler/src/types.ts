@@ -1,6 +1,6 @@
 import type { ErrorCode, LogicalRoot, SupportStatus } from '@agent-hub/dto';
 
-/** Capability gate. `enabled` is true only for a runtime-verified native skill. */
+/** Capability gate. `enabled` is true for a runtime-verified native skill, or a directory-adopted skill whose client was not run. */
 export interface DeploymentDecision {
   readonly product: string;
   readonly assetKind: string;

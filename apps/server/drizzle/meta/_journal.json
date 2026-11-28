@@ -36,6 +36,13 @@
       "when": 1795619223965,
       "tag": "0004_external_reference",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1795876329038,
+      "tag": "0005_additional_skill_agents",
+      "breakpoints": true
     }
   ]
 }

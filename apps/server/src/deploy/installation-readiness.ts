@@ -1,5 +1,5 @@
 import { deploymentEnabled } from '@agent-hub/compiler';
-import { NATIVE_SKILL_DIRECTORY_ENTRY, installationReadinessSchema, type InstallationReadiness } from '@agent-hub/dto';
+import { ADDITIONAL_SKILL_AGENTS, NATIVE_SKILL_DIRECTORY_ENTRY, installationReadinessSchema, type InstallationReadiness } from '@agent-hub/dto';
 
 /** Versioned wire readiness, independent of local Agent discovery and user files. */
 export function installationReadiness(): InstallationReadiness {
@@ -8,6 +8,10 @@ export function installationReadiness(): InstallationReadiness {
     ['codex', 'user', 'agentsUserSkills'], ['codex', 'project', 'agentsProjectSkills'],
     ['grok', 'user', 'agentsUserSkills'], ['grok', 'project', 'agentsProjectSkills'],
     ['antigravity', 'user', 'antigravityUserSkills'], ['antigravity', 'project', 'agentsProjectSkills'],
+    ...ADDITIONAL_SKILL_AGENTS.flatMap((agent) => [
+      [agent.product, 'user', agent.userRoot],
+      [agent.product, 'project', agent.projectRoot],
+    ]),
   ] as const).map(([product, scope, logicalRoot]) => {
     const gate = deploymentEnabled(product, 'skill');
     return { product, scope, logicalRoot, deploymentEnabled: gate.enabled, profileVersion: gate.profileVersion ?? 'unknown' };

@@ -24,7 +24,7 @@ final class InventoryStartupCatalogTests: XCTestCase, @unchecked Sendable {
 
     func testInjectedHomeStartsWithKnownRootsWithoutDirectorySelectionOrRealStateFallback() throws {
         let root = try home(), result = InventoryStartupCatalog.make(home: root)
-        XCTAssertEqual(result.profiles.count, 4)
+        XCTAssertEqual(result.profiles.count, LocalAgentProduct.allCases.count)
         XCTAssertFalse(result.roots.isEmpty)
         XCTAssertTrue(result.projects.isEmpty)
         XCTAssertTrue(result.managementSources.isEmpty)
@@ -76,7 +76,7 @@ final class InventoryStartupCatalogTests: XCTestCase, @unchecked Sendable {
         let project = InventoryProject(directory: directory)
         let checkout = LocalCheckout(deviceProjectID: "d", projectID: "server-project", localInstanceID: "i", directoryPath: directory.path)
         let result = InventoryStartupCatalog.make(home: root, profiles: [custom], projects: [project], checkouts: [checkout,checkout])
-        XCTAssertEqual(result.profiles.count, 5)
+        XCTAssertEqual(result.profiles.count, LocalAgentProduct.allCases.count + 1)
         XCTAssertEqual(result.projects.count, 1)
         XCTAssertTrue(result.roots.contains { $0.profileID == custom.id })
         XCTAssertEqual(Set(result.readRoots.map(\.path)).count, result.readRoots.count)
@@ -158,7 +158,7 @@ final class InventoryStartupCatalogTests: XCTestCase, @unchecked Sendable {
         ]
         let data = try JSONSerialization.data(withJSONObject: aggregate, options: [.sortedKeys])
         print("LIVE_INVENTORY_STARTUP_AGGREGATE " + String(decoding: data, as: UTF8.self))
-        XCTAssertEqual(startup.profiles.count, 4)
+        XCTAssertEqual(startup.profiles.count, LocalAgentProduct.allCases.count)
         XCTAssertGreaterThan(snapshot.confirmedInstanceCount, 0)
         XCTAssertEqual(quick.confirmedInstanceCount, 0)
     }

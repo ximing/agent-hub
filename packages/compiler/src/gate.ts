@@ -1,4 +1,11 @@
-import { AGENT_PRODUCTS, ASSET_KINDS, type AgentProduct, type AssetKind, type SupportStatus } from '@agent-hub/dto';
+import {
+  AGENT_PRODUCTS,
+  ASSET_KINDS,
+  additionalSkillAgent,
+  type AgentProduct,
+  type AssetKind,
+  type SupportStatus,
+} from '@agent-hub/dto';
 import type { DeploymentDecision } from './types.js';
 
 /**
@@ -14,27 +21,51 @@ export const CAPABILITY_EVIDENCE = {
   notRun: 28,
 } as const;
 
-const PROFILE_VERSION: Record<AgentProduct, string> = {
+const ORIGINAL_PROFILE_VERSION: Record<'claude' | 'codex' | 'grok' | 'antigravity', string> = {
   claude: '2.1.331',
   codex: '0.171.0',
   grok: '1.0.92',
   antigravity: '1.5.16',
 };
 
-const SUPPORT: Record<AgentProduct, Record<AssetKind, SupportStatus>> = {
+const ORIGINAL_SUPPORT: Record<'claude' | 'codex' | 'grok' | 'antigravity', Record<AssetKind, SupportStatus>> = {
   claude: { command: 'native', skill: 'native', prompt: 'native', rule: 'native' },
   codex: { command: 'native_limited', skill: 'native', prompt: 'unsupported', rule: 'unsupported' },
   grok: { command: 'native', skill: 'native', prompt: 'native', rule: 'unsupported' },
   antigravity: { command: 'unknown', skill: 'native', prompt: 'unknown', rule: 'unknown' },
 };
 
-/** Skill resource reads are verified. Command, prompt, and rule reads are not. */
-const RUNTIME_VERIFIED: Record<AgentProduct, Record<AssetKind, boolean>> = {
-  claude: { command: false, skill: true, prompt: false, rule: false },
-  codex: { command: false, skill: true, prompt: false, rule: false },
-  grok: { command: false, skill: true, prompt: false, rule: false },
-  antigravity: { command: false, skill: true, prompt: false, rule: false },
+function isOriginalProduct(product: AgentProduct): product is 'claude' | 'codex' | 'grok' | 'antigravity' {
+  return product === 'claude' || product === 'codex' || product === 'grok' || product === 'antigravity';
+}
+
+const CLOSED_KINDS: Record<AssetKind, SupportStatus> = {
+  command: 'unknown',
+  skill: 'native',
+  prompt: 'unknown',
+  rule: 'unknown',
 };
+
+const PROFILE_VERSION: Record<AgentProduct, string> = Object.fromEntries(
+  AGENT_PRODUCTS.map((product) => [product, isOriginalProduct(product) ? ORIGINAL_PROFILE_VERSION[product] : 'unverified']),
+) as Record<AgentProduct, string>;
+
+const SUPPORT: Record<AgentProduct, Record<AssetKind, SupportStatus>> = Object.fromEntries(
+  AGENT_PRODUCTS.map((product) => [product, isOriginalProduct(product) ? ORIGINAL_SUPPORT[product] : CLOSED_KINDS]),
+) as Record<AgentProduct, Record<AssetKind, SupportStatus>>;
+
+/** Skill resource reads are verified. Command, prompt, and rule reads are not. */
+const RUNTIME_VERIFIED: Record<AgentProduct, Record<AssetKind, boolean>> = Object.fromEntries(
+  AGENT_PRODUCTS.map((product) => [
+    product,
+    {
+      command: false,
+      skill: isOriginalProduct(product),
+      prompt: false,
+      rule: false,
+    },
+  ]),
+) as Record<AgentProduct, Record<AssetKind, boolean>>;
 
 const SHARED_SKILL =
   'D-16: shared .agents/skills is open for skill deployment. Codex 0.171.0, Grok 1.0.92, and Antigravity 1.5.16 opened refs/note.txt from a project package. Claude 2.1.331 opened refs/note.txt through a .claude/skills link. Antigravity 1.5.16 also opened refs/note.txt from a folder named only by ~/.gemini/config/skills.json. The Claude link and the Antigravity skills.json entry are local operations, not downloaded files. Commands, prompts, and rules stay closed.';
@@ -45,7 +76,26 @@ const C08 =
 const CLAUDE_NO_LOGIN = 'Claude 2.1.331 isolated auth stayed logged out. Model invocation and rule injection have no PASS.';
 const AGY_UNTESTED = 'A logged-in Antigravity 1.5.16 run read one project skill. Commands, prompts, and rules were not exercised on that run.';
 
-const REASON: Record<AgentProduct, Record<AssetKind, string>> = {
+const DIRECTORY_SKILL =
+  'Skill install writes this client skill directory. The client process was not run for this profile. Commands, prompts, and rules stay on Claude, Codex, Grok, and Antigravity.';
+
+function directoryReason(product: AgentProduct): Record<AssetKind, string> {
+  const agent = additionalSkillAgent(product);
+  const place =
+    agent === undefined
+      ? 'its skill directory'
+      : agent.userDir === agent.projectDir
+        ? agent.userDir
+        : `${agent.userDir} and ${agent.projectDir}`;
+  return {
+    command: DIRECTORY_SKILL,
+    skill: `Skill directory is ${place}. ${DIRECTORY_SKILL}`,
+    prompt: DIRECTORY_SKILL,
+    rule: DIRECTORY_SKILL,
+  };
+}
+
+const ORIGINAL_REASON = {
   claude: {
     command: `Claude Code CLI 2.1.331 command support is native, but runtimeVerified is false (BLOCKED). The disable-model-invocation gate was not proven. ${C08} ${CLAUDE_NO_LOGIN}`,
     skill: `Claude Code CLI 2.1.331 opened the skill resource through a .claude/skills link. ${SHARED_SKILL}`,
@@ -76,6 +126,13 @@ const REASON: Record<AgentProduct, Record<AssetKind, string>> = {
   },
 };
 
+const REASON: Record<AgentProduct, Record<AssetKind, string>> = {
+  ...ORIGINAL_REASON,
+  ...Object.fromEntries(
+    AGENT_PRODUCTS.filter((product) => !isOriginalProduct(product)).map((product) => [product, directoryReason(product)]),
+  ),
+} as Record<AgentProduct, Record<AssetKind, string>>;
+
 function isProduct(value: string): value is AgentProduct {
   return (AGENT_PRODUCTS as readonly string[]).includes(value);
 }
@@ -103,7 +160,7 @@ export function deploymentEnabled(product: string, assetKind: string): Deploymen
   return {
     product: productText,
     assetKind: kindText,
-    enabled: kindText === 'skill' && support === 'native' && runtimeVerified,
+    enabled: kindText === 'skill' && support === 'native' && (runtimeVerified || additionalSkillAgent(productText) !== undefined),
     support,
     runtimeVerified,
     profileVersion: PROFILE_VERSION[productText],
@@ -121,5 +178,5 @@ function listDeployable(): string[] {
   return keys;
 }
 
-/** Skill profiles opened by the 2026-11-24 resource reads. Commands, prompts, and rules stay closed. */
+/** Runtime-verified skill profiles, plus skill directories adopted without running the client. Commands, prompts, and rules stay closed. */
 export const compilerDeployableProfiles: readonly string[] = Object.freeze(listDeployable());

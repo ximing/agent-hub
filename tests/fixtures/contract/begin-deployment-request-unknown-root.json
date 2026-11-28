@@ -1,0 +1,37 @@
+{
+  "name": "begin-deployment-request-unknown-root",
+  "schema": "BeginDeploymentRequest",
+  "expect": "reject",
+  "value": {
+    "planDigest": "00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff",
+    "ownerSetDigest": "a7f6b2b4280575d31b07f5ac0c059e6fa07075ebac61e7628f9a7d4a633ae5b9",
+    "generations": {
+      "bindings": [
+        { "id": "77777777-7777-4777-8777-777777777777", "generation": "3" },
+        { "id": "15151515-1515-4151-8151-151515151515", "generation": "4" }
+      ],
+      "subscriptions": [
+        { "id": "88888888-8888-4888-8888-888888888888", "generation": "5" }
+      ],
+      "deviceProjects": [
+        { "id": "14141414-1414-4141-8141-141414141414", "generation": "2" }
+      ],
+      "agentProfiles": [
+        { "id": "99999999-9999-4999-8999-999999999999", "generation": "7" }
+      ]
+    },
+    "localMappingGeneration": "8",
+    "rootIdentityDigest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "ownershipBaseline": {
+      "baselineId": "16161616-1616-4161-8161-161616161616",
+      "digest": "00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff",
+      "originallyPresent": true,
+      "logicalPath": {
+        "root": "notepadRoot",
+        "relativePath": "review"
+      },
+      "ownerIds": ["77777777-7777-4777-8777-777777777777"]
+    },
+    "transactionPreimage": null
+  }
+}

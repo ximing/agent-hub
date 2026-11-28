@@ -184,7 +184,7 @@ struct SourceInstallCommand: CLICommand {
     @OptionGroup var globals: GlobalOptions
     @Argument var pluginID: String
     @Argument var externalID: String
-    @Option(help: "claude|codex|grok|antigravity") var agent: String
+    @Option(help: "claude|codex|grok|antigravity|cursor|opencode|gemini_cli|github_copilot|openclaw|trae|cline|kimi|pi|qoder|trae_cn|zcode|hermes|workbuddy|deepseek_harness|catpaw") var agent: String
     @Option(help: "global|project") var scope: String
     @Option(help: "项目目录，项目范围时必填。") var project: String?
     @Flag(help: "落盘成功后同步引用元数据，需要 PAT。") var syncMetadata = false

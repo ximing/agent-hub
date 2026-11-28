@@ -1,4 +1,4 @@
-import { NATIVE_SKILL_DIRECTORY_ENTRY } from '@agent-hub/dto';
+import { NATIVE_SKILL_DIRECTORY_ENTRY, additionalSkillAgent } from '@agent-hub/dto';
 import { assertServerInstallable } from '../assets/storage-mode-logic.js';
 import { randomUUID } from 'node:crypto';
 import {
@@ -1050,6 +1050,10 @@ function logicalPaths(
       if (product === 'claude') root = scope === 'project' ? 'claudeProjectSkills' : 'claudeUserSkills';
       else if (product === 'antigravity' && scope === 'user') root = 'antigravityUserSkills';
       else if (product === 'codex' || product === 'grok' || (product === 'antigravity' && scope === 'project')) root = scope === 'project' ? 'agentsProjectSkills' : 'agentsUserSkills';
+      else {
+        const agent = additionalSkillAgent(product);
+        if (agent) root = scope === 'project' ? agent.projectRoot : agent.userRoot;
+      }
       if (root) paths.push({ root, relativePath: slug });
     }
     return paths;

@@ -15,6 +15,9 @@ describe('assertDeploymentExecutable', () => {
         expect(() => assertDeploymentExecutable([{ product, assetKind }])).toThrow(AppError);
       }
     }
+    expect(() => assertDeploymentExecutable([{ product: 'catpaw', assetKind: 'skill' }])).not.toThrow();
+    expect(() => assertDeploymentExecutable([{ product: 'catpaw', assetKind: 'command' }])).toThrow(AppError);
+    expect(() => assertDeploymentExecutable([{ product: 'cline', assetKind: 'rule' }])).toThrow(AppError);
     expect(() => assertDeploymentExecutable([])).toThrow(AppError);
     try {
       assertDeploymentExecutable([

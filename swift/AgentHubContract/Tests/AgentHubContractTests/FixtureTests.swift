@@ -88,6 +88,10 @@ final class FixtureTests: XCTestCase {
         }
         XCTAssertNotEqual(LogicalRoot.claudeUserSkills, .claudeUserSkillLink)
         XCTAssertNotEqual(LogicalRoot.antigravityUserSkills, .antigravityUserSkillsManifest)
+        let catpaw = try decodeFixture(BindingRequest.self, name: "binding-request-catpaw")
+        XCTAssertEqual(catpaw.targets.first?.product, .known(.catpaw))
+        let begin = try decodeFixture(BeginDeploymentRequest.self, name: "begin-deployment-request-catpaw")
+        XCTAssertEqual(begin.ownershipBaseline?.logicalPath.root, .known(.catpawUserSkills))
     }
 
     func testUnknownSupportIsNotCoerced() throws {

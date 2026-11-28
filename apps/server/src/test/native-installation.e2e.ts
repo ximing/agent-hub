@@ -4,6 +4,7 @@
  * Uses an ephemeral loopback PostgreSQL container and the guarded test bucket.
  * Passwords and tokens remain in memory / child environment, never argv or files.
  */
+import { ADDITIONAL_SKILL_AGENTS } from '@agent-hub/dto';
 import assert from 'node:assert/strict';
 import { randomUUID, createHash } from 'node:crypto';
 import { spawn, type ChildProcess } from 'node:child_process';
@@ -121,7 +122,7 @@ try {
   const issued = await request<{ token: string }>('POST', '/api/v1/auth/access-tokens', opened.token, { deviceId: device.id, label: 'isolated E2E preparation' });
   const token = issued.token; secrets.add(token);
   const ready = await request<{ protocolVersion: number; exactRevisionCompile: boolean; nativeSkillTargets: { product: string; scope: string; logicalRoot: string; deploymentEnabled: boolean }[] }>('GET', '/api/v1/installation-readiness', token);
-  assert.equal(ready.protocolVersion, 1); assert.equal(ready.exactRevisionCompile, true); assert.equal(ready.nativeSkillTargets.length, 8);
+  assert.equal(ready.protocolVersion, 1); assert.equal(ready.exactRevisionCompile, true); assert.equal(ready.nativeSkillTargets.length, 8 + ADDITIONAL_SKILL_AGENTS.length * 2);
   const slug = `install-e2e-${runID.slice(0, 8)}`;
   const asset = await request<{ id: string }>('POST', '/api/v1/assets', token,
     { kind: 'skill', slug, title: 'Isolated native installation E2E', description: '中文 description 回归', tags: [], favorite: false, source: null });

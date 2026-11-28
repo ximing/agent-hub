@@ -928,9 +928,9 @@ private func parseFrontmatterHead(_ head: String) -> ParsedSkillHead {
         } else {
             seen.insert(keyLine.key)
         }
-        if keyLine.raw == nil {
+        let isCoreKey = ["name", "description", "disable-model-invocation"].contains(keyLine.key)
+        if keyLine.raw == nil || !isCoreKey {
             index += 1
-            let isCoreKey = ["name", "description", "disable-model-invocation"].contains(keyLine.key)
             if isCoreKey {
                 var failed = false
                 while index < lines.count, lines[index].hasPrefix("  - ") {
@@ -954,8 +954,9 @@ private func parseFrontmatterHead(_ head: String) -> ParsedSkillHead {
                     assignNonScalarKey(keyLine.key, issues: &issues)
                 }
             } else {
-                // Non-core top-level keys (such as `metadata:` or `allowed-tools:`) may hold
-                // standard indented YAML maps or lists per the Agent Skills specification.
+                // This extracts installation fields, rather than decoding every YAML value.
+                // Preserve opaque extensions such as `tag: [PR, CI]`, inline metadata maps,
+                // and indented maps/lists without applying scalar rules to their contents.
                 while index < lines.count {
                     let nested = lines[index]
                     if nested.contains("\t") {
@@ -1208,11 +1209,15 @@ private func parseScalar(_ raw: String) -> SkillParse<SkillYAMLScalar> {
             return .failure(message)
         }
     }
-    if raw.rangeOfCharacter(from: CharacterSet(charactersIn: "[]{},&*!|>%@`#:")) != nil {
+    if let first = raw.first, "[]{}&*!|>%@`".contains(first) {
         return .failure("YAML flow or tagged scalar is rejected")
     }
+    if raw.range(of: #":(?:[ \t]|\z)|[ \t]#"#, options: .regularExpression) != nil {
+        return .failure("YAML plain scalar contains a mapping or comment indicator")
+    }
     // Keep in sync with compiler/src/yaml.ts: Unicode text without controls or
-    // line separators. The guard above still rejects YAML structural indicators.
+    // line separators. Inside a block plain scalar, punctuation is ordinary text
+    // except for a mapping separator (`: `) or a comment (` #`).
     if raw.range(of: #"\A[\p{L}\p{N}][\p{L}\p{M}\p{N}\p{P}\p{S} ]*\z"#, options: .regularExpression) == nil {
         return .failure("YAML plain scalar is rejected")
     }

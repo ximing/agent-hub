@@ -1,6 +1,8 @@
 import {
+  AGENT_PRODUCTS,
   canonicalOwnerSetDigest,
   deploymentPlanSchema,
+  isAdditionalSkillRoot,
   type DeploymentPlan,
   type ExpectedExistingState,
   type GenerationSnapshot,
@@ -29,7 +31,7 @@ import { canonicalJson, sha256Hex } from '../revisions/canonical.js';
 
 const DIRECT_PROJECT_SCANNERS = ['codex', 'grok', 'antigravity'] as const;
 const DIRECT_USER_SCANNERS = ['codex', 'grok'] as const;
-const KNOWN_PRODUCTS = new Set<string>(['claude', 'codex', 'grok', 'antigravity']);
+const KNOWN_PRODUCTS = new Set<string>(AGENT_PRODUCTS);
 const APPLIED_PHASES = new Set(['filesApplied', 'pendingReload', 'verified', 'partiallyApplied']);
 const STARTED_PHASES = new Set([
   'applying',
@@ -149,7 +151,12 @@ export function visibilityAfterUnbind(input: {
 }
 
 export function operationKindFor(root: string, assetKind: string): DeploymentPlan['operations'][number]['kind'] | null {
-  if (['agentsProjectSkills', 'agentsUserSkills', 'claudeProjectSkills', 'claudeUserSkills', 'antigravityUserSkills'].includes(root)) return 'replaceManagedDirectory';
+  if (
+    ['agentsProjectSkills', 'agentsUserSkills', 'claudeProjectSkills', 'claudeUserSkills', 'antigravityUserSkills'].includes(root) ||
+    isAdditionalSkillRoot(root)
+  ) {
+    return 'replaceManagedDirectory';
+  }
   if (root === 'claudeProjectSkillLink' || root === 'claudeUserSkillLink') return 'createSkillSymlink';
   if (root === 'antigravityUserSkillsManifest') return 'addAntigravityManifestEntry';
   if (root === 'codexUserPresetSlot' || root === 'codexProjectPresetSlot') return 'upsertCodexPresetKeys';

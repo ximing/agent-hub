@@ -1,9 +1,12 @@
 public import AgentHubContract
 import Foundation
 
-/// 2026-11-24 skill resource reads opened the four skill profiles. Commands, prompts, and rules stay closed.
+/// Runtime-verified skill profiles, plus skill directories adopted without running the client.
+/// Commands, prompts, and rules stay closed.
 public enum CompilerGate {
-    public static let skillProfiles = ["claude:skill", "grok:skill", "codex:skill", "antigravity:skill"]
+    public static let skillProfiles: [String] = [
+        "claude:skill", "grok:skill", "codex:skill", "antigravity:skill",
+    ] + SkillAgentCatalog.additional.map { "\($0.product.rawValue):skill" }
 
     public static let productRefusal =
         "Skill profiles are open. Command, prompt, and rule profiles stay closed. No file is written."
@@ -74,6 +77,15 @@ public enum CompilerGate {
             return "codex:command"
         case .agentsProjectSkills, .agentsUserSkills:
             return sharedSkillKey
+        case .cursorUserSkills, .cursorProjectSkills, .opencodeUserSkills, .opencodeProjectSkills,
+             .geminiCliUserSkills, .geminiCliProjectSkills, .githubCopilotUserSkills, .githubCopilotProjectSkills,
+             .openclawUserSkills, .openclawProjectSkills, .traeUserSkills, .traeProjectSkills,
+             .kimiUserSkills, .kimiProjectSkills, .piUserSkills, .piProjectSkills,
+             .qoderUserSkills, .qoderProjectSkills, .traeCnUserSkills, .traeCnProjectSkills,
+             .zcodeUserSkills, .zcodeProjectSkills, .hermesUserSkills, .hermesProjectSkills,
+             .workbuddyUserSkills, .workbuddyProjectSkills, .deepseekHarnessUserSkills, .deepseekHarnessProjectSkills,
+             .catpawUserSkills, .catpawProjectSkills:
+            return SkillAgentCatalog.profileKey(for: known)
         }
     }
 

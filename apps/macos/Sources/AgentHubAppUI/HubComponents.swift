@@ -256,25 +256,46 @@ struct HubKindIcon: View {
 }
 
 /// Official vendor artwork, bundled for both SwiftPM and Xcode builds.
+/// TRAE IDE and TRAE CN publish the same favicon, so they share one asset.
 @MainActor
 struct HubAgentIcon: View {
     @Environment(\.hubPalette) private var palette
     var product: LocalAgentProduct
     var size: CGFloat = 16
 
-    private var assetName: String {
+    @MainActor
+    static func bundledImage(for product: LocalAgentProduct) -> NSImage? {
+        Bundle.module.image(forResource: artworkName(for: product))
+    }
+
+    nonisolated static func artworkName(for product: LocalAgentProduct) -> String {
         switch product {
         case .claude: "AgentClaude"
         case .codex: "AgentCodex"
         case .grok: "AgentGrok"
         case .antigravity: "AgentAntigravity"
+        case .cursor: "AgentCursor"
+        case .opencode: "AgentOpenCode"
+        case .geminiCli: "AgentGeminiCli"
+        case .githubCopilot: "AgentGitHubCopilot"
+        case .openclaw: "AgentOpenClaw"
+        case .trae, .traeCn: "AgentTrae"
+        case .cline: "AgentCline"
+        case .kimi: "AgentKimi"
+        case .pi: "AgentPi"
+        case .qoder: "AgentQoder"
+        case .zcode: "AgentZcode"
+        case .hermes: "AgentHermes"
+        case .workbuddy: "AgentWorkBuddy"
+        case .deepseekHarness: "AgentDeepSeekHarness"
+        case .catpaw: "AgentCatPaw"
         }
     }
 
     var body: some View {
         // SwiftUI's named-image lookup does not resolve these loose SwiftPM
         // resources. AppKit resolves both PDF and PNG files in the module bundle.
-        Image(nsImage: artwork)
+        Image(nsImage: artwork(named: Self.artworkName(for: product)))
             .renderingMode(product == .codex || product == .grok ? .template : .original)
             .resizable()
             .scaledToFit()
@@ -283,7 +304,7 @@ struct HubAgentIcon: View {
             .accessibilityHidden(true)
     }
 
-    private var artwork: NSImage {
+    private func artwork(named assetName: String) -> NSImage {
         guard let image = Bundle.module.image(forResource: assetName) else {
             assertionFailure("Missing bundled Agent artwork: \(assetName)")
             return NSImage()

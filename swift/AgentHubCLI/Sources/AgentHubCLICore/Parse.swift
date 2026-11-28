@@ -131,7 +131,7 @@ func requireScope(_ value: String, name: String) throws -> String {
 
 func requireProduct(_ value: String) throws -> String {
     guard AgentProduct(rawValue: value) != nil else {
-        throw CLIFailure.usage("product must be claude, grok, codex, or antigravity")
+        throw CLIFailure.usage("product must be \(AgentProduct.allCases.map(\.rawValue).joined(separator: ", "))")
     }
     return value
 }

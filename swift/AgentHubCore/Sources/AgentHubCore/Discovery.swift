@@ -74,6 +74,18 @@ public struct DiscoveryLayout: Equatable, Sendable {
             return codexDirectory()
         case .codexProjectPresetSlot:
             return joinedURL(projectRoot, ".codex")
+        case .cursorUserSkills, .cursorProjectSkills, .opencodeUserSkills, .opencodeProjectSkills,
+             .geminiCliUserSkills, .geminiCliProjectSkills, .githubCopilotUserSkills, .githubCopilotProjectSkills,
+             .openclawUserSkills, .openclawProjectSkills, .traeUserSkills, .traeProjectSkills,
+             .kimiUserSkills, .kimiProjectSkills, .piUserSkills, .piProjectSkills,
+             .qoderUserSkills, .qoderProjectSkills, .traeCnUserSkills, .traeCnProjectSkills,
+             .zcodeUserSkills, .zcodeProjectSkills, .hermesUserSkills, .hermesProjectSkills,
+             .workbuddyUserSkills, .workbuddyProjectSkills, .deepseekHarnessUserSkills, .deepseekHarnessProjectSkills,
+             .catpawUserSkills, .catpawProjectSkills:
+            guard let anchored = SkillAgentCatalog.anchor(for: root, home: homeRoot, project: projectRoot) else {
+                preconditionFailure("Missing skill directory for \(root.rawValue)")
+            }
+            return anchored
         }
     }
 }

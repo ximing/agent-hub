@@ -3,13 +3,23 @@ import Foundation
 /// Local discovery identities never contain a server asset or binding identity.
 public enum LocalAgentProduct: String, Codable, CaseIterable, Sendable {
     case claude, codex, grok, antigravity
+    case cursor, opencode
+    case geminiCli = "gemini_cli"
+    case githubCopilot = "github_copilot"
+    case openclaw, trae, cline, kimi, pi, qoder
+    case traeCn = "trae_cn"
+    case zcode, hermes, workbuddy
+    case deepseekHarness = "deepseek_harness"
+    case catpaw
 
     public var displayName: String {
+        if let name = SkillAgentCatalog.displayName(for: self) { return name }
         switch self {
-        case .claude: "Claude"
-        case .codex: "Codex"
-        case .grok: "Grok"
-        case .antigravity: "Antigravity"
+        case .claude: return "Claude"
+        case .codex: return "Codex"
+        case .grok: return "Grok"
+        case .antigravity: return "Antigravity"
+        default: return rawValue
         }
     }
 }
@@ -127,13 +137,7 @@ public enum InventoryCatalog {
 
     public static func standard(home: URL, projects: [InventoryProject] = []) -> (profiles: [LocalAgentProfile], roots: [InventoryRoot]) {
         let profiles = LocalAgentProduct.allCases.map { product in
-            let relative = switch product {
-            case .claude: ".claude"
-            case .codex: ".codex"
-            case .grok: ".grok"
-            case .antigravity: ".gemini/config"
-            }
-            return LocalAgentProfile(product: product, configurationRoot: joinedURL(home, relative))
+            LocalAgentProfile(product: product, configurationRoot: joinedURL(home, SkillAgentCatalog.configurationRelative(product)))
         }
         return (profiles, profiles.flatMap { roots(profile: $0, projects: projects, home: home) })
     }
@@ -173,6 +177,10 @@ public enum InventoryCatalog {
             append(joinedURL(config, "skills"), .skills, .global, "Antigravity 原生 skills 目录")
             append(joinedURL(config, "skills.json"), .antigravityManifest, .global, "Antigravity skills.json entries[].path；仓库 D-16")
             append(joinedURL(config, "rules"), .rules, .global, "Antigravity 原生 rules Markdown；触发与优先级待确认")
+        default:
+            if let agent = SkillAgentCatalog.additional(profile.product) {
+                append(joinedURL(home, agent.userRelative), .skills, .global, "\(agent.displayName) skills 目录；客户端进程未运行")
+            }
         }
         for project in projects {
             let scope = InventoryScope(projectID: project.id, label: project.name)
@@ -196,6 +204,10 @@ public enum InventoryCatalog {
             case .antigravity:
                 append(joinedURL(project.directory, ".agents/skills"), .skills, scope, "Antigravity 项目共享 skills；仓库 D-16", verified: true)
                 append(joinedURL(project.directory, ".agents/rules"), .rules, scope, "Antigravity 项目 rules Markdown；触发与优先级未验证")
+            default:
+                if let agent = SkillAgentCatalog.additional(profile.product) {
+                    append(joinedURL(project.directory, agent.projectRelative), .skills, scope, "\(agent.displayName) 项目 skills 目录；客户端进程未运行")
+                }
             }
         }
         return result

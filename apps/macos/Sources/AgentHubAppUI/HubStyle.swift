@@ -292,6 +292,7 @@ struct HubPalette: Equatable {
         case .codex: isDark ? Color(hubHex: 0x41C28B) : Color(hubHex: 0x148556)
         case .grok: isDark ? Color(hubHex: 0xC5CBD6) : Color(hubHex: 0x444B57)
         case .antigravity: isDark ? Color(hubHex: 0x6CA8F8) : Color(hubHex: 0x2E6FD8)
+        default: Color(hubHex: 0x5C6B7A)
         }
     }
 

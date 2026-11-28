@@ -42,24 +42,38 @@ public struct ManagedInstallationAuthorization: Equatable, Sendable {
         }
         self.home = home.standardizedFileURL; self.product = product
         self.projectDirectory = projectDirectory?.standardizedFileURL
-        let configName = switch product { case .claude: ".claude"; case .codex: ".codex"; case .grok: ".grok"; case .antigravity: ".gemini/config" }
-        let config = configurationRoot ?? joinedURL(home, configName)
+        let config = configurationRoot ?? joinedURL(home, SkillAgentCatalog.configurationRelative(product))
         self.configurationRoot = config.standardizedFileURL
         if let projectDirectory {
             let project = InventoryProject(directory: projectDirectory)
             scope = InventoryScope(projectID: project.id, label: project.name)
-            if product == .claude {
-                rootURL = joinedURL(projectDirectory, ".claude/skills"); logicalRoot = "claudeProjectSkills"
-            } else { rootURL = joinedURL(projectDirectory, ".agents/skills"); logicalRoot = "agentsProjectSkills" }
             manifestURL = nil
+            if let agent = SkillAgentCatalog.additional(product) {
+                rootURL = joinedURL(projectDirectory, agent.projectRelative)
+                logicalRoot = agent.projectRoot.rawValue
+            } else if product == .claude {
+                rootURL = joinedURL(projectDirectory, ".claude/skills"); logicalRoot = "claudeProjectSkills"
+            } else if product == .codex || product == .grok || product == .antigravity {
+                rootURL = joinedURL(projectDirectory, ".agents/skills"); logicalRoot = "agentsProjectSkills"
+            } else {
+                throw ManagedInstallationError.invalidAuthorization
+            }
         } else {
             scope = .global
-            switch product {
-            case .claude: rootURL = joinedURL(config, "skills"); logicalRoot = "claudeUserSkills"; manifestURL = nil
-            case .codex, .grok: rootURL = joinedURL(home, ".agents/skills"); logicalRoot = "agentsUserSkills"; manifestURL = nil
-            case .antigravity:
-                rootURL = joinedURL(config, "skills"); logicalRoot = "antigravityUserSkills"
-                manifestURL = joinedURL(config, "skills.json")
+            if let agent = SkillAgentCatalog.additional(product) {
+                rootURL = joinedURL(home, agent.userRelative)
+                logicalRoot = agent.userRoot.rawValue
+                manifestURL = nil
+            } else {
+                switch product {
+                case .claude: rootURL = joinedURL(config, "skills"); logicalRoot = "claudeUserSkills"; manifestURL = nil
+                case .codex, .grok: rootURL = joinedURL(home, ".agents/skills"); logicalRoot = "agentsUserSkills"; manifestURL = nil
+                case .antigravity:
+                    rootURL = joinedURL(config, "skills"); logicalRoot = "antigravityUserSkills"
+                    manifestURL = joinedURL(config, "skills.json")
+                default:
+                    throw ManagedInstallationError.invalidAuthorization
+                }
             }
         }
     }

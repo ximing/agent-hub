@@ -1,4 +1,5 @@
 import {
+  additionalSkillAgent,
   relativeLogicalPathIssue,
   utf8ByteLength,
   type LogicalRoot,
@@ -254,6 +255,21 @@ function compileRule(
   return { ok: true, files: [markdownFile(logicalRoot, relativePath, packagePath, text)] };
 }
 
+function skillDestination(product: string, scope: 'user' | 'project'): { logicalRoot: LogicalRoot; packagePrefix: string } | null {
+  if (product === 'claude' || product === 'grok' || product === 'codex' || product === 'antigravity') {
+    return {
+      logicalRoot: scope === 'project' ? 'agentsProjectSkills' : 'agentsUserSkills',
+      packagePrefix: '.agents/skills',
+    };
+  }
+  const agent = additionalSkillAgent(product);
+  if (agent === undefined) return null;
+  return {
+    logicalRoot: scope === 'project' ? agent.projectRoot : agent.userRoot,
+    packagePrefix: scope === 'project' ? agent.projectDir : agent.userDir,
+  };
+}
+
 function compileSkill(
   product: string,
   scope: 'user' | 'project',
@@ -261,7 +277,8 @@ function compileSkill(
   content: Record<string, unknown>,
   support: SupportStatus,
 ): { ok: true; files: readonly CompiledFile[] } | { ok: false; diagnostics: readonly Diagnostic[] } {
-  if (product !== 'claude' && product !== 'grok' && product !== 'codex' && product !== 'antigravity') {
+  const destination = skillDestination(product, scope);
+  if (destination === null) {
     return fail('unknown', 'PRECONDITION_FAILED', 'Unknown skill product. No file is emitted.');
   }
   if (!Array.isArray(content.files) || content.files.length === 0) {
@@ -293,12 +310,11 @@ function compileSkill(
   if (invocation !== undefined && typeof invocation !== 'boolean') {
     return fail(support, 'VALIDATION', 'SKILL.md disable-model-invocation must be a YAML boolean when present. No file is emitted.');
   }
-  const logicalRoot = scope === 'project' ? 'agentsProjectSkills' : 'agentsUserSkills';
   const files: CompiledFile[] = pending.map((file) => ({
     nodeKind: 'file' as const,
-    logicalRoot,
+    logicalRoot: destination.logicalRoot,
     relativePath: `${slug}/${file.relativePath}`,
-    packagePath: `.agents/skills/${slug}/${file.relativePath}`,
+    packagePath: `${destination.packagePrefix}/${slug}/${file.relativePath}`,
     mediaType: file.mediaType,
     executable: file.executable,
     byteLength: utf8ByteLength(file.text),

@@ -90,6 +90,36 @@ public enum LogicalRoot: String, Equatable, Sendable, CaseIterable {
     case antigravityUserSkillsManifest
     case codexUserPresetSlot
     case codexProjectPresetSlot
+    case cursorUserSkills
+    case cursorProjectSkills
+    case opencodeUserSkills
+    case opencodeProjectSkills
+    case geminiCliUserSkills
+    case geminiCliProjectSkills
+    case githubCopilotUserSkills
+    case githubCopilotProjectSkills
+    case openclawUserSkills
+    case openclawProjectSkills
+    case traeUserSkills
+    case traeProjectSkills
+    case kimiUserSkills
+    case kimiProjectSkills
+    case piUserSkills
+    case piProjectSkills
+    case qoderUserSkills
+    case qoderProjectSkills
+    case traeCnUserSkills
+    case traeCnProjectSkills
+    case zcodeUserSkills
+    case zcodeProjectSkills
+    case hermesUserSkills
+    case hermesProjectSkills
+    case workbuddyUserSkills
+    case workbuddyProjectSkills
+    case deepseekHarnessUserSkills
+    case deepseekHarnessProjectSkills
+    case catpawUserSkills
+    case catpawProjectSkills
 }
 
 public enum LocalOperationKind: String, Equatable, Sendable, CaseIterable {
@@ -122,6 +152,14 @@ public enum BindingScope: String, Equatable, Sendable, CaseIterable {
 
 public enum AgentProduct: String, Equatable, Sendable, CaseIterable {
     case claude, grok, codex, antigravity
+    case cursor, opencode
+    case geminiCli = "gemini_cli"
+    case githubCopilot = "github_copilot"
+    case openclaw, trae, cline, kimi, pi, qoder
+    case traeCn = "trae_cn"
+    case zcode, hermes, workbuddy
+    case deepseekHarness = "deepseek_harness"
+    case catpaw
 }
 
 public enum MatchBase: String, Equatable, Sendable, CaseIterable {

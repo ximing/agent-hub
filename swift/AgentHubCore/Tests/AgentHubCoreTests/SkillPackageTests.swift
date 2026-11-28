@@ -565,6 +565,36 @@ final class SkillPackageTests: XCTestCase {
         XCTAssertTrue(parsed.body.contains("# Body"))
     }
 
+    func testFrontmatterExtractsCoreFieldsAroundOpaqueInlineExtensions() {
+        let markdown = """
+        ---
+        tag: [PR, PullRequest, CodeReview, CI]
+        name: ee-code
+        metadata: {author: team, version: V4}
+        description: Manage PRs, review comments, and run `code-cli` at https://example.com/guide#usage.
+        allowed-tools: [Bash, Read]
+        disable-model-invocation: false
+        ---
+        # Code
+        """
+        let parsed = SkillFrontmatterParser.parse(markdown)
+        XCTAssertEqual(parsed.issues, [])
+        XCTAssertEqual(parsed.name, "ee-code")
+        XCTAssertEqual(parsed.description, "Manage PRs, review comments, and run `code-cli` at https://example.com/guide#usage.")
+        XCTAssertEqual(parsed.disableModelInvocation, false)
+        XCTAssertEqual(parsed.body, "# Code")
+
+        // Extension handling must not hide invalid or duplicate installation fields.
+        for invalid in [
+            "name: [ee-code]", "description: {text: Hello}",
+            "description: &anchor Hello", "disable-model-invocation: [false]",
+            "name: ee-code\nname: other",
+        ] {
+            let rejected = SkillFrontmatterParser.parse("---\ntag: [PR, CI]\n\(invalid)\n---\nBody\n")
+            XCTAssertFalse(rejected.issues.isEmpty, invalid)
+        }
+    }
+
     private func foldedInwitSkill() -> String {
         """
         ---
