@@ -22,6 +22,10 @@ public enum AgentHubCLI {
                 elapsedMilliseconds: DiagnosticEvent.elapsedMilliseconds(since: start), requestId: diagnosticRequestId
             ))
         }
+        if arguments == ["--version"] {
+            diagnosticPhase = .succeeded
+            return CLIResult(code: 0, stdout: "agent-hub \(CLIVersion.current)\n", stderr: "")
+        }
         if CLICompatibilityAdapter.requestsHelp(arguments) {
             diagnosticPhase = .succeeded
             return renderHelp(code: 0)

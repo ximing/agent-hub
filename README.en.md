@@ -93,6 +93,45 @@ Database migrations run automatically before the API and background worker start
 
 ### Step 3: Manage via CLI or Management Skill
 
+**Install the CLI with one command** (macOS 14+, Apple Silicon and Intel; no Swift, Xcode, or Git required):
+
+```bash
+curl -fsSL https://github.com/ximing/agent-hub/releases/latest/download/install-cli.sh | bash
+```
+
+The installer selects your architecture, downloads a compiled GitHub Release binary, and verifies its SHA-256 and version before installation. Rerun the same command to update to the latest stable release; updates no longer follow `main` commits. The URL becomes available after the first `cli-v0.1.0` release is published.
+
+Run `~/.local/bin/agent-hub --version` immediately after installation. To use `agent-hub` by name, run the PATH line below and add it to `~/.zshrc`:
+
+```bash
+export PATH="$HOME/.local/bin:$PATH"
+agent-hub --version
+agent-hub --help
+```
+
+Install a specific version (including an explicit rollback):
+
+```bash
+curl -fsSL https://github.com/ximing/agent-hub/releases/latest/download/install-cli.sh | bash -s -- --release 0.1.0
+```
+
+The executable is installed to `~/.local/bin/agent-hub`; version metadata and previous binaries are retained in `~/.local/share/agent-hub/cli`. To customize locations, export absolute `AGENT_HUB_CLI_BIN_DIR` and `AGENT_HUB_CLI_STATE_DIR` values before running the pipeline, and keep them consistent on later runs.
+
+With a checkout or a complete management Skill installation, run the bundled script:
+
+```bash
+bash skills/agent-hub/scripts/install-cli.sh --check  # 0: current/newer; 10: missing/update needed; other: failure
+bash skills/agent-hub/scripts/install-cli.sh --ensure # install/update; never automatically downgrade
+```
+
+Network, checksum, or startup failures preserve the previous CLI. Unmanaged executables are not overwritten. Installations from the previous source installer can migrate to releases while retaining their old binaries.
+
+Install the entire `skills/agent-hub/` folder, including `scripts/`. Before each invocation, the management Skill installs or updates the CLI as needed.
+
+**Windows is not currently supported.** The CLI/Core depends on Darwin, macOS Keychain, and macOS filesystem APIs. A Windows port needs platform implementations; WSL cannot run these macOS binaries either. This workflow only publishes macOS assets.
+
+CLI releases use independent `cli-vX.Y.Z` tags. See the [CLI release guide](tools/cli-release/README.md) for the maintainer workflow.
+
 Give [`skills/agent-hub/SKILL.md`](skills/agent-hub/SKILL.md) to your AI agent, or run `agent-hub` directly in your terminal:
 
 ```bash

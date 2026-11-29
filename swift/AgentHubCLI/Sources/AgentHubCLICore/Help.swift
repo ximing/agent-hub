@@ -1,6 +1,7 @@
 import ArgumentParser
 
 let cliDiscussion = """
+使用 agent-hub --version 查看 CLI 版本。
 先看本帮助，再用结构化选项。不要把令牌或密码写进参数值以外的文档。
 密码没有对应选项；auth login 只读环境变量 AGENT_HUB_PASSWORD。
 资产、绑定、计划和状态接口要 PAT（AGENT_HUB_TOKEN 或 --token）。登录会话不是 PAT。

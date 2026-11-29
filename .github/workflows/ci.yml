@@ -69,6 +69,11 @@ jobs:
       - name: Test AgentHubCore
         run: swift test --package-path swift/AgentHubCore
 
+      - name: Test CLI installer
+        run: |
+          python3 -m unittest discover -s tools/cli-install -p 'test_*.py' -v
+          python3 -m unittest discover -s tools/cli-release -p 'test_*.py' -v
+
       - name: Test AgentHubCLI
         run: swift test --package-path swift/AgentHubCLI
 

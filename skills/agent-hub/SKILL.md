@@ -9,7 +9,22 @@ disable-model-invocation: true
 
 用 `agent-hub` CLI 管理资产。不要绕过 CLI 去改本机 Agent 目录或安装清单。
 
-先运行 `agent-hub --help`，只使用帮助里的结构化选项。不要发明未列出的参数，不要把密码放进命令行。
+## CLI 安装与更新（每次调用先做）
+
+本 Skill 必须连同 `scripts/` 一起安装。先找到本 Skill 目录中的 [安装脚本](scripts/install-cli.sh)，使用它的实际绝对路径运行，不依赖当前工作目录：
+
+```bash
+bash "<本 Skill 目录>/scripts/install-cli.sh" --ensure
+```
+
+脚本比较本机版本与 GitHub Release 最新稳定版本（`cli-vX.Y.Z`）：缺失则下载已编译二进制，有新版则校验 SHA-256 和版本号后更新，已最新或本机版本更高则保留。这里更新的是 Agent Hub CLI，不是用户的资产、插件或其他 Agent。不跟随 `main` 提交，不自动降级。支持 macOS 14+ 的 Apple Silicon / Intel；不需要 Swift、Xcode 或 Git。Windows / Linux 暂不支持。默认安装到 `~/.local/bin/agent-hub`，不用 sudo。用户设置了 `AGENT_HUB_CLI_BIN_DIR` / `AGENT_HUB_CLI_STATE_DIR` 时沿用同一配置。
+
+- 检查或安装非 0 退出时停止，报告真实原因；不能把网络失败说成“已最新”，不能静默用旧版继续。Release 不存在、架构不支持或校验失败时原样报告，不回退到源码编译。
+- 脚本拒绝非托管同名命令时报告冲突，不删除或覆盖它。脚本缺失时说明 Skill 安装不完整，不能跳过检查。
+- 成功后使用 `${AGENT_HUB_CLI_BIN_DIR:-$HOME/.local/bin}/agent-hub` 的绝对路径执行后续命令，避免 PATH 命中其他旧版。下文 `agent-hub` 均指这个已检查的可执行文件。
+- 可用 `agent-hub --version` 查看已安装版本；脚本的 `--check` 仅检查，退出码 10 表示缺失或需要更新，0 表示已最新或本机版本更高，其他非零是失败。正常任务使用 `--ensure`，不要只检查而不更新。
+
+随后运行 `agent-hub --help`，只使用帮助里的结构化选项。不要发明未列出的参数，不要把密码放进命令行。
 
 ## 认证
 

@@ -93,6 +93,47 @@ docker compose -f docker-compose.prod.yml up -d
 
 ### 第三步：用 CLI 或管理 Skill 让 Agent 协助管理
 
+**一条命令安装 CLI**（macOS 14+，支持 Apple Silicon 和 Intel，无需 Swift、Xcode 或 Git）：
+
+```bash
+curl -fsSL https://github.com/ximing/agent-hub/releases/latest/download/install-cli.sh | bash
+```
+
+脚本自动选择架构，从 GitHub Release 下载已编译的二进制，校验 SHA-256 和版本号后安装。重复运行同一条命令即可更新到最新稳定版，不跟随 `main` 源码提交。首次发布 `cli-v0.1.0` 前，下载链接暂不可用。
+
+安装后可直接运行 `~/.local/bin/agent-hub --version`。若要直接输入 `agent-hub`，在当前终端执行下面一行，并把它加入 `~/.zshrc`：
+
+```bash
+export PATH="$HOME/.local/bin:$PATH"
+agent-hub --version
+agent-hub --help
+```
+
+指定版本安装（也可用于明确回退）：
+
+```bash
+curl -fsSL https://github.com/ximing/agent-hub/releases/latest/download/install-cli.sh | bash -s -- --release 0.1.0
+```
+
+默认命令路径为 `~/.local/bin/agent-hub`，版本记录和旧二进制保存在 `~/.local/share/agent-hub/cli`。可通过 `AGENT_HUB_CLI_BIN_DIR` 和 `AGENT_HUB_CLI_STATE_DIR` 指定绝对路径；使用管道安装时，将变量 `export` 后再运行安装命令。
+
+已克隆仓库或安装完整管理 Skill 时，也可以运行脚本：
+
+```bash
+# 仅检查：0 已最新（或本机版本更高），10 未安装或需要更新，其他非零为失败
+bash skills/agent-hub/scripts/install-cli.sh --check
+# 缺失则安装，有新版则更新；不会自动降级
+bash skills/agent-hub/scripts/install-cli.sh --ensure
+```
+
+网络、校验或启动验证失败会保留旧 CLI；脚本不会覆盖非本脚本管理的同名命令。旧源码安装可以迁移到 Release 版本，旧二进制仍保留。
+
+安装管理 Skill 时请保留整个 `skills/agent-hub/` 目录（包括 `scripts/`）；Skill 每次调用前会检查 CLI，缺失时安装，有新版时先更新再执行任务。
+
+**Windows 暂不支持**：当前 CLI/Core 依赖 Darwin、macOS Keychain 和 macOS 文件系统接口，不能直接编译成 Windows `.exe`，WSL 也不能运行这些 macOS 二进制。移植需要增加 Windows 平台实现；本发布流程目前只生成 macOS 产物。
+
+CLI 使用独立的 `cli-vX.Y.Z` 版本标签；维护者发布步骤见 [CLI 发行说明](tools/cli-release/README.md)。
+
 将内置的 [`skills/agent-hub/SKILL.md`](skills/agent-hub/SKILL.md) 交给你的 AI Agent，或在终端里直接使用 `agent-hub` 命令：
 
 ```bash
