@@ -29,6 +29,19 @@ private final class InstallGate: @unchecked Sendable {
     var blockCursor = true
 }
 
+private actor CheckoutFetchGate {
+    private var started = false
+    private var releaseContinuation: CheckedContinuation<Void, Never>?
+    func pause() async {
+        started = true
+        await withCheckedContinuation { releaseContinuation = $0 }
+    }
+    func waitUntilStarted() async {
+        while !started { await Task.yield() }
+    }
+    func release() { releaseContinuation?.resume(); releaseContinuation = nil }
+}
+
 private func temporaryPluginHome() throws -> URL {
     let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
@@ -56,6 +69,57 @@ private func cloudReferenceAsset(_ reference: ExternalReference, slug: String = 
 }
 
 @MainActor struct ExternalPluginModelTests {
+    @Test(arguments: [true, false]) func checkoutFetchUsesCurrentInstallations(removeLastInstallation: Bool) async throws {
+        let home = try temporaryPluginHome(); defer { try? FileManager.default.removeItem(at: home) }
+        let source = home.appendingPathComponent("source"); let package = try samplePackage(source)
+        let summary = ExternalSkillSummary(externalId: "1", slug: "sample-skill", name: "sample-skill", title: "Sample")
+        let preview = ExternalSkillPreview(summary: summary, package: package, directory: source)
+        let store = ManagedInstallationStore(directory: home.appendingPathComponent("state"))
+        let gate = CheckoutFetchGate()
+        var services = ExternalInstallationServices(installer: .init(stateDirectory: store.directory), store: store)
+        services.fetchPreview = { _, summary, _ in
+            await gate.pause()
+            return ExternalSkillPreview(summary: summary, package: package, directory: source)
+        }
+        let checkouts = LocalExternalSkillCheckoutStore(home: home)
+        let coordinator = ExternalInstallationCoordinator(services: services, checkouts: checkouts)
+        let record = try #require(await coordinator.install(preview: preview, pluginID: "example-skills",
+            authorization: .init(home: home, product: .claude), automaticUpdates: false))
+        let registry = PluginRegistryStore(directory: home.appendingPathComponent("registry"), credentials: InMemoryCredentialStore())
+        var pluginServices = PluginManagementServices(registry: registry, installer: PluginInstaller(registry: registry))
+        let registration = PluginRegistration(manifest: sampleManifest(), sourceSpec: .localDirectory(url: source, developmentLink: false),
+            resolvedRevision: nil, packageDigest: String(repeating: "a", count: 64), installedAt: Date(), enabled: true, config: [:], developmentDirectory: nil)
+        pluginServices.list = { [registration] in [registration] }
+        pluginServices.provider = { _ in FakeUpdatesProvider() }
+        let plugins = PluginManagementModel(services: pluginServices); await plugins.refresh()
+        let sync = Task { await coordinator.checkAutomaticUpdates(plugins: plugins) }
+        await gate.waitUntilStarted()
+        if removeLastInstallation {
+            await coordinator.uninstall(record)
+            #expect(coordinator.records.isEmpty)
+        } else {
+            let otherSource = home.appendingPathComponent("other-source")
+            try FileManager.default.createDirectory(at: otherSource, withIntermediateDirectories: true)
+            try "---\nname: other-skill\ndescription: Another skill\n---\n# Other\n".write(
+                to: otherSource.appendingPathComponent("SKILL.md"), atomically: true, encoding: .utf8)
+            let otherPackage = try LiveSkillPackageImporter().readLocalDirectory(url: otherSource)
+            let otherSummary = ExternalSkillSummary(externalId: "2", slug: "other-skill", name: "other-skill", title: "Other")
+            let other = ExternalSkillPreview(summary: otherSummary, package: otherPackage, directory: otherSource)
+            let installed = try await coordinator.install(preview: other, pluginID: "example-skills",
+                authorization: .init(home: home, product: .claude), automaticUpdates: false)
+            #expect(installed != nil)
+        }
+        await gate.release()
+        await sync.value
+        if removeLastInstallation {
+            #expect(checkouts.record(pluginID: "example-skills", externalID: "1") == nil)
+            #expect(!FileManager.default.fileExists(atPath: home.appendingPathComponent(".agent-hub/external/example-skills/sample-skill").path))
+        } else {
+            #expect(checkouts.record(pluginID: "example-skills", externalID: "1") != nil)
+            #expect(checkouts.record(pluginID: "example-skills", externalID: "2") != nil)
+        }
+    }
+
     @Test func trustCancellationDoesNotInstallAndSecretsStaySeparate() async throws {
         let home = try temporaryPluginHome(); defer { try? FileManager.default.removeItem(at: home) }
         let source = home.appendingPathComponent("source"); try FileManager.default.createDirectory(at: source, withIntermediateDirectories: true)
@@ -408,5 +472,45 @@ private func cloudReferenceAsset(_ reference: ExternalReference, slug: String = 
         #expect(try String(contentsOf: record.installedURL.appendingPathComponent("README.md"), encoding: .utf8) == "user edit")
         await coordinator.setAutomaticUpdates(try #require(coordinator.records.first), enabled: false)
         #expect(coordinator.records.first?.automaticUpdates == false)
+    }
+
+    @Test func marketplaceCheckoutFollowsUpstreamAndSurvivesAgentEdits() async throws {
+        let home = try temporaryPluginHome(); defer { try? FileManager.default.removeItem(at: home) }
+        let source = home.appendingPathComponent("source"); let original = try samplePackage(source)
+        let summary = ExternalSkillSummary(externalId: "1", slug: "sample-skill", name: "sample-skill", title: "Sample")
+        let initial = ExternalSkillPreview(summary: summary, package: original, directory: source)
+        let store = ManagedInstallationStore(directory: home.appendingPathComponent("state"))
+        let installer = LocalExternalSkillInstaller(stateDirectory: store.directory)
+        var services = ExternalInstallationServices(installer: installer, store: store)
+        let updateSource = home.appendingPathComponent("update"); _ = try samplePackage(updateSource)
+        try "new version".write(to: updateSource.appendingPathComponent("README.md"), atomically: true, encoding: .utf8)
+        let updatePackage = try LiveSkillPackageImporter().readLocalDirectory(url: updateSource)
+        services.fetchPreview = { _, summary, _ in
+            ExternalSkillPreview(summary: summary, package: updatePackage, directory: updateSource, upstreamVersion: "2")
+        }
+        let checkouts = LocalExternalSkillCheckoutStore(home: home)
+        let coordinator = ExternalInstallationCoordinator(services: services, checkouts: checkouts)
+        let installed = try #require(await coordinator.install(preview: initial, pluginID: "example-skills", authorization: .init(home: home, product: .claude)))
+        let checkout = home.appendingPathComponent(".agent-hub/external/example-skills/sample-skill/SKILL.md")
+        #expect(try String(contentsOf: checkout, encoding: .utf8).contains("Sample"))
+        await coordinator.uninstall(installed)
+        #expect(checkouts.record(pluginID: "example-skills", externalID: "1") == nil)
+        let record = try #require(await coordinator.install(preview: initial, pluginID: "example-skills", authorization: .init(home: home, product: .claude)))
+        let registry = PluginRegistryStore(directory: home.appendingPathComponent("registry"), credentials: InMemoryCredentialStore())
+        var pluginServices = PluginManagementServices(registry: registry, installer: PluginInstaller(registry: registry))
+        let registration = PluginRegistration(manifest: sampleManifest(), sourceSpec: .localDirectory(url: source, developmentLink: false),
+            resolvedRevision: nil, packageDigest: String(repeating: "a", count: 64), installedAt: Date(), enabled: true, config: [:], developmentDirectory: nil)
+        pluginServices.list = { [registration] in [registration] }
+        pluginServices.provider = { _ in FakeUpdatesProvider() }
+        let plugins = PluginManagementModel(services: pluginServices); await plugins.refresh()
+        await coordinator.checkAutomaticUpdates(plugins: plugins)
+        let checkoutReadme = checkout.deletingLastPathComponent().appendingPathComponent("README.md")
+        #expect(try String(contentsOf: checkoutReadme, encoding: .utf8) == "new version")
+        #expect(try String(contentsOf: record.installedURL.appendingPathComponent("README.md"), encoding: .utf8) == "new version")
+        try "user edit".write(to: record.installedURL.appendingPathComponent("README.md"), atomically: true, encoding: .utf8)
+        await coordinator.checkAutomaticUpdates(plugins: plugins)
+        #expect(try String(contentsOf: record.installedURL.appendingPathComponent("README.md"), encoding: .utf8) == "user edit")
+        #expect(try String(contentsOf: checkoutReadme, encoding: .utf8) == "new version")
+        #expect(checkouts.record(pluginID: "example-skills", externalID: "1") != nil)
     }
 }

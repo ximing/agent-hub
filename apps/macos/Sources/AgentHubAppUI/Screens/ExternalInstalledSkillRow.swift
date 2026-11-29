@@ -11,6 +11,7 @@ struct ExternalInstalledSkillRow: View {
     @State private var failure: PresentedFailure?
     @State private var confirmsRemoval = false
     @State private var copiedSkillPath = false
+    @State private var copiedCheckoutPath = false
     private var plugin: PluginRegistration? { app.plugins.searchablePlugins.first { $0.id == record.externalPluginID } }
     private var state: String {
         switch app.externalInstallations.integrity[record.id] {
@@ -41,6 +42,7 @@ struct ExternalInstalledSkillRow: View {
                     })).disabled(app.externalInstallations.isBusy || !app.externalInstallations.mayManage(record))
                 }
                 Text(record.installedURL.appendingPathComponent("SKILL.md").path).font(.caption.monospaced()).textSelection(.enabled)
+                checkoutLine
                 if app.externalInstallations.metadataSync.isPending(record.id) {
                     Text(ExternalReferenceSyncModel.pendingMessage).font(.callout)
                     Button("重试同步引用元数据") { Task { await app.externalInstallations.metadataSync.retry(record.id); await app.externalInstallations.refresh() } }
@@ -73,6 +75,48 @@ struct ExternalInstalledSkillRow: View {
             if let plugin, let preview { ExternalSkillInstallationSheet(app: app, plugin: plugin, preview: preview, existing: record) }
         }
         .onDisappear { preview?.cleanup(); preview = nil }
+    }
+
+    @ViewBuilder private var checkoutLine: some View {
+        if let pluginID = record.externalPluginID,
+           let checkouts = app.externalInstallations.checkouts,
+           case .externalPlugin(_, let externalID, _, _, _, _) = record.origin {
+            let revision = app.externalInstallations.checkoutRevision
+            let owned = checkouts.record(pluginID: pluginID, externalID: externalID)
+            let predicted = owned?.markdownURL ?? checkouts.markdownURL(pluginID: pluginID, slug: record.slug)
+            if let predicted {
+                HStack(spacing: 8) {
+                    Text(abbreviatedHomePath(predicted.path))
+                        .font(.caption.monospaced())
+                        .textSelection(.enabled)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                        .help(predicted.path)
+                    Button(copiedCheckoutPath ? "已复制检出" : "复制检出 SKILL.md") {
+                        pasteCopiedText(predicted.path)
+                        copiedCheckoutPath = true
+                        Task {
+                            try? await Task.sleep(for: .seconds(1.5))
+                            copiedCheckoutPath = false
+                        }
+                    }
+                    .disabled(owned == nil)
+                }
+                .id(revision)
+                Text("这是 ~/.agent-hub 检出，跟随插件市场的最新版。上面一行是安装到 Agent 的文件。")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                if let key = checkoutMessageKey, let message = app.externalInstallations.checkoutMessages[key] {
+                    Text(message).font(.caption).foregroundStyle(.secondary)
+                }
+            }
+        }
+    }
+
+    private var checkoutMessageKey: String? {
+        guard let pluginID = record.externalPluginID,
+              case .externalPlugin(_, let externalID, _, _, _, _) = record.origin else { return nil }
+        return pluginID + "\n" + externalID
     }
     private func checkUpdate() async {
         guard let plugin else { return }

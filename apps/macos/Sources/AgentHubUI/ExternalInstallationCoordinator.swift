@@ -34,8 +34,12 @@ public final class ExternalInstallationCoordinator {
     public var mayManage: @MainActor (ManagedInstallationRecord) -> Bool = { $0.identity == .localOnly }
     public let services: ExternalInstallationServices
     public let metadataSync: ExternalReferenceSyncModel
-    public init(services: ExternalInstallationServices, metadataSync: ExternalReferenceSyncModel? = nil) {
-        self.services = services; self.metadataSync = metadataSync ?? ExternalReferenceSyncModel()
+    public let checkouts: LocalExternalSkillCheckoutStore?
+    public private(set) var checkoutMessages: [String: String] = [:]
+    public private(set) var checkoutRevision = 0
+    public init(services: ExternalInstallationServices, metadataSync: ExternalReferenceSyncModel? = nil,
+                checkouts: LocalExternalSkillCheckoutStore? = nil) {
+        self.services = services; self.metadataSync = metadataSync ?? ExternalReferenceSyncModel(); self.checkouts = checkouts
     }
 
     public func refresh() async {
@@ -60,6 +64,7 @@ public final class ExternalInstallationCoordinator {
                 upstreamVersion: preview.upstreamVersion, title: preview.summary.title, sourceDirectory: preview.directory,
                 authorization: authorization, existingInstallationID: existing?.id, automaticUpdates: automaticUpdates))
             installedRecord = record; status = "已安装到此 Mac。"; updates[record.id] = false
+            rememberCheckout(preview: preview, pluginID: pluginID)
             await refresh(); onChange?(); return record
         } catch { failure = externalFailure(error); status = "安装失败，未报告为已安装。"; return nil }
     }
@@ -115,10 +120,12 @@ public final class ExternalInstallationCoordinator {
                     failure = .init(code: presented.code, message: message, status: presented.status)
                     status = message
                 }
+                if !installed.isEmpty { rememberCheckout(preview: preview, pluginID: pluginID) }
                 await refresh(); onChange?()
                 return installed
             }
         }
+        if !installed.isEmpty { rememberCheckout(preview: preview, pluginID: pluginID) }
         status = InstallationAgentSelection.successStatus(for: destinations)
         await refresh(); onChange?()
         return installed
@@ -161,6 +168,7 @@ public final class ExternalInstallationCoordinator {
             try await services.uninstall(record, authorization)
             metadataSync.disableAutomaticSync(record.id)
             status = "已从此 Mac 卸载。"; await refresh(); onChange?()
+            removeCheckoutIfUnused(record)
         } catch { failure = externalFailure(error) }
     }
     public func setAutomaticUpdates(_ record: ManagedInstallationRecord, enabled: Bool) async {
@@ -171,6 +179,7 @@ public final class ExternalInstallationCoordinator {
     public func checkAutomaticUpdates(plugins: PluginManagementModel) async {
         guard !isBusy, !metadataSync.isSyncing else { return }
         await refresh()
+        await syncMarketplaceCheckouts(plugins: plugins)
         for record in records where record.automaticUpdates && mayManage(record) {
             guard integrity[record.id] == .intact else {
                 if integrity[record.id] == .modified { status = "本机有修改，未覆盖。" }
@@ -198,6 +207,82 @@ public final class ExternalInstallationCoordinator {
             do { try await Task.sleep(for: .seconds(60)) } catch { return }
         }
     }
+    /// Refreshes `~/.agent-hub/external` for imported marketplace skills.
+    /// Agent directories stay on their own automatic-update rule.
+    private func syncMarketplaceCheckouts(plugins: PluginManagementModel) async {
+        guard let checkouts else { return }
+        var seen = Set<String>()
+        for record in records where mayManage(record) {
+            guard case .externalPlugin(let pluginID, let externalID, let name, _, let version, let digest) = record.origin else { continue }
+            guard seen.insert(pluginID + "\n" + externalID).inserted else { continue }
+            guard let plugin = plugins.searchablePlugins.first(where: { $0.id == pluginID }) else { continue }
+            let key = pluginID + "\n" + externalID
+            do {
+                let provider = try await plugins.services.provider(pluginID)
+                let current = checkouts.record(pluginID: pluginID, externalID: externalID)
+                if plugin.manifest.capabilities.contains("checkUpdates"), let current, current.digest == digest {
+                    let values = try await provider.checkUpdates([.init(externalId: externalID, externalName: name, upstreamVersion: version)])
+                    guard let update = values.first(where: { $0.externalId == externalID }) else { continue }
+                    if !update.hasUpdate { checkoutMessages.removeValue(forKey: key); continue }
+                }
+                let preview = try await services.fetchPreview(pluginID, .init(externalId: externalID, slug: record.slug, name: name, title: record.assetName), provider)
+                defer { preview.cleanup() }
+                if Task.isCancelled { break }
+                guard !isBusy, records.contains(where: {
+                    guard mayManage($0), case .externalPlugin(let plugin, let external, _, _, _, _) = $0.origin else { return false }
+                    return plugin == pluginID && external == externalID
+                }) else { continue }
+                if checkouts.record(pluginID: pluginID, externalID: externalID)?.digest == preview.digest {
+                    checkoutMessages.removeValue(forKey: key)
+                    continue
+                }
+                rememberCheckout(preview: preview, pluginID: pluginID)
+            } catch {
+                checkoutMessages[key] = "未能更新 ~/.agent-hub 检出，已保留上次成功的文件。"
+            }
+        }
+        guard !isBusy else { return }
+        var keeping: [String: Set<String>] = [:]
+        for record in records {
+            guard case .externalPlugin(let pluginID, let externalID, _, _, _, _) = record.origin else { continue }
+            keeping[pluginID, default: []].insert(externalID)
+        }
+        for (pluginID, ids) in keeping {
+            checkouts.prune(pluginID: pluginID, keeping: ids)
+        }
+    }
+
+    private func rememberCheckout(preview: ExternalSkillPreview, pluginID: String) {
+        guard let checkouts else { return }
+        let key = pluginID + "\n" + preview.summary.externalId
+        guard let slug = preview.parsedFrontmatter.name else {
+            checkoutMessages[key] = "这个 Skill 没有合法名称，未写入 ~/.agent-hub。"
+            return
+        }
+        let files = preview.externalPackage.files.map {
+            LocalExternalSkillCheckoutFile(relativePath: $0.relativePath, data: $0.data, executable: $0.executable)
+        }
+        do {
+            _ = try checkouts.apply(pluginID: pluginID, externalID: preview.summary.externalId, slug: slug, files: files)
+            checkoutMessages.removeValue(forKey: key)
+            checkoutRevision += 1
+        } catch {
+            checkoutMessages[key] = "未能写入 ~/.agent-hub，已保留上次成功的检出。"
+            checkoutRevision += 1
+        }
+    }
+
+    private func removeCheckoutIfUnused(_ record: ManagedInstallationRecord) {
+        guard let checkouts, case .externalPlugin(let pluginID, let externalID, _, _, _, _) = record.origin else { return }
+        guard !records.contains(where: {
+            guard case .externalPlugin(let plugin, let external, _, _, _, _) = $0.origin else { return false }
+            return plugin == pluginID && external == externalID
+        }) else { return }
+        checkouts.remove(pluginID: pluginID, externalIDs: [externalID])
+        checkoutMessages.removeValue(forKey: pluginID + "\n" + externalID)
+        checkoutRevision += 1
+    }
+
     public static func authorization(_ record: ManagedInstallationRecord) throws -> ManagedInstallationAuthorization {
         try .init(home: record.homeDirectory, product: record.product, projectDirectory: record.projectDirectory, configurationRoot: record.configurationRoot)
     }

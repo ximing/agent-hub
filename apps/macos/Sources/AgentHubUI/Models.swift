@@ -2012,7 +2012,10 @@ public final class AppModel {
         plugins = PluginManagementModel(services: .init(registry: registry, installer: PluginInstaller(registry: registry)))
         let managedDirectory = support.appendingPathComponent("managed-installations")
         let managedStore = ManagedInstallationStore(directory: managedDirectory)
-        externalInstallations = ExternalInstallationCoordinator(services: .init(installer: .init(stateDirectory: managedDirectory), store: managedStore), metadataSync: .persistent(store: managedStore))
+        externalInstallations = ExternalInstallationCoordinator(
+            services: .init(installer: .init(stateDirectory: managedDirectory), store: managedStore),
+            metadataSync: .persistent(store: managedStore),
+            checkouts: LocalExternalSkillCheckoutStore(home: URL(fileURLWithPath: NSHomeDirectory(), isDirectory: true)))
         externalInstallations.metadataSync.contextProvider = { [weak session] in
             guard let session, session.authenticated, let api = session.api,
                   let account = session.accountID, let service = session.rememberedServiceURL else { return nil }
