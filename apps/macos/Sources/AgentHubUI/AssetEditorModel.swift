@@ -36,6 +36,8 @@ public final class AssetEditorModel {
     public var githubSkillURL = ""
     /// Canonical GitHub upstream URL captured from the latest successful GitHub import in this draft.
     public private(set) var importedGitHubSourceURL: String?
+    /// Called after a Skill revision is stored on the server, including when the editor selection has since moved on.
+    public var onRevisionSaved: (@MainActor (Asset, Revision) async -> Void)?
     public var selectedSkillPath = "SKILL.md"
     public private(set) var skillIntakeMessage: String?
     @ObservationIgnored
@@ -593,12 +595,16 @@ public final class AssetEditorModel {
         baseConflict = false
         savedRevision = nil
         beginSave()
+        let assetAtSave = asset
         do {
             let revision = try await api.createRevision(
                 assetId: assetID,
                 request: CreateRevisionRequest(baseRevisionId: base, content: contentToSave),
                 idempotencyKey: session.runtime.idempotencyKey()
             )
+            if let assetAtSave, assetAtSave.id.raw == assetID, case .skill = revision.content {
+                await onRevisionSaved?(assetAtSave, revision)
+            }
             if editingSkill,
                let canonicalURL = importedGitHubSourceURL,
                asset?.source?.externalId != canonicalURL {

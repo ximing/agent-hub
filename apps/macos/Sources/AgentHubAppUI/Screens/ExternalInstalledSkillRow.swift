@@ -10,6 +10,7 @@ struct ExternalInstalledSkillRow: View {
     @State private var isFetching = false
     @State private var failure: PresentedFailure?
     @State private var confirmsRemoval = false
+    @State private var copiedSkillPath = false
     private var plugin: PluginRegistration? { app.plugins.searchablePlugins.first { $0.id == record.externalPluginID } }
     private var state: String {
         switch app.externalInstallations.integrity[record.id] {
@@ -39,7 +40,7 @@ struct ExternalInstalledSkillRow: View {
                         Task { await app.externalInstallations.setAutomaticUpdates(record, enabled: enabled) }
                     })).disabled(app.externalInstallations.isBusy || !app.externalInstallations.mayManage(record))
                 }
-                Text(record.installedURL.path).font(.caption.monospaced()).textSelection(.enabled)
+                Text(record.installedURL.appendingPathComponent("SKILL.md").path).font(.caption.monospaced()).textSelection(.enabled)
                 if app.externalInstallations.metadataSync.isPending(record.id) {
                     Text(ExternalReferenceSyncModel.pendingMessage).font(.callout)
                     Button("重试同步引用元数据") { Task { await app.externalInstallations.metadataSync.retry(record.id); await app.externalInstallations.refresh() } }
@@ -51,6 +52,14 @@ struct ExternalInstalledSkillRow: View {
                 HStack {
                     Button("检查更新") { Task { await checkUpdate() } }.disabled(plugin == nil)
                     Button(isFetching ? "获取中…" : "更新…") { Task { await fetchUpdate() } }.disabled(plugin == nil)
+                    Button(copiedSkillPath ? "已复制" : "复制 SKILL.md") {
+                        pasteCopiedText(record.installedURL.appendingPathComponent("SKILL.md").path)
+                        copiedSkillPath = true
+                        Task {
+                            try? await Task.sleep(for: .seconds(1.5))
+                            copiedSkillPath = false
+                        }
+                    }
                     Button("在 Finder 显示") { NSWorkspace.shared.activateFileViewerSelecting([record.installedURL]) }
                     Spacer()
                     Button("卸载…", role: .destructive) { confirmsRemoval = true }

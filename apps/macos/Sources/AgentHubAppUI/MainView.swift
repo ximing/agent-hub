@@ -245,6 +245,10 @@ struct MainView: View {
             await model.githubSync.refreshTokenStatus()
             await model.githubSync.runPeriodicSync()
         }
+        .task(id: skillCheckoutTrigger) {
+            guard !skillCheckoutTrigger.isEmpty else { return }
+            await model.skillCheckouts.syncAll()
+        }
         .task(id: ObjectIdentifier(model.externalInstallations)) {
             model.externalInstallations.onChange = { Task { await shell.inventory.refresh() } }
             await model.plugins.refresh()
@@ -798,7 +802,18 @@ struct MainView: View {
             HubAssetContextList(
                 assets: filteredAssets,
                 installedAssetIDs: installedAssetIDs,
-                selection: assetListSelection
+                selection: assetListSelection,
+                skillMarkdownPath: { asset in
+                    _ = model.skillCheckouts.revisionByAssetID
+                    guard case .known(.skill) = asset.kind, asset.headRevisionId != nil,
+                          let accountID = model.session.accountID else { return nil }
+                    return model.skillCheckouts.markdownURL(accountID: accountID, slug: asset.slug)?.path
+                },
+                skillMarkdownReady: { asset in
+                    _ = model.skillCheckouts.revisionByAssetID
+                    guard case .known(.skill) = asset.kind, let accountID = model.session.accountID else { return false }
+                    return model.skillCheckouts.ownedMarkdownURL(accountID: accountID, assetID: asset.id.raw, slug: asset.slug) != nil
+                }
             )
             .overlay {
                 if model.browser.phase == .loading, model.browser.assets.isEmpty {
@@ -1511,6 +1526,11 @@ struct MainView: View {
         return model.browser.nextCursor == nil ? "已加载全部结果" : "向下加载更多服务端结果"
     }
 
+    private var skillCheckoutTrigger: String {
+        guard model.session.authenticated, case .assets(.skill) = shell.destination else { return "" }
+        return model.session.accountID ?? ""
+    }
+
     private var destinationTitle: String {
         switch shell.destination {
         case .externalSource(let id): model.plugins.plugins.first(where: { $0.id == id })?.manifest.displayName ?? "外部来源"
@@ -1589,6 +1609,8 @@ struct HubAssetContextList: View {
     var assets: [Asset]
     var installedAssetIDs: Set<String> = []
     @SwiftUI.Binding var selection: String?
+    var skillMarkdownPath: (Asset) -> String? = { _ in nil }
+    var skillMarkdownReady: (Asset) -> Bool = { _ in false }
 
     var body: some View {
         List(selection: $selection) {
@@ -1596,7 +1618,9 @@ struct HubAssetContextList: View {
                 AssetContextRow(
                     asset: asset,
                     isInstalled: installedAssetIDs.contains(asset.id.raw),
-                    isSelected: selection == asset.id.raw
+                    isSelected: selection == asset.id.raw,
+                    skillMarkdownPath: skillMarkdownPath(asset),
+                    skillMarkdownReady: skillMarkdownReady(asset)
                 )
                 .tag(asset.id.raw)
                 .listRowInsets(EdgeInsets(top: 5, leading: 10, bottom: 5, trailing: 10))
@@ -1617,9 +1641,12 @@ private struct AssetContextRow: View {
     @AppStorage(HubLocalPreferences.showSummaries) private var showSummaries = true
     @Environment(\.hubPalette) private var palette
     @State private var hovered = false
+    @State private var copiedSkillPath = false
     let asset: Asset
     var isInstalled: Bool = false
     var isSelected: Bool = false
+    var skillMarkdownPath: String? = nil
+    var skillMarkdownReady = false
 
     var body: some View {
         HStack(alignment: .top, spacing: 10) {
@@ -1654,6 +1681,33 @@ private struct AssetContextRow: View {
                         .font(.system(size: 10.5, design: .monospaced))
                         .foregroundStyle(palette.secondaryText)
                         .lineLimit(1)
+                }
+
+                if let skillMarkdownPath {
+                    HStack(spacing: 6) {
+                        Text(abbreviatedHomePath(skillMarkdownPath))
+                            .font(.system(size: 10.5, design: .monospaced))
+                            .foregroundStyle(palette.tertiaryText)
+                            .lineLimit(1)
+                            .truncationMode(.middle)
+                            .help(skillMarkdownPath)
+                        Button {
+                            pasteCopiedText(skillMarkdownPath)
+                            copiedSkillPath = true
+                            Task {
+                                try? await Task.sleep(for: .seconds(1.5))
+                                copiedSkillPath = false
+                            }
+                        } label: {
+                            Image(systemName: copiedSkillPath ? "checkmark" : "doc.on.doc")
+                                .font(.system(size: 10))
+                                .foregroundStyle(copiedSkillPath ? palette.success : palette.secondaryText)
+                        }
+                        .buttonStyle(.plain)
+                        .disabled(!skillMarkdownReady)
+                        .help(skillMarkdownReady ? "复制 SKILL.md 绝对路径" : "本地 SKILL.md 还没写好")
+                        .accessibilityLabel("复制 \(asset.title) 的 SKILL.md 路径")
+                    }
                 }
 
                 if showSummaries, let description = asset.description, !description.isEmpty {

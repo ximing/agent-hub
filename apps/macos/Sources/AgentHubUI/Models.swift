@@ -1988,6 +1988,7 @@ public final class AppModel {
     public private(set) var binding: BindingModel
     public private(set) var installations: InstallationModel
     public private(set) var githubSync: GitHubSkillSyncModel
+    public private(set) var skillCheckouts: LocalSkillCheckoutModel
     public private(set) var bindingManagement: BindingManagementModel
     public private(set) var deploy: DeployModel
     public private(set) var editor: AssetEditorModel
@@ -2035,13 +2036,14 @@ public final class AppModel {
         binding = BindingModel(session: session, activity: activity)
         installations = InstallationModel(session: session)
         githubSync = GitHubSkillSyncModel(session: session, activity: activity, importer: sharedImporter, tokenStore: githubTokenStore)
+        skillCheckouts = LocalSkillCheckoutModel(session: session)
         bindingManagement = BindingManagementModel(session: session)
         deploy = DeployModel(session: session)
         let editor = AssetEditorModel(session: session, activity: activity, skillImporter: sharedImporter)
         self.editor = editor
         promptUse = PromptUseModel(editor: editor)
         projects = ProjectModel(session: session, activity: activity)
-        wireGitHubSyncCallbacks()
+        wireAccountCallbacks()
         session.onSessionChange = { [weak self] in self?.invalidateAccountScope() }
     }
 
@@ -2087,6 +2089,8 @@ public final class AppModel {
             if page.resetRequired || !page.changes.isEmpty {
                 await browser.load()
                 guard isCurrent() else { return }
+                await skillCheckouts.syncAll()
+                guard isCurrent() else { return }
             }
         } catch {
             // Sync failure never clears the local inventory or advances an unconfirmed cursor.
@@ -2099,7 +2103,7 @@ public final class AppModel {
     /// draft coordinator resolves model.editor dynamically and checks its UUID.
     private func invalidateAccountScope() {
         let kind = browser.kind
-        browser.cancelReads(); revisions.cancelReads(); binding.cancelReads(); bindingManagement.invalidateAccountScope(); installations.invalidateAccountScope(); githubSync.invalidateAccountScope()
+        browser.cancelReads(); revisions.cancelReads(); binding.cancelReads(); bindingManagement.invalidateAccountScope(); installations.invalidateAccountScope(); githubSync.invalidateAccountScope(); skillCheckouts.cancel()
         deploy.cancelReads(); editor.cancelReads(); promptUse.cancelReads(); activity.cancelReads()
         let activity = ActivityModel(session: session)
         self.activity = activity
@@ -2114,23 +2118,28 @@ public final class AppModel {
         })
         installations = InstallationModel(session: session)
         githubSync = GitHubSkillSyncModel(session: session, activity: activity, importer: sharedImporter, tokenStore: tokenStore)
+        skillCheckouts = LocalSkillCheckoutModel(session: session)
         bindingManagement = BindingManagementModel(session: session)
         deploy = DeployModel(session: session)
         editor = AssetEditorModel(session: session, activity: activity, skillImporter: sharedImporter)
         promptUse = PromptUseModel(editor: editor)
         projects = ProjectModel(session: session, activity: activity)
-        wireGitHubSyncCallbacks()
+        wireAccountCallbacks()
         focus = nil
     }
 
-    private func wireGitHubSyncCallbacks() {
-        githubSync.onRevisionPublished = { [weak self] _, revision in
+    private func wireAccountCallbacks() {
+        githubSync.onRevisionPublished = { [weak self] asset, revision in
             guard let self else { return }
+            await self.skillCheckouts.materialize(asset: asset, revision: revision)
             self.revisions.record(revision)
             if self.browser.kind == .skill {
                 await self.browser.refresh()
             }
             await self.installations.checkForUpdates()
+        }
+        editor.onRevisionSaved = { [weak self] asset, revision in
+            await self?.skillCheckouts.materialize(asset: asset, revision: revision)
         }
     }
 
@@ -2144,6 +2153,7 @@ public final class AppModel {
         session.cancelReads()
         installations.cancelReadsOrOperations()
         githubSync.cancel()
+        skillCheckouts.cancel()
         browser.cancelReads()
         revisions.cancelReads()
         binding.cancelReads()

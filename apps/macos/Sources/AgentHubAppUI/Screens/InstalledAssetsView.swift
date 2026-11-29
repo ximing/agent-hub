@@ -501,25 +501,25 @@ struct ManagedInstallationRow: View {
                 Image(systemName: "folder")
                     .font(.system(size: 11))
                     .foregroundStyle(palette.tertiaryText)
-                Text(abbreviatedHomePath(record.entityURL.path))
+                Text(abbreviatedHomePath(record.entityURL.appendingPathComponent("SKILL.md").path))
                     .font(.system(size: 11.5, design: .monospaced))
                     .foregroundStyle(palette.secondaryText)
                     .lineLimit(1)
                     .truncationMode(.middle)
                     .textSelection(.enabled)
-                    .help(record.entityURL.path)
+                    .help(record.entityURL.appendingPathComponent("SKILL.md").path)
 
                 Spacer(minLength: 8)
 
                 Button {
-                    pasteCopiedText(record.entityURL.path)
+                    pasteCopiedText(record.entityURL.appendingPathComponent("SKILL.md").path)
                     copiedPath = true
                     Task {
                         try? await Task.sleep(for: .seconds(1.5))
                         copiedPath = false
                     }
                 } label: {
-                    Label(copiedPath ? "已复制" : "复制路径", systemImage: copiedPath ? "checkmark" : "doc.on.doc")
+                    Label(copiedPath ? "已复制" : "复制 SKILL.md", systemImage: copiedPath ? "checkmark" : "doc.on.doc")
                         .font(.system(size: 11, weight: .medium))
                         .foregroundStyle(copiedPath ? palette.success : palette.secondaryText)
                 }

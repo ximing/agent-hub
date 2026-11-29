@@ -258,6 +258,11 @@ struct AssetLibraryView: View {
 
             HubDivider()
 
+            if case .known(.skill) = asset.kind {
+                SkillCheckoutBar(model: model, asset: asset)
+                HubDivider()
+            }
+
             // Sub-header: description, chips, and tabs
             VStack(alignment: .leading, spacing: 11) {
                 if let description = asset.description, !description.isEmpty {
@@ -1441,5 +1446,80 @@ private struct PromptUseSheet: View {
             get: { model.prompt.variables.first(where: { $0.name == name })?.value ?? "" },
             set: { model.prompt.updateValue(name: name, value: $0) }
         )
+    }
+}
+
+/// Account checkout path for one Skill. Copy uses this file, not an Agent install path.
+private struct SkillCheckoutBar: View {
+    @Environment(\.hubPalette) private var palette
+    @State private var copied = false
+    var model: AppModel
+    var asset: Asset
+
+    var body: some View {
+        let accountID = model.session.accountID
+        let predicted = accountID.flatMap { model.skillCheckouts.markdownURL(accountID: $0, slug: asset.slug) }
+        let owned = accountID.flatMap {
+            model.skillCheckouts.ownedMarkdownURL(accountID: $0, assetID: asset.id.raw, slug: asset.slug)
+        }
+        let checkoutRevision = accountID.flatMap { model.skillCheckouts.checkoutRevision(accountID: $0, assetID: asset.id.raw) }
+        let message = model.skillCheckouts.messages[asset.id.raw]
+        return VStack(alignment: .leading, spacing: 4) {
+            HStack(spacing: 8) {
+                Image(systemName: "folder")
+                    .font(.system(size: 11))
+                    .foregroundStyle(palette.tertiaryText)
+                if asset.headRevisionId == nil {
+                    Text("尚无版本，没有本地 SKILL.md")
+                        .font(.system(size: 11.5))
+                        .foregroundStyle(palette.secondaryText)
+                } else if let predicted {
+                    Text(abbreviatedHomePath(predicted.path))
+                        .font(.system(size: 11.5, design: .monospaced))
+                        .foregroundStyle(palette.secondaryText)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                        .textSelection(.enabled)
+                        .help(predicted.path)
+                    Spacer(minLength: 8)
+                    Button {
+                        pasteCopiedText(predicted.path)
+                        copied = true
+                        Task {
+                            try? await Task.sleep(for: .seconds(1.5))
+                            copied = false
+                        }
+                    } label: {
+                        Label(copied ? "已复制" : "复制 SKILL.md", systemImage: copied ? "checkmark" : "doc.on.doc")
+                            .font(.system(size: 11, weight: .medium))
+                            .foregroundStyle(copied ? palette.success : palette.secondaryText)
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(owned == nil)
+                    .help(owned == nil ? "本地 SKILL.md 还没写好" : predicted.path)
+                    .accessibilityLabel("复制 \(asset.title) 的 SKILL.md 路径")
+                }
+            }
+            Text("这是账户检出，跟随云端 Head。安装到 Agent 的 SKILL.md 在已安装卡片上另给复制。")
+                .font(.system(size: 11))
+                .foregroundStyle(palette.tertiaryText)
+            if let head = asset.headRevisionId?.raw, let checkoutRevision, checkoutRevision != head {
+                Text("本地文件正在更新到当前版本。")
+                    .font(.system(size: 11))
+                    .foregroundStyle(palette.warning)
+            }
+            if let message, owned == nil || asset.headRevisionId == nil {
+                Text(message)
+                    .font(.system(size: 11))
+                    .foregroundStyle(palette.warning)
+            }
+        }
+        .padding(.horizontal, 24)
+        .padding(.vertical, 8)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(palette.field)
+        .task(id: asset.headRevisionId?.raw ?? "") {
+            await model.skillCheckouts.materializeHead(of: asset)
+        }
     }
 }
