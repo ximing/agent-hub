@@ -26,6 +26,11 @@ public final class LocalSkillCheckoutModel {
         store.markdownURL(accountID: accountID, slug: slug)
     }
 
+    public func displayedMarkdownURL(accountID: String, assetID: String, slug: String) -> URL? {
+        ownedMarkdownURL(accountID: accountID, assetID: assetID, slug: slug)
+            ?? markdownURL(accountID: accountID, slug: slug)
+    }
+
     public func ownedMarkdownURL(accountID: String, assetID: String, slug: String) -> URL? {
         guard let record = store.record(accountID: accountID, assetID: assetID), record.slug == slug else { return nil }
         return record.markdownURL
@@ -37,6 +42,7 @@ public final class LocalSkillCheckoutModel {
 
     public func cancel() {
         generation += 1
+        isSyncing = false
     }
 
     public func syncAll() async {
@@ -57,13 +63,23 @@ public final class LocalSkillCheckoutModel {
     }
 
     private func enqueue(_ operation: @escaping @MainActor () async -> Void) async {
+        let generation = generation
+        let epoch = session.sessionEpoch
+        let accountID = session.accountID
+        guard !Task.isCancelled else { return }
         let previous = tail
         let next = Task { @MainActor in
             await previous?.value
+            guard !Task.isCancelled, self.generation == generation,
+                  self.session.sessionEpoch == epoch, self.session.accountID == accountID else { return }
             await operation()
         }
         tail = next
-        await next.value
+        await withTaskCancellationHandler {
+            await next.value
+        } onCancel: {
+            next.cancel()
+        }
     }
 
     private func performSyncAll() async {
@@ -88,10 +104,6 @@ public final class LocalSkillCheckoutModel {
             var revisions: [String: Revision] = [:]
             for asset in assets {
                 guard let head = asset.headRevisionId?.raw else { continue }
-                if let record = store.record(accountID: accountID, assetID: asset.id.raw),
-                   record.revisionID == head, record.slug == asset.slug {
-                    continue
-                }
                 do {
                     let revision = try await api.revision(assetId: asset.id.raw, revisionId: head)
                     guard current(generation, epoch: epoch, accountID: accountID) else { return }
@@ -117,12 +129,6 @@ public final class LocalSkillCheckoutModel {
         guard session.authenticated, let api = session.api, let accountID = session.accountID,
               let head = asset.headRevisionId?.raw else { return }
         let epoch = session.sessionEpoch
-        if let record = store.record(accountID: accountID, assetID: asset.id.raw),
-           record.revisionID == head, record.slug == asset.slug {
-            revisionByAssetID[asset.id.raw] = head
-            messages.removeValue(forKey: asset.id.raw)
-            return
-        }
         do {
             let revision = try await api.revision(assetId: asset.id.raw, revisionId: head)
             guard current(generation, epoch: epoch, accountID: accountID) else { return }
@@ -147,16 +153,10 @@ public final class LocalSkillCheckoutModel {
         var seen = Set<String>()
         for asset in assets where asset.kind == .known(.skill) {
             seen.insert(asset.id.raw)
-            guard let head = asset.headRevisionId?.raw else {
+            guard asset.headRevisionId != nil else {
                 store.remove(accountID: accountID, assetIDs: [asset.id.raw])
                 revisionByAssetID.removeValue(forKey: asset.id.raw)
                 messages[asset.id.raw] = "尚无版本，没有本地 SKILL.md。"
-                continue
-            }
-            if let record = store.record(accountID: accountID, assetID: asset.id.raw),
-               record.revisionID == head, record.slug == asset.slug {
-                revisionByAssetID[asset.id.raw] = head
-                messages.removeValue(forKey: asset.id.raw)
                 continue
             }
             guard let revision = revisions[asset.id.raw] else { continue }
@@ -208,7 +208,7 @@ public final class LocalSkillCheckoutModel {
     }
 
     private func current(_ generation: Int, epoch: UInt64, accountID: String) -> Bool {
-        self.generation == generation && session.sessionEpoch == epoch && session.accountID == accountID && session.authenticated
+        !Task.isCancelled && self.generation == generation && session.sessionEpoch == epoch && session.accountID == accountID && session.authenticated
     }
 
     private static func message(_ error: LocalSkillCheckoutError) -> String {

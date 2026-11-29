@@ -7,6 +7,127 @@ import XCTest
 final class LocalSkillCheckoutModelTests: XCTestCase {
     private let account = "12121212-1212-4212-8212-121212121212"
 
+    private func temporaryHome() throws -> URL {
+        let home = FileManager.default.temporaryDirectory.appendingPathComponent("checkout-model-" + UUID().uuidString)
+        try FileManager.default.createDirectory(at: home, withIntermediateDirectories: true)
+        addTeardownBlock { try? FileManager.default.removeItem(at: home) }
+        return home
+    }
+
+    func testCancelledQueueDoesNotMaterializeAndClearsSyncing() async throws {
+        let fake = FakeHub()
+        let app = try await makeModelTestApp(fake: fake)
+        let home = try temporaryHome()
+        let model = LocalSkillCheckoutModel(session: app.session, home: home)
+        let entered = expectation(description: "list suspended")
+        var response: CheckedContinuation<AssetPage, Error>?
+        fake.listAssetsHandler = { _ in
+            try await withCheckedThrowingContinuation { response = $0; entered.fulfill() }
+        }
+        let sync = Task { await model.syncAll() }
+        await fulfillment(of: [entered], timeout: 2)
+        let asset = try skillAsset(id: ModelTestIDs.skillAsset, slug: "review", head: ModelTestIDs.revision1)
+        let revision = try skillRevision(assetID: asset.id.raw, id: ModelTestIDs.revision1, text: "stale")
+        let queued = Task { await model.materialize(asset: asset, revision: revision) }
+        // A MainActor barrier lets materialize enqueue behind the suspended list.
+        await Task { @MainActor in }.value
+        model.cancel()
+        XCTAssertFalse(model.isSyncing)
+        response?.resume(returning: try ModelTestFixtures.assetPage(assets: []))
+        await sync.value
+        await queued.value
+        XCTAssertNil(model.ownedMarkdownURL(accountID: try XCTUnwrap(app.session.accountID), assetID: asset.id.raw, slug: asset.slug))
+    }
+
+    func testCallerCancellationDiscardsActiveSync() async throws {
+        let fake = FakeHub()
+        let app = try await makeModelTestApp(fake: fake)
+        let model = LocalSkillCheckoutModel(session: app.session, home: try temporaryHome())
+        let entered = expectation(description: "list suspended")
+        var response: CheckedContinuation<AssetPage, Error>?
+        fake.listAssetsHandler = { _ in
+            try await withCheckedThrowingContinuation { response = $0; entered.fulfill() }
+        }
+        let asset = try skillAsset(id: ModelTestIDs.skillAsset, slug: "review", head: ModelTestIDs.revision1)
+        fake.revisionResults["\(asset.id.raw)/\(ModelTestIDs.revision1)"] = .success(try skillRevision(assetID: asset.id.raw, id: ModelTestIDs.revision1, text: "stale"))
+        let sync = Task { await model.syncAll() }
+        await fulfillment(of: [entered], timeout: 2)
+        sync.cancel()
+        response?.resume(returning: try ModelTestFixtures.assetPage(assets: [asset]))
+        await sync.value
+        XCTAssertNil(model.ownedMarkdownURL(accountID: try XCTUnwrap(app.session.accountID), assetID: asset.id.raw, slug: asset.slug))
+        XCTAssertFalse(model.isSyncing)
+    }
+
+    func testUnchangedHeadRestoresLocalEditsAndNestedPathIsUsedForCopy() async throws {
+        let fake = FakeHub()
+        let app = try await makeModelTestApp(fake: fake)
+        let model = LocalSkillCheckoutModel(session: app.session, home: try temporaryHome())
+        let account = try XCTUnwrap(app.session.accountID)
+        let asset = try skillAsset(id: ModelTestIDs.skillAsset, slug: "review", head: ModelTestIDs.revision1)
+        let revision = try skillRevision(assetID: asset.id.raw, id: ModelTestIDs.revision1, text: "server", markdownPath: "nested/SKILL.md")
+        fake.listAssetsHandler = { _ in try ModelTestFixtures.assetPage(assets: [asset]) }
+        fake.revisionResults["\(asset.id.raw)/\(ModelTestIDs.revision1)"] = .success(revision)
+        await model.syncAll()
+        let markdown = try XCTUnwrap(model.ownedMarkdownURL(accountID: account, assetID: asset.id.raw, slug: asset.slug))
+        XCTAssertTrue(markdown.path.hasSuffix("/review/nested/SKILL.md"))
+        XCTAssertEqual(model.displayedMarkdownURL(accountID: account, assetID: asset.id.raw, slug: asset.slug), markdown)
+        try Data("local edit".utf8).write(to: markdown)
+        await model.syncAll()
+        XCTAssertEqual(try String(contentsOf: markdown, encoding: .utf8), "server")
+        try Data("another edit".utf8).write(to: markdown)
+        await model.materializeHead(of: asset)
+        XCTAssertEqual(try String(contentsOf: markdown, encoding: .utf8), "server")
+    }
+
+    func testOldAccountEditorCallbackDoesNotReachReplacementModel() async throws {
+        let app = try await makeModelTestApp(fake: FakeHub())
+        let callback = try XCTUnwrap(app.editor.onRevisionSaved)
+        let asset = try skillAsset(id: ModelTestIDs.skillAsset, slug: "review", head: ModelTestIDs.revision1)
+        let revision = try skillRevision(assetID: ModelTestIDs.otherPromptAsset, id: ModelTestIDs.revision1, text: "stale")
+        await app.session.logout()
+        await app.session.signIn(displayName: "agent-hub", password: "secret")
+        XCTAssertTrue(app.session.authenticated)
+        await callback(asset, revision)
+        XCTAssertTrue(app.skillCheckouts.revisionByAssetID.isEmpty)
+        XCTAssertTrue(app.skillCheckouts.messages.isEmpty)
+    }
+
+    func testQueuedPublishedRevisionRunsAfterSyncAndIncompleteListDoesNotPrune() async throws {
+        let fake = FakeHub()
+        let app = try await makeModelTestApp(fake: fake)
+        let model = LocalSkillCheckoutModel(session: app.session, home: try temporaryHome())
+        let account = try XCTUnwrap(app.session.accountID)
+        let asset = try skillAsset(id: ModelTestIDs.skillAsset, slug: "review", head: ModelTestIDs.revision1)
+        let first = try skillRevision(assetID: asset.id.raw, id: ModelTestIDs.revision1, text: "old")
+        let published = try skillRevision(assetID: asset.id.raw, id: ModelTestIDs.revision2, text: "published")
+        let entered = expectation(description: "list suspended")
+        var response: CheckedContinuation<AssetPage, Error>?
+        fake.listAssetsHandler = { _ in
+            try await withCheckedThrowingContinuation { response = $0; entered.fulfill() }
+        }
+        fake.revisionResults["\(asset.id.raw)/\(ModelTestIDs.revision1)"] = .success(first)
+        let sync = Task { await model.syncAll() }
+        await fulfillment(of: [entered], timeout: 2)
+        let saved = Task { await model.materialize(asset: asset, revision: published) }
+        await Task { @MainActor in }.value
+        response?.resume(returning: try ModelTestFixtures.assetPage(assets: [asset]))
+        await sync.value
+        await saved.value
+        let markdown = try XCTUnwrap(model.ownedMarkdownURL(accountID: account, assetID: asset.id.raw, slug: asset.slug))
+        XCTAssertEqual(try String(contentsOf: markdown, encoding: .utf8), "published")
+        XCTAssertEqual(model.checkoutRevision(accountID: account, assetID: asset.id.raw), ModelTestIDs.revision2)
+        var pages = 0
+        fake.listAssetsHandler = { _ in
+            pages += 1
+            return try ModelTestFixtures.assetPage(assets: [], nextCursor: String(pages + 1))
+        }
+        await model.syncAll()
+        XCTAssertEqual(pages, 50)
+        XCTAssertNotNil(model.syncMessage)
+        XCTAssertEqual(try String(contentsOf: markdown, encoding: .utf8), "published")
+    }
+
     func testSyncWritesHeadAndKeepsThePreviousFileWhenTheNextRevisionCannotBeWritten() async throws {
         let home = FileManager.default.temporaryDirectory.appendingPathComponent("checkout-model-" + UUID().uuidString)
         try FileManager.default.createDirectory(at: home, withIntermediateDirectories: true)
@@ -67,9 +188,9 @@ private func skillAsset(id: String, slug: String, head: String?) throws -> Asset
     ])
 }
 
-private func skillRevision(assetID: String, id: String, text: String, extraNil: Bool = false) throws -> Revision {
+private func skillRevision(assetID: String, id: String, text: String, extraNil: Bool = false, markdownPath: String = "SKILL.md") throws -> Revision {
     var files: [[String: Any]] = [[
-        "relativePath": "SKILL.md",
+        "relativePath": markdownPath,
         "byteLength": text.utf8.count,
         "digest": HubDigest.sha256Hex(Data(text.utf8)),
         "mediaType": "text/markdown",

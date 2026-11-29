@@ -807,7 +807,7 @@ struct MainView: View {
                     _ = model.skillCheckouts.revisionByAssetID
                     guard case .known(.skill) = asset.kind, asset.headRevisionId != nil,
                           let accountID = model.session.accountID else { return nil }
-                    return model.skillCheckouts.markdownURL(accountID: accountID, slug: asset.slug)?.path
+                    return model.skillCheckouts.displayedMarkdownURL(accountID: accountID, assetID: asset.id.raw, slug: asset.slug)?.path
                 },
                 skillMarkdownReady: { asset in
                     _ = model.skillCheckouts.revisionByAssetID

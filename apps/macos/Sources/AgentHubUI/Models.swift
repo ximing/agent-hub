@@ -2129,17 +2129,21 @@ public final class AppModel {
     }
 
     private func wireAccountCallbacks() {
+        let epoch = session.sessionEpoch
         githubSync.onRevisionPublished = { [weak self] asset, revision in
-            guard let self else { return }
+            guard let self, self.session.sessionEpoch == epoch else { return }
             await self.skillCheckouts.materialize(asset: asset, revision: revision)
+            guard self.session.sessionEpoch == epoch else { return }
             self.revisions.record(revision)
             if self.browser.kind == .skill {
                 await self.browser.refresh()
             }
+            guard self.session.sessionEpoch == epoch else { return }
             await self.installations.checkForUpdates()
         }
         editor.onRevisionSaved = { [weak self] asset, revision in
-            await self?.skillCheckouts.materialize(asset: asset, revision: revision)
+            guard let self, self.session.sessionEpoch == epoch else { return }
+            await self.skillCheckouts.materialize(asset: asset, revision: revision)
         }
     }
 

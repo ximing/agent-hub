@@ -1458,7 +1458,7 @@ private struct SkillCheckoutBar: View {
 
     var body: some View {
         let accountID = model.session.accountID
-        let predicted = accountID.flatMap { model.skillCheckouts.markdownURL(accountID: $0, slug: asset.slug) }
+        let predicted = accountID.flatMap { model.skillCheckouts.displayedMarkdownURL(accountID: $0, assetID: asset.id.raw, slug: asset.slug) }
         let owned = accountID.flatMap {
             model.skillCheckouts.ownedMarkdownURL(accountID: $0, assetID: asset.id.raw, slug: asset.slug)
         }
@@ -1473,7 +1473,7 @@ private struct SkillCheckoutBar: View {
                     Text("尚无版本，没有本地 SKILL.md")
                         .font(.system(size: 11.5))
                         .foregroundStyle(palette.secondaryText)
-                } else if let predicted {
+                } else if let predicted = owned ?? predicted {
                     Text(abbreviatedHomePath(predicted.path))
                         .font(.system(size: 11.5, design: .monospaced))
                         .foregroundStyle(palette.secondaryText)

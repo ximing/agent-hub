@@ -45,9 +45,13 @@ public struct LocalSkillCheckoutStore: Sendable {
 
     public func record(accountID: String, assetID: String) -> LocalSkillCheckoutRecord? {
         guard Id.isValid(assetID), let entry = loadIndex(accountID: accountID)?.assets[assetID],
-              let directory = skillDirectory(accountID: accountID, slug: entry.slug) else { return nil }
+              Id.isValid(entry.revisionID), Self.relativeIssue(entry.markdownRelativePath) == nil,
+              let directory = skillDirectory(accountID: accountID, slug: entry.slug),
+              owns(accountID: accountID, assetID: assetID, slug: entry.slug) else { return nil }
         let markdown = skillMarkdownURL(directory: directory, relativePath: entry.markdownRelativePath)
-        guard FileManager.default.fileExists(atPath: markdown.path) else { return nil }
+        guard safePath(markdown),
+              (try? markdown.resourceValues(forKeys: [.isRegularFileKey]))?.isRegularFile == true else { return nil }
+        if let marker = loadMarker(accountID: accountID, slug: entry.slug), marker.revisionID != entry.revisionID { return nil }
         return LocalSkillCheckoutRecord(assetID: assetID, slug: entry.slug, revisionID: entry.revisionID, markdownURL: markdown)
     }
 
@@ -64,12 +68,21 @@ public struct LocalSkillCheckoutStore: Sendable {
               let destination = skillDirectory(accountID: accountID, slug: slug) else {
             throw LocalSkillCheckoutError.invalidLocation
         }
-        let markdownRelative = try Self.markdownRelativePath(files)
         let prepared = try Self.preparedFiles(files)
+        let markdownRelative = try Self.markdownRelativePath(prepared)
+        guard safePath(destination),
+              safePath(accountDirectory.appendingPathComponent(".incoming")),
+              safePath(accountDirectory.appendingPathComponent(".previous")),
+              safePath(accountDirectory.appendingPathComponent("index.json")),
+              safePath(accountDirectory.appendingPathComponent("\(slug).checkout.json")) else {
+            throw LocalSkillCheckoutError.occupiedDirectory
+        }
         if isSymbolicLink(destination) || (fileExists(destination) && !owns(accountID: accountID, assetID: assetID, slug: slug)) {
             throw LocalSkillCheckoutError.occupiedDirectory
         }
-        let previous = loadIndex(accountID: accountID)?.assets[assetID]
+        let oldIndex = loadIndex(accountID: accountID) ?? CheckoutIndex(assets: [:])
+        let oldMarker = loadMarker(accountID: accountID, slug: slug)
+        let previous = oldIndex.assets[assetID]
         let fileManager = FileManager.default
         try fileManager.createDirectory(at: accountDirectory, withIntermediateDirectories: true)
         let incoming = accountDirectory.appendingPathComponent(".incoming", isDirectory: true)
@@ -86,6 +99,7 @@ public struct LocalSkillCheckoutStore: Sendable {
         }
         let backup = accountDirectory.appendingPathComponent(".previous", isDirectory: true)
             .appendingPathComponent(UUID().uuidString, isDirectory: true)
+        var markerWritten = false
         if fileExists(destination) {
             try fileManager.createDirectory(at: backup.deletingLastPathComponent(), withIntermediateDirectories: true)
             try fileManager.moveItem(at: destination, to: backup)
@@ -98,15 +112,23 @@ public struct LocalSkillCheckoutStore: Sendable {
             }
             throw LocalSkillCheckoutError.io("replace")
         }
-        try? fileManager.removeItem(at: backup)
         do {
             try writeMarker(CheckoutMarker(assetID: assetID, revisionID: revisionID), accountID: accountID, slug: slug)
-            var index = loadIndex(accountID: accountID) ?? CheckoutIndex(assets: [:])
+            markerWritten = true
+            var index = oldIndex
             index.assets[assetID] = CheckoutEntry(slug: slug, revisionID: revisionID, markdownRelativePath: markdownRelative)
             try writeIndex(index, accountID: accountID)
         } catch {
+            try? fileManager.removeItem(at: destination)
+            if fileExists(backup) { try? fileManager.moveItem(at: backup, to: destination) }
+            if let oldMarker {
+                try? writeMarker(oldMarker, accountID: accountID, slug: slug)
+            } else if markerWritten, let url = markerURL(accountID: accountID, slug: slug) {
+                try? fileManager.removeItem(at: url)
+            }
             throw LocalSkillCheckoutError.io("record")
         }
+        try? fileManager.removeItem(at: backup)
         if let previous, previous.slug != slug {
             removeOwnedDirectory(accountID: accountID, assetID: assetID, slug: previous.slug)
         }
@@ -129,13 +151,14 @@ public struct LocalSkillCheckoutStore: Sendable {
     }
 
     private func owns(accountID: String, assetID: String, slug: String) -> Bool {
-        if let marker = loadMarker(accountID: accountID, slug: slug), marker.assetID == assetID { return true }
+        if let marker = loadMarker(accountID: accountID, slug: slug) { return marker.assetID == assetID }
         if let entry = loadIndex(accountID: accountID)?.assets[assetID], entry.slug == slug { return true }
         return false
     }
 
     private func removeOwnedDirectory(accountID: String, assetID: String, slug: String) {
         guard let directory = skillDirectory(accountID: accountID, slug: slug),
+              safePath(directory),
               let marker = loadMarker(accountID: accountID, slug: slug), marker.assetID == assetID else { return }
         try? FileManager.default.removeItem(at: directory)
         if let markerURL = markerURL(accountID: accountID, slug: slug) {
@@ -165,27 +188,39 @@ public struct LocalSkillCheckoutStore: Sendable {
     }
 
     private func loadIndex(accountID: String) -> CheckoutIndex? {
-        guard let url = indexURL(accountID: accountID), let data = try? Data(contentsOf: url) else { return nil }
+        guard let url = indexURL(accountID: accountID), safePath(url), let data = try? Data(contentsOf: url) else { return nil }
         return try? JSONDecoder().decode(CheckoutIndex.self, from: data)
     }
 
     private func loadMarker(accountID: String, slug: String) -> CheckoutMarker? {
-        guard let url = markerURL(accountID: accountID, slug: slug), let data = try? Data(contentsOf: url) else { return nil }
+        guard let url = markerURL(accountID: accountID, slug: slug), safePath(url), let data = try? Data(contentsOf: url) else { return nil }
         return try? JSONDecoder().decode(CheckoutMarker.self, from: data)
     }
 
     private func writeIndex(_ index: CheckoutIndex, accountID: String) throws {
-        guard let url = indexURL(accountID: accountID) else { throw LocalSkillCheckoutError.invalidLocation }
+        guard let url = indexURL(accountID: accountID), safePath(url) else { throw LocalSkillCheckoutError.invalidLocation }
         try JSONEncoder().encode(index).write(to: url, options: .atomic)
     }
 
     private func writeMarker(_ marker: CheckoutMarker, accountID: String, slug: String) throws {
-        guard let url = markerURL(accountID: accountID, slug: slug) else { throw LocalSkillCheckoutError.invalidLocation }
+        guard let url = markerURL(accountID: accountID, slug: slug), safePath(url) else { throw LocalSkillCheckoutError.invalidLocation }
         try JSONEncoder().encode(marker).write(to: url, options: .atomic)
     }
 
     private func fileExists(_ url: URL) -> Bool {
         FileManager.default.fileExists(atPath: url.path)
+    }
+
+    /// Reject links at every component beneath the supplied home, including metadata and staging directories.
+    private func safePath(_ url: URL) -> Bool {
+        let root = home.standardizedFileURL
+        var current = url.standardizedFileURL
+        guard current.path.hasPrefix(root.path + "/") else { return false }
+        while current.path != root.path {
+            if isSymbolicLink(current) { return false }
+            current.deleteLastPathComponent()
+        }
+        return !isSymbolicLink(root)
     }
 
     private func isSymbolicLink(_ url: URL) -> Bool {
