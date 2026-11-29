@@ -4,7 +4,7 @@ import AgentHubUI
 import AppKit
 import SwiftUI
 
-/// One target choice. Technical device, profile and binding creation stays in the model.
+/// One or more agent targets. Technical device, profile and binding creation stays in the model.
 struct AssetInstallationSheet: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.hubPalette) private var palette
@@ -13,17 +13,34 @@ struct AssetInstallationSheet: View {
     let asset: Asset
     var didInstall: () -> Void
 
-    @State private var product = LocalAgentProduct.claude
+    @State private var products: Set<LocalAgentProduct> = [.claude]
     @State private var scope = "global"
     @State private var projectPath = ""
     @State private var automaticUpdates = true
-    @State private var previewURL: URL?
     @State private var submitted = false
     private enum Confirmation: Equatable { case invocationRepair, legacySubscriptions }
     @State private var confirmation: Confirmation?
 
     private var projectDirectory: URL? {
         scope == "project" && !projectPath.isEmpty ? URL(fileURLWithPath: projectPath, isDirectory: true) : nil
+    }
+
+    private var orderedProducts: [LocalAgentProduct] {
+        LocalAgentProduct.allCases.filter { products.contains($0) }
+    }
+
+    private var destinations: [InstallationAgentDestination] {
+        guard scope != "project" || projectDirectory != nil else { return [] }
+        return (try? InstallationAgentSelection.destinations(products: orderedProducts,
+            home: FileManager.default.homeDirectoryForCurrentUser, projectDirectory: projectDirectory)) ?? []
+    }
+
+    private var selectionLocked: Bool {
+        model.installations.isBusy || model.installations.installConfirmationProduct != nil
+    }
+
+    private var selectionKey: String {
+        "\(orderedProducts.map(\.rawValue).joined(separator: ","))|\(scope)|\(projectPath)|\(automaticUpdates)"
     }
 
     private var offersInvocationRepair: Bool { submitted && model.installations.canRepairInvocation }
@@ -35,7 +52,8 @@ struct AssetInstallationSheet: View {
     private var actionTitle: String {
         if offersLegacyResolution { return "解除旧设置并安装…" }
         if offersInvocationRepair { return "修正并安装…" }
-        return submitted && model.installations.failure != nil ? "重试安装" : "立即安装"
+        if submitted && model.installations.failure != nil { return "重试安装" }
+        return products.count > 1 ? "安装到 \(products.count) 个 Agent" : "立即安装"
     }
 
     private func finishOperation() {
@@ -68,16 +86,21 @@ struct AssetInstallationSheet: View {
                 VStack(alignment: .leading, spacing: 18) {
                     // Agent Selector Grid
                     VStack(alignment: .leading, spacing: 8) {
-                        Text("选择目标 Agent")
-                            .font(.system(size: 12, weight: .semibold))
-                            .foregroundStyle(palette.secondaryText)
-                        LazyVGrid(columns: [GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10)], spacing: 10) {
-                            ForEach(LocalAgentProduct.allCases, id: \.self) { agent in
-                                agentChoiceCard(agent)
-                            }
+                        HStack(spacing: 8) {
+                            Text("选择目标 Agent")
+                                .font(.system(size: 12, weight: .semibold))
+                                .foregroundStyle(palette.secondaryText)
+                            Text("可多选")
+                                .font(.system(size: 10, weight: .medium))
+                                .foregroundStyle(palette.tertiaryText)
+                            Spacer(minLength: 0)
+                            Text(products.isEmpty ? "至少选择一个" : "已选 \(products.count) 个")
+                                .font(.system(size: 11, weight: .medium))
+                                .foregroundStyle(products.isEmpty ? palette.warning : palette.secondaryText)
                         }
+                        HubAgentChoiceGrid(products: $products)
                     }
-                    .disabled(model.installations.isBusy)
+                    .disabled(selectionLocked)
 
                     // Scope Selection
                     VStack(alignment: .leading, spacing: 8) {
@@ -121,7 +144,7 @@ struct AssetInstallationSheet: View {
                             }
                         }
                     }
-                    .disabled(model.installations.isBusy)
+                    .disabled(selectionLocked)
 
                     // Auto Update Card
                     HStack(alignment: .center, spacing: 12) {
@@ -147,28 +170,21 @@ struct AssetInstallationSheet: View {
                         RoundedRectangle(cornerRadius: 10, style: .continuous)
                             .stroke(palette.separator, lineWidth: 1)
                     }
-                    .disabled(model.installations.isBusy)
+                    .disabled(selectionLocked)
 
                     // Target path preview
-                    if let location = previewURL {
-                        VStack(alignment: .leading, spacing: 6) {
+                    if !destinations.isEmpty {
+                        VStack(alignment: .leading, spacing: 10) {
                             HStack(spacing: 6) {
                                 Image(systemName: "folder.badge.gearshape")
                                     .font(.system(size: 11.5))
                                     .foregroundStyle(palette.accent)
-                                Text("将写入本机位置")
+                                Text(destinations.count > 1 ? "将写入 \(destinations.count) 处本机位置" : "将写入本机位置")
                                     .font(.system(size: 11.5, weight: .semibold))
                                     .foregroundStyle(palette.secondaryText)
                             }
-                            Text(abbreviatedHomePath(location.path))
-                                .font(.system(size: 12, design: .monospaced))
-                                .foregroundStyle(palette.text)
-                                .textSelection(.enabled)
-                                .help(location.path)
-                            if product == .codex || product == .grok {
-                                Text("提示：\(product.displayName) 使用共享 .agents/skills 入口，其他支持该标准的 Agent 也可能读取。")
-                                    .font(.caption)
-                                    .foregroundStyle(palette.secondaryText)
+                            ForEach(destinations) { destination in
+                                destinationPreview(destination)
                             }
                         }
                         .padding(12)
@@ -181,12 +197,13 @@ struct AssetInstallationSheet: View {
                     }
 
                     if submitted {
-                        if model.installations.isBusy {
+                        if model.installations.isBusy || (!model.installations.status.isEmpty && model.installations.failure == nil) {
                             HStack(spacing: 8) {
-                                ProgressView().controlSize(.small)
+                                if model.installations.isBusy { ProgressView().controlSize(.small) }
                                 Text(model.installations.status)
                                     .font(.callout)
                                     .foregroundStyle(palette.text)
+                                    .fixedSize(horizontal: false, vertical: true)
                             }
                             .padding(12)
                             .frame(maxWidth: .infinity, alignment: .leading)
@@ -230,7 +247,7 @@ struct AssetInstallationSheet: View {
                 HubAction(
                     title: actionTitle,
                     label: actionTitle,
-                    enabled: !model.installations.isBusy && !(scope == "project" && projectPath.isEmpty),
+                    enabled: !selectionLocked && !products.isEmpty && !(scope == "project" && projectPath.isEmpty),
                     systemImage: "arrow.down.to.line"
                 ) {
                     if offersLegacyResolution {
@@ -239,10 +256,11 @@ struct AssetInstallationSheet: View {
                         confirmation = .invocationRepair
                     } else {
                         submitted = true
+                        let selected = orderedProducts
                         Task {
                             await model.installations.install(
                                 asset: asset,
-                                product: product,
+                                products: selected,
                                 projectDirectory: projectDirectory,
                                 automaticUpdates: automaticUpdates
                             )
@@ -266,6 +284,7 @@ struct AssetInstallationSheet: View {
         ) {
             if confirmation == .legacySubscriptions {
                 Button("解除旧设置并安装") {
+                    guard let product = model.installations.installConfirmationProduct else { return }
                     submitted = true
                     Task {
                         await model.installations.resolveLegacySubscriptionsAndInstall(
@@ -278,6 +297,7 @@ struct AssetInstallationSheet: View {
                 .disabled(model.installations.isBusy)
             } else {
                 Button("保存修正版本并安装") {
+                    guard let product = model.installations.installConfirmationProduct else { return }
                     submitted = true
                     Task {
                         await model.installations.repairInvocationAndInstall(
@@ -297,61 +317,37 @@ struct AssetInstallationSheet: View {
                 Text("修正后将允许 Agent 自动选用这份 Skill，并在服务端保存为新版本。文件内容和旧版本会保留；跟随最新版本的安装会收到该修正，固定版本不变。")
             }
         }
-        .onChange(of: "\(product.rawValue)|\(scope)|\(projectPath)|\(automaticUpdates)") { _, _ in
+        .onChange(of: selectionKey) { _, _ in
             submitted = false; confirmation = nil
         }
         .onAppear { projectPath = inventory.projects.first?.directory.path ?? "" }
-        .task(id: "\(product.rawValue)|\(scope)|\(projectPath)") {
-            guard scope != "project" || projectDirectory != nil else { previewURL = nil; return }
-            let selectedProduct = product, selectedProject = projectDirectory, slug = asset.slug
-            let location = await Task.detached(priority: .userInitiated) {
-                try? ManagedInstallationAuthorization(
-                    home: FileManager.default.homeDirectoryForCurrentUser,
-                    product: selectedProduct,
-                    projectDirectory: selectedProject
-                ).rootURL.appendingPathComponent(slug)
-            }.value
-            guard !Task.isCancelled else { return }
-            previewURL = location
+        .onDisappear {
+            guard !model.installations.isBusy, model.installations.installConfirmationProduct != nil else { return }
+            model.installations.cancelReadsOrOperations()
         }
     }
 
-    private func agentChoiceCard(_ agent: LocalAgentProduct) -> some View {
-        let selected = product == agent
-        let tint = palette.agentTint(agent)
-        return Button {
-            product = agent
-        } label: {
-            HStack(spacing: 10) {
-                HubAgentIconTile(product: agent, size: 32)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(agent.displayName)
-                        .font(.system(size: 13, weight: .semibold))
-                        .foregroundStyle(palette.text)
-                    Text(agentDirectoryHint(agent))
-                        .font(.system(size: 10.5, design: .monospaced))
-                        .foregroundStyle(palette.tertiaryText)
-                        .lineLimit(1)
-                }
-                Spacer(minLength: 0)
-                if selected {
-                    Image(systemName: "checkmark.circle.fill")
-                        .font(.system(size: 14))
-                        .foregroundStyle(tint)
-                }
+    private func destinationPreview(_ destination: InstallationAgentDestination) -> some View {
+        let location = destination.rootURL.appendingPathComponent(asset.slug)
+        return VStack(alignment: .leading, spacing: 3) {
+            Text(destination.products.map(\.displayName).joined(separator: "、"))
+                .font(.system(size: 12, weight: .semibold))
+                .foregroundStyle(palette.text)
+            Text(abbreviatedHomePath(location.path))
+                .font(.system(size: 12, design: .monospaced))
+                .foregroundStyle(palette.text)
+                .textSelection(.enabled)
+                .help(location.path)
+            if destination.products.count > 1 {
+                Text("这些 Agent 共用此目录，只会写入一次。")
+                    .font(.caption)
+                    .foregroundStyle(palette.secondaryText)
+            } else if destination.sharesAgentsSkills, let name = destination.installProduct?.displayName {
+                Text("提示：\(name) 使用共享 .agents/skills 入口，其他支持该标准的 Agent 也可能读取。")
+                    .font(.caption)
+                    .foregroundStyle(palette.secondaryText)
             }
-            .padding(10)
-            .background(
-                selected ? tint.opacity(palette.isDark ? 0.14 : 0.08) : palette.surface,
-                in: RoundedRectangle(cornerRadius: 10, style: .continuous)
-            )
-            .overlay {
-                RoundedRectangle(cornerRadius: 10, style: .continuous)
-                    .stroke(selected ? tint.opacity(0.6) : palette.separator, lineWidth: selected ? 1.5 : 1)
-            }
-            .contentShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
         }
-        .buttonStyle(.plain)
     }
 
     private func scopeChoiceCard(title: String, subtitle: String, systemImage: String, value: String) -> some View {
@@ -386,16 +382,6 @@ struct AssetInstallationSheet: View {
             .contentShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
         }
         .buttonStyle(.plain)
-    }
-
-    private func agentDirectoryHint(_ agent: LocalAgentProduct) -> String {
-        switch agent {
-        case .claude: ".claude/skills"
-        case .codex: ".agents/skills"
-        case .grok: ".agents/skills"
-        case .antigravity: ".gemini/config"
-        default: SkillAgentCatalog.directoryHint(agent)
-        }
     }
 
     private func chooseProject() {

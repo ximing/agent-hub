@@ -1050,7 +1050,7 @@ struct AssetLibraryView: View {
                         Text("安装到此 Mac 的 Agent")
                             .font(.system(size: 14, weight: .semibold))
                             .foregroundStyle(palette.text)
-                        Text("选择目标 Agent 与全局或项目范围，下载校验后原生写入并自动跟踪新版本。")
+                        Text("可同时选择多个 Agent，以及全局或项目范围。下载校验后写入各自的技能目录。")
                             .font(.caption)
                             .foregroundStyle(palette.secondaryText)
                     }
@@ -1075,7 +1075,7 @@ struct AssetLibraryView: View {
                     HubEmptyState(
                         systemImage: "internaldrive",
                         title: "尚未安装到此 Mac",
-                        message: "点击上方「安装到 Agent…」选择 Claude、Codex、Grok 或 Antigravity 进行安装。"
+                        message: "点击上方「安装到 Agent…」，可同时选择多个 Agent，并指定全局或项目范围。"
                     )
                 } else {
                     HStack {
@@ -1131,7 +1131,7 @@ struct AssetLibraryView: View {
                     capabilityRow("正文 / 包读取", selectedRevision == nil ? "未读取" : "只读", "仅展示已解码的真实 revision content。", tone: selectedRevision == nil ? .warning : .info)
                     capabilityRow("类型专属创建与编辑", "支持", "保留完整内容模型，不跨类型转换。", tone: .info)
                     if case .known(.skill) = asset.kind {
-                        capabilityRow("安装到 Agent", "可安装", "选择 Agent 及全局或项目范围；文件校验与写入完成后记录安装。", tone: .success)
+                        capabilityRow("安装到 Agent", "可安装", "可选择一个或多个 Agent，以及全局或项目范围。共用同一目录的 Agent 只写入一次。", tone: .success)
                         capabilityRow("Agent 运行结果", "未知", "文件安装成功不表示 Agent 已在某次会话中加载或执行。", tone: .neutral)
                     } else {
                         capabilityRow("原生安装", "尚未开放", "当前类型只在资产库中管理，不生成替代类型文件。", tone: .neutral)

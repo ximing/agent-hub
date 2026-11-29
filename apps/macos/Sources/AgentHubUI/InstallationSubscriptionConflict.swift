@@ -122,6 +122,7 @@ extension InstallationModel {
             }
             clearLegacySubscriptionConflict(); phase = .idle
             await install(asset: asset, product: product, projectDirectory: projectDirectory, automaticUpdates: automaticUpdates)
+            await resumePendingAgentInstalls(asset: asset)
         } catch {
             guard session.sessionEpoch == context.epoch, operationGeneration == context.generation,
                   installationAttemptID == captured.attempt else { return }

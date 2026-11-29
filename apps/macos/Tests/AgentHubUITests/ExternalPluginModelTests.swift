@@ -25,6 +25,10 @@ private struct FakeUpdatesProvider: SkillSourceProvider {
     func checkUpdates(_ items: [ExternalSkillUpdateItem]) async throws -> [ExternalSkillUpdate] { items.map { .init(externalId: $0.externalId, latestVersion: "2", hasUpdate: true) } }
 }
 
+private final class InstallGate: @unchecked Sendable {
+    var blockCursor = true
+}
+
 private func temporaryPluginHome() throws -> URL {
     let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
@@ -335,6 +339,43 @@ private func cloudReferenceAsset(_ reference: ExternalReference, slug: String = 
         #expect(!metadata.canRetry(record.id))
         #expect(hub.updateAssetRequests.count == 1)
         #expect(hub.revisionRequests.isEmpty)
+    }
+
+    @Test func multipleAgentsInstallDistinctDirectoriesAndRetryContinuesAfterAPartialFailure() async throws {
+        let home = try temporaryPluginHome(); defer { try? FileManager.default.removeItem(at: home) }
+        let source = home.appendingPathComponent("source"); let package = try samplePackage(source)
+        let preview = ExternalSkillPreview(summary: .init(externalId: "1", slug: "sample-skill", name: "sample-skill", title: "Sample"),
+            package: package, directory: source)
+        let store = ManagedInstallationStore(directory: home.appendingPathComponent("state"))
+        let installer = LocalExternalSkillInstaller(stateDirectory: store.directory)
+        var services = ExternalInstallationServices(installer: installer, store: store)
+        let apply = services.apply
+        let gate = InstallGate()
+        services.apply = { request in
+            if gate.blockCursor && request.authorization.product == .cursor { throw ManagedInstallationError.io("disk full") }
+            return try await apply(request)
+        }
+        let coordinator = ExternalInstallationCoordinator(services: services)
+        let empty = await coordinator.install(preview: preview, pluginID: "example-skills", products: [], home: home)
+        #expect(empty.isEmpty)
+        #expect(coordinator.failure?.code == "INVALID_REQUEST")
+
+        let first = await coordinator.install(preview: preview, pluginID: "example-skills", products: [.cursor, .claude, .grok, .codex], home: home)
+        #expect(first.map(\.product) == [.claude, .codex])
+        #expect(coordinator.failure?.message.contains("Cursor 未安装") == true)
+        #expect(coordinator.failure?.message.contains("已安装到 Claude、Codex、Grok") == true)
+        #expect(FileManager.default.fileExists(atPath: home.appendingPathComponent(".claude/skills/sample-skill/SKILL.md").path))
+        #expect(FileManager.default.fileExists(atPath: home.appendingPathComponent(".agents/skills/sample-skill/SKILL.md").path))
+        #expect(!FileManager.default.fileExists(atPath: home.appendingPathComponent(".cursor/skills/sample-skill/SKILL.md").path))
+        #expect(coordinator.records.map(\.product).sorted { $0.rawValue < $1.rawValue } == [.claude, .codex])
+
+        gate.blockCursor = false
+        let retried = await coordinator.install(preview: preview, pluginID: "example-skills", products: [.claude, .codex, .cursor], home: home)
+        #expect(retried.map(\.product) == [.claude, .codex, .cursor])
+        #expect(coordinator.failure == nil)
+        #expect(coordinator.records.map(\.product).sorted { $0.rawValue < $1.rawValue } == [.claude, .codex, .cursor])
+        #expect(FileManager.default.fileExists(atPath: home.appendingPathComponent(".cursor/skills/sample-skill/SKILL.md").path))
+        #expect(coordinator.status.contains("已安装到 Claude、Codex、Cursor"))
     }
 
     @Test func automaticUpdatesApplyLocallyAndPauseForUserEdits() async throws {

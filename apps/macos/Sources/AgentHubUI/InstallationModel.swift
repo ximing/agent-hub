@@ -26,6 +26,9 @@ public final class InstallationModel {
     var invocationRepairReview: InvocationRepairReview?
     var attemptedInstallationRevisionID: String?
     var installationAttemptID = UUID()
+    var pendingAgentInstall: PendingAgentInstallBatch?
+    /// The agent waiting for invocation repair or legacy-subscription confirmation.
+    public var installConfirmationProduct: LocalAgentProduct? { pendingAgentInstall?.pausedProduct }
     let invocationRepairStore: InvocationRepairStore
     public internal(set) var localStates: [String: InstallationLocalState] = [:]
     public var installedCount: Int { records.filter { localStates[$0.id] == .present }.count }
@@ -71,6 +74,7 @@ public final class InstallationModel {
         generation += 1
         clearLegacySubscriptionConflict()
         canRepairInvocation = false; invocationRepairReview = nil; semanticGapDiagnostics = []
+        pendingAgentInstall = nil
         isChecking = false
         if isBusy { phase = .idle; status = "操作已取消；已提交的安装结果将在重新读取后确认。" }
     }

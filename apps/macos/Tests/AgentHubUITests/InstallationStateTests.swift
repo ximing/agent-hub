@@ -31,6 +31,32 @@ final class InstallationStateTests: XCTestCase {
         XCTAssertEqual(test.model.phase, .idle)
     }
 
+    func testEmptyAgentSelectionFailsBeforeAnyRemoteMutation() async throws {
+        let test = try await setup()
+        defer { try? FileManager.default.removeItem(at: test.root) }
+        let asset = try ModelTestFixtures.asset(id: ModelTestIDs.skillAsset, kind: "skill")
+        await test.model.install(asset: asset, products: [])
+        XCTAssertEqual(test.model.failure?.code, "INVALID_REQUEST")
+        XCTAssertEqual(test.model.failure?.message, "请至少选择一个 Agent。")
+        XCTAssertEqual(test.fake.installationReadinessCalls, 0)
+        XCTAssertTrue(test.fake.assetQueries.isEmpty)
+        XCTAssertNil(test.model.installConfirmationProduct)
+    }
+
+    func testFailedAgentStopsTheRestOfTheSelection() async throws {
+        let test = try await setup()
+        defer { try? FileManager.default.removeItem(at: test.root) }
+        let asset = try ModelTestFixtures.asset(id: ModelTestIDs.skillAsset, kind: "skill")
+        test.fake.assetResults[asset.id.raw] = .success(asset)
+        test.fake.revisionResults["\(asset.id.raw)/\(asset.headRevisionId!.raw)"] = .failure(HubClientError.transport("revision read offline"))
+        await test.model.install(asset: asset, products: [.cursor, .claude])
+        XCTAssertEqual(test.model.phase, .waitingForNetwork)
+        XCTAssertEqual(test.model.failure?.code, "TRANSPORT")
+        XCTAssertEqual(test.fake.installationReadinessCalls, 1, "Cursor must not start after Claude fails")
+        XCTAssertNil(test.model.installConfirmationProduct)
+        XCTAssertTrue(test.model.records.isEmpty)
+    }
+
     func testUnsupportedTypeFailsBeforeAnyRemoteMutation() async throws {
         let test = try await setup()
         defer { try? FileManager.default.removeItem(at: test.root) }

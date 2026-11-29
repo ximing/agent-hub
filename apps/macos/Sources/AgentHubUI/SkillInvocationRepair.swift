@@ -264,6 +264,7 @@ extension InstallationModel {
             }
             canRepairInvocation = false; invocationRepairReview = nil; phase = .idle
             await install(asset: updated, product: product, projectDirectory: projectDirectory, automaticUpdates: automaticUpdates)
+            await resumePendingAgentInstalls(asset: updated)
         } catch {
             guard session.sessionEpoch == epoch, operationGeneration == generation else { return }
             presentInstallationFailure(error)

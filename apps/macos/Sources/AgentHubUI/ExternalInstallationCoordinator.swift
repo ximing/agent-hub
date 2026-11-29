@@ -63,6 +63,78 @@ public final class ExternalInstallationCoordinator {
             await refresh(); onChange?(); return record
         } catch { failure = externalFailure(error); status = "安装失败，未报告为已安装。"; return nil }
     }
+
+    /// Installs one local copy per distinct skill directory. Agents that share a directory are written once.
+    /// A failure stops the rest of the selection and keeps the copies already committed.
+    @discardableResult
+    public func install(preview: ExternalSkillPreview, pluginID: String, products: [LocalAgentProduct],
+                        projectDirectory: URL? = nil, home: URL = URL(fileURLWithPath: NSHomeDirectory(), isDirectory: true),
+                        identity: ManagedInstallationIdentity = .localOnly, hubAssetID: String? = nil,
+                        automaticUpdates: Bool = true) async -> [ManagedInstallationRecord] {
+        guard !isBusy, preview.canInstall else { return [] }
+        let destinations: [InstallationAgentDestination]
+        do {
+            destinations = try InstallationAgentSelection.destinations(products: products, home: home, projectDirectory: projectDirectory)
+        } catch {
+            failure = externalFailure(error)
+            status = "所选 Agent 的安装位置无效。"
+            return []
+        }
+        guard !destinations.isEmpty else {
+            failure = .init(code: "INVALID_REQUEST", message: "请至少选择一个 Agent。", status: nil)
+            status = failure?.message ?? ""
+            return []
+        }
+        isBusy = true; failure = nil; installedRecord = nil
+        defer { isBusy = false }
+        await refresh()
+        guard failure == nil else { status = "无法读取此 Mac 的安装记录。"; return [] }
+        var installed: [ManagedInstallationRecord] = []
+        var completed: [LocalAgentProduct] = []
+        for destination in destinations {
+            guard let product = destination.installProduct else { continue }
+            status = "正在安装到 \(product.displayName)…"
+            do {
+                let authorization = try ManagedInstallationAuthorization(home: home, product: product, projectDirectory: projectDirectory)
+                let record = try await services.apply(.init(identity: identity, pluginID: pluginID,
+                    externalID: preview.summary.externalId, externalName: preview.summary.name, hubAssetID: hubAssetID,
+                    upstreamVersion: preview.upstreamVersion, title: preview.summary.title, sourceDirectory: preview.directory,
+                    authorization: authorization, existingInstallationID: existingInstallationID(identity: identity, authorization: authorization, pluginID: pluginID, preview: preview), automaticUpdates: automaticUpdates))
+                installed.append(record)
+                completed.append(product)
+                installedRecord = record
+                updates[record.id] = false
+            } catch {
+                let presented = externalFailure(error)
+                if completed.isEmpty {
+                    failure = presented
+                    status = "安装失败，未报告为已安装。"
+                } else {
+                    let message = InstallationAgentSelection.partialFailureMessage(destinations: destinations,
+                        completed: completed, failed: product, underlying: presented.message)
+                    failure = .init(code: presented.code, message: message, status: presented.status)
+                    status = message
+                }
+                await refresh(); onChange?()
+                return installed
+            }
+        }
+        status = InstallationAgentSelection.successStatus(for: destinations)
+        await refresh(); onChange?()
+        return installed
+    }
+
+    private func existingInstallationID(identity: ManagedInstallationIdentity, authorization: ManagedInstallationAuthorization,
+                                        pluginID: String, preview: ExternalSkillPreview) -> String? {
+        let root = authorization.rootURL.standardizedFileURL.path
+        let slug = preview.parsedFrontmatter.name
+        return records.first { record in
+            guard record.identity == identity, record.product == authorization.product, record.slug == slug,
+                  record.rootURL.standardizedFileURL.path == root,
+                  case .externalPlugin(let plugin, let externalID, _, _, _, _) = record.origin else { return false }
+            return plugin == pluginID && externalID == preview.summary.externalId
+        }?.id
+    }
     public func checkUpdate(record: ManagedInstallationRecord, provider: any SkillSourceProvider, manifest: PluginManifest) async {
         guard !isBusy, case .externalPlugin(_, let id, let name, _, let version, let digest) = record.origin else { return }
         isBusy = true; failure = nil

@@ -861,7 +861,7 @@ struct ExternalSkillInstallationSheet: View {
     let preview: ExternalSkillPreview
     var hubAssetID: String?
     var existing: ManagedInstallationRecord?
-    @State private var product = LocalAgentProduct.claude
+    @State private var products: Set<LocalAgentProduct> = [.claude]
     @State private var projectScope = false
     @State private var projectDirectory: URL?
     @State private var selectionError: String?
@@ -869,10 +869,27 @@ struct ExternalSkillInstallationSheet: View {
     @State private var syncMetadata = false
     @State private var note = ""
     @State private var submitting = false
-    @State private var completedRecordID: String?
+    @State private var completedRecordIDs: [String] = []
     @State private var automaticUpdates = true
 
     private var metadata: ExternalReferenceSyncModel { app.externalInstallations.metadataSync }
+    private var orderedProducts: [LocalAgentProduct] {
+        LocalAgentProduct.allCases.filter { products.contains($0) }
+    }
+    private var installHome: URL { URL(fileURLWithPath: NSHomeDirectory(), isDirectory: true) }
+    private var selectedProject: URL? { projectScope ? projectDirectory : nil }
+    private var destinations: [InstallationAgentDestination] {
+        guard existing == nil, !projectScope || projectDirectory != nil else { return [] }
+        return (try? InstallationAgentSelection.destinations(products: orderedProducts, home: installHome, projectDirectory: selectedProject)) ?? []
+    }
+    private var finishedSuccessfully: Bool {
+        submitted && !completedRecordIDs.isEmpty && app.externalInstallations.failure == nil
+    }
+    private var actionTitle: String {
+        if existing != nil { return "更新" }
+        if submitted && app.externalInstallations.failure != nil { return "重试安装" }
+        return products.count > 1 ? "安装到 \(products.count) 个 Agent" : "立即安装"
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -898,30 +915,71 @@ struct ExternalSkillInstallationSheet: View {
                     if let existing {
                         LabeledContent("安装目标", value: "\(existing.product.displayName) · \(existing.scope.label)")
                     } else {
-                        Picker("目标 Agent", selection: $product) {
-                            ForEach(LocalAgentProduct.allCases, id: \.self) { Text($0.displayName).tag($0) }
+                        VStack(alignment: .leading, spacing: 8) {
+                            HStack(spacing: 8) {
+                                Text("选择目标 Agent")
+                                    .font(.system(size: 12, weight: .semibold))
+                                    .foregroundStyle(palette.secondaryText)
+                                Text("可多选")
+                                    .font(.system(size: 10, weight: .medium))
+                                    .foregroundStyle(palette.tertiaryText)
+                                Spacer(minLength: 0)
+                                Text(products.isEmpty ? "至少选择一个" : "已选 \(products.count) 个")
+                                    .font(.system(size: 11, weight: .medium))
+                                    .foregroundStyle(products.isEmpty ? palette.warning : palette.secondaryText)
+                            }
+                            HubAgentChoiceGrid(products: $products)
                         }
+                        .disabled(submitting || finishedSuccessfully)
                         Toggle("安装到指定项目目录", isOn: $projectScope)
+                            .disabled(submitting || finishedSuccessfully)
                         if projectScope {
                             if !rememberedProjects.isEmpty {
                                 Picker("已记住的项目", selection: $projectDirectory) {
                                     Text("选择项目…").tag(nil as URL?)
                                     ForEach(rememberedProjects, id: \.self) { Text($0.path).tag(Optional($0)) }
                                 }
+                                .disabled(submitting || finishedSuccessfully)
                             }
                             Button(projectDirectory?.path ?? "选择项目目录…", action: selectProject)
+                                .disabled(submitting || finishedSuccessfully)
+                        }
+                        if !destinations.isEmpty {
+                            VStack(alignment: .leading, spacing: 8) {
+                                Text(destinations.count > 1 ? "将写入 \(destinations.count) 处本机位置" : "将写入本机位置")
+                                    .font(.system(size: 11.5, weight: .semibold))
+                                    .foregroundStyle(palette.secondaryText)
+                                ForEach(destinations) { destination in
+                                    let location = destination.rootURL.appendingPathComponent(preview.summary.slug)
+                                    VStack(alignment: .leading, spacing: 2) {
+                                        Text(destination.products.map(\.displayName).joined(separator: "、"))
+                                            .font(.system(size: 12, weight: .semibold))
+                                        Text(abbreviatedHomePath(location.path))
+                                            .font(.system(size: 12, design: .monospaced))
+                                            .textSelection(.enabled)
+                                        if destination.products.count > 1 {
+                                            Text("这些 Agent 共用此目录，只会写入一次。")
+                                                .font(.caption)
+                                                .foregroundStyle(palette.secondaryText)
+                                        }
+                                    }
+                                }
+                            }
+                            .padding(12)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .background(palette.field, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
                         }
                     }
 
                     HubDivider()
 
-                    Toggle("自动更新（应用运行期间）", isOn: $automaticUpdates).disabled(completedRecordID != nil)
+                    Toggle("自动更新（应用运行期间）", isOn: $automaticUpdates).disabled(finishedSuccessfully)
                     Toggle("同步引用元数据到云端（不上传内容）", isOn: $syncMetadata)
-                        .disabled(!app.session.authenticated || completedRecordID != nil)
+                        .disabled(!app.session.authenticated || finishedSuccessfully)
                     if syncMetadata {
                         TextField("非敏感备注（可选，默认留空）", text: $note)
                             .textFieldStyle(HubInputStyle())
-                            .disabled(completedRecordID != nil)
+                            .disabled(finishedSuccessfully)
                         Text("仅同步名称、标签、来源 ID、版本和指纹；不会上传正文、脚本或上游描述。")
                             .font(.caption)
                             .foregroundStyle(palette.secondaryText)
@@ -935,14 +993,19 @@ struct ExternalSkillInstallationSheet: View {
                         Text(selectionError).font(.callout).foregroundStyle(palette.error)
                     }
                     if submitted {
-                        Text(completedRecordID.map { metadata.isPending($0) ? ExternalReferenceSyncModel.pendingMessage : "已安装到此 Mac。" } ?? app.externalInstallations.status)
+                        Text(app.externalInstallations.status)
                             .font(.callout)
                             .textSelection(.enabled)
+                            .fixedSize(horizontal: false, vertical: true)
                         if let failure = app.externalInstallations.failure { HubErrorBanner(failure: failure) }
-                        if let id = completedRecordID, metadata.isPending(id) {
-                            if let failure = metadata.failures[id] { HubErrorBanner(failure: failure) }
-                            Button("重试同步引用元数据") { Task { await metadata.retry(id); await app.externalInstallations.refresh() } }
-                                .disabled(!metadata.canRetry(id))
+                        ForEach(completedRecordIDs, id: \.self) { id in
+                            if metadata.isPending(id) {
+                                Text(ExternalReferenceSyncModel.pendingMessage)
+                                    .font(.callout)
+                                if let failure = metadata.failures[id] { HubErrorBanner(failure: failure) }
+                                Button("重试同步引用元数据") { Task { await metadata.retry(id); await app.externalInstallations.refresh() } }
+                                    .disabled(!metadata.canRetry(id))
+                            }
                         }
                     }
                 }
@@ -952,18 +1015,18 @@ struct ExternalSkillInstallationSheet: View {
             HubDivider()
 
             HStack {
-                Button(completedRecordID != nil ? "完成" : "取消") { dismiss() }
+                Button(finishedSuccessfully ? "完成" : "取消") { dismiss() }
                     .keyboardShortcut(.cancelAction)
                 Spacer()
-                Button(existing == nil ? "立即安装" : "更新") { Task { await install() } }
+                Button(actionTitle) { Task { await install() } }
                     .buttonStyle(HubActionButtonStyle(role: .primary))
                     .keyboardShortcut(.defaultAction)
-                    .disabled((existing == nil && projectScope && projectDirectory == nil) || completedRecordID != nil)
+                    .disabled(installBlocked)
             }
             .padding(16)
             .background(palette.surface)
         }
-        .frame(width: 520, height: 470)
+        .frame(width: existing == nil ? 560 : 520, height: existing == nil ? 680 : 470)
         .background(palette.background)
         .disabled(app.externalInstallations.isBusy || submitting)
         .interactiveDismissDisabled(app.externalInstallations.isBusy || submitting)
@@ -980,21 +1043,41 @@ struct ExternalSkillInstallationSheet: View {
         Array(Set((app.installations.records + app.externalInstallations.records).compactMap(\.projectDirectory))).sorted { $0.path < $1.path }
     }
 
+    private var installBlocked: Bool {
+        if submitting || app.externalInstallations.isBusy || finishedSuccessfully { return true }
+        if existing == nil && (products.isEmpty || (projectScope && projectDirectory == nil)) { return true }
+        return false
+    }
+
     private func install() async {
         guard !submitting else { return }
         submitted = true; submitting = true
         defer { submitting = false }
         let context = syncMetadata ? metadata.contextProvider() : nil
-        do {
-            let authorization = try existing.map(ExternalInstallationCoordinator.authorization) ?? ManagedInstallationAuthorization(product: product, projectDirectory: projectScope ? projectDirectory : nil)
-            if let record = await app.externalInstallations.install(preview: preview, pluginID: plugin.id, authorization: authorization, existing: existing, hubAssetID: hubAssetID, automaticUpdates: automaticUpdates) {
-                completedRecordID = record.id
-                if let context {
-                    await metadata.enqueueAndSync(record: record, preview: preview, manifest: plugin.manifest, note: note, context: context)
-                    await app.externalInstallations.refresh()
-                } else if !syncMetadata { metadata.disableAutomaticSync(record.id) }
+        let records: [ManagedInstallationRecord]
+        if let existing {
+            do {
+                let authorization = try ExternalInstallationCoordinator.authorization(existing)
+                if let record = await app.externalInstallations.install(preview: preview, pluginID: plugin.id, authorization: authorization, existing: existing, hubAssetID: hubAssetID, automaticUpdates: automaticUpdates) {
+                    records = [record]
+                } else { records = [] }
+            } catch {
+                selectionError = error.localizedDescription
+                return
             }
-            await app.installations.refreshRecords()
-        } catch { selectionError = error.localizedDescription }
+        } else {
+            records = await app.externalInstallations.install(preview: preview, pluginID: plugin.id, products: orderedProducts,
+                projectDirectory: selectedProject, home: installHome, hubAssetID: hubAssetID, automaticUpdates: automaticUpdates)
+        }
+        completedRecordIDs = records.map(\.id)
+        if let context {
+            for record in records {
+                await metadata.enqueueAndSync(record: record, preview: preview, manifest: plugin.manifest, note: note, context: context)
+            }
+            if !records.isEmpty { await app.externalInstallations.refresh() }
+        } else if !syncMetadata {
+            for record in records { metadata.disableAutomaticSync(record.id) }
+        }
+        await app.installations.refreshRecords()
     }
 }
