@@ -63,6 +63,10 @@ struct ExternalSourceView: View {
             }
         }
         .background(palette.background)
+        .task(id: browser.preview?.digest) {
+            guard let preview = browser.preview else { return }
+            app.externalInstallations.rememberImportedCheckout(preview: preview, pluginID: plugin.id)
+        }
         .task {
             if let reference = referenceAsset?.externalReference {
                 await browser.select(.init(
@@ -318,11 +322,13 @@ struct ExternalSourceView: View {
     }
 
     private func skillListRow(_ item: ExternalSkillSummary) -> some View {
-        let isSelected = browser.preview?.summary.id == item.id
+        let isSelected = browser.selectedSummary?.id == item.id || browser.preview?.summary.id == item.id
         let isHovered = hoveredItemID == item.id
-        return Button {
-            Task { await browser.select(item) }
-        } label: {
+        let checkout = checkoutPath(externalID: item.externalId, slug: item.slug)
+        return HStack(alignment: .center, spacing: 4) {
+            Button {
+                Task { await browser.select(item) }
+            } label: {
             VStack(alignment: .leading, spacing: 5) {
                 HStack(alignment: .center, spacing: 5) {
                     Text(item.title)
@@ -399,11 +405,31 @@ struct ExternalSourceView: View {
             }
             .contentShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
         }
-        .buttonStyle(.plain)
-        .onHover { hovering in
-            if hovering { hoveredItemID = item.id }
-            else if hoveredItemID == item.id { hoveredItemID = nil }
+            .buttonStyle(.plain)
+            .onHover { hovering in
+                if hovering { hoveredItemID = item.id }
+                else if hoveredItemID == item.id { hoveredItemID = nil }
+            }
+            if let checkout {
+                Button {
+                    pasteCopiedText(checkout.path)
+                } label: {
+                    Image(systemName: "doc.on.doc")
+                        .font(.system(size: 11))
+                        .foregroundStyle(checkout.ready ? palette.secondaryText : palette.tertiaryText)
+                }
+                .buttonStyle(.plain)
+                .disabled(!checkout.ready)
+                .help(checkout.ready ? "复制 SKILL.md 绝对路径" : "本地 SKILL.md 还没写好")
+                .accessibilityLabel("复制 \(item.title) 的 SKILL.md 路径")
+            }
         }
+    }
+
+    private func checkoutPath(externalID: String, slug: String?) -> ExternalCheckoutPath? {
+        _ = app.externalInstallations.checkoutRevision
+        let previewSlug = browser.preview?.summary.externalId == externalID ? browser.preview?.parsedFrontmatter.name : nil
+        return app.externalInstallations.externalCheckoutPath(pluginID: plugin.id, externalID: externalID, slug: previewSlug ?? slug)
     }
 
     private var paginationBar: some View {
@@ -511,6 +537,8 @@ struct ExternalSourceView: View {
 
             HubDivider()
 
+            checkoutPathBar
+
             // Detail body — non-jumping fetching state inside right pane only
             if browser.isFetching {
                 VStack(spacing: 12) {
@@ -560,6 +588,44 @@ struct ExternalSourceView: View {
             }
         }
         .background(palette.background)
+    }
+
+    @ViewBuilder private var checkoutPathBar: some View {
+        let summary = browser.selectedSummary ?? browser.preview?.summary
+        let slug = browser.preview?.parsedFrontmatter.name ?? summary?.slug ?? referenceAsset?.slug
+        if let summary, let checkout = checkoutPath(externalID: summary.externalId, slug: slug) {
+            VStack(alignment: .leading, spacing: 4) {
+                HStack(spacing: 8) {
+                    Image(systemName: "folder")
+                        .font(.system(size: 11))
+                        .foregroundStyle(palette.tertiaryText)
+                    Text(abbreviatedHomePath(checkout.path))
+                        .font(.system(size: 11.5, design: .monospaced))
+                        .foregroundStyle(palette.secondaryText)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                        .textSelection(.enabled)
+                        .help(checkout.path)
+                    Spacer(minLength: 8)
+                    Button {
+                        pasteCopiedText(checkout.path)
+                    } label: {
+                        Label("复制 SKILL.md", systemImage: "doc.on.doc")
+                            .font(.system(size: 11, weight: .medium))
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(!checkout.ready)
+                    .help(checkout.ready ? checkout.path : "本地 SKILL.md 还没写好")
+                    .accessibilityLabel("复制 \(summary.title) 的 SKILL.md 路径")
+                }
+                Text("这是 ~/.agent-hub 检出，跟随插件市场的最新版。")
+                    .font(.system(size: 11))
+                    .foregroundStyle(palette.tertiaryText)
+            }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 8)
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
     }
 
     @ViewBuilder

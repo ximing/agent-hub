@@ -123,6 +123,7 @@ public final class ExternalSourceBrowserModel {
     public private(set) var isSearching = false
     public private(set) var isFetching = false
     public private(set) var preview: ExternalSkillPreview?
+    public private(set) var selectedSummary: ExternalSkillSummary?
     public private(set) var failure: PresentedFailure?
     private let services: ExternalSourceServices
     private var searchGeneration = 0
@@ -214,6 +215,7 @@ public final class ExternalSourceBrowserModel {
     }
 
     public func select(_ summary: ExternalSkillSummary) async {
+        selectedSummary = summary
         activeFetchTask?.cancel()
         fetchGeneration += 1; let generation = fetchGeneration
         preview?.cleanup(); preview = nil; isFetching = true; failure = nil

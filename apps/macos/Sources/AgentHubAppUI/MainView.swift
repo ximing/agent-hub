@@ -805,13 +805,24 @@ struct MainView: View {
                 selection: assetListSelection,
                 skillMarkdownPath: { asset in
                     _ = model.skillCheckouts.revisionByAssetID
-                    guard case .known(.skill) = asset.kind, asset.headRevisionId != nil,
-                          let accountID = model.session.accountID else { return nil }
+                    _ = model.externalInstallations.checkoutRevision
+                    guard case .known(.skill) = asset.kind else { return nil }
+                    if let reference = asset.externalReference {
+                        return model.externalInstallations.externalCheckoutPath(
+                            pluginID: reference.pluginId, externalID: reference.externalId, slug: asset.slug)?.path
+                    }
+                    guard asset.headRevisionId != nil, let accountID = model.session.accountID else { return nil }
                     return model.skillCheckouts.displayedMarkdownURL(accountID: accountID, assetID: asset.id.raw, slug: asset.slug)?.path
                 },
                 skillMarkdownReady: { asset in
                     _ = model.skillCheckouts.revisionByAssetID
-                    guard case .known(.skill) = asset.kind, let accountID = model.session.accountID else { return false }
+                    _ = model.externalInstallations.checkoutRevision
+                    guard case .known(.skill) = asset.kind else { return false }
+                    if let reference = asset.externalReference {
+                        return model.externalInstallations.externalCheckoutPath(
+                            pluginID: reference.pluginId, externalID: reference.externalId, slug: asset.slug)?.ready == true
+                    }
+                    guard let accountID = model.session.accountID else { return false }
                     return model.skillCheckouts.ownedMarkdownURL(accountID: accountID, assetID: asset.id.raw, slug: asset.slug) != nil
                 }
             )

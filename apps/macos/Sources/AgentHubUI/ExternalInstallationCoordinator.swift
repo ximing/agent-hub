@@ -37,6 +37,31 @@ public final class ExternalInstallationCoordinator {
     public let checkouts: LocalExternalSkillCheckoutStore?
     public private(set) var checkoutMessages: [String: String] = [:]
     public private(set) var checkoutRevision = 0
+
+    /// Local checkout path for an imported marketplace Skill. Copy stays disabled until the file exists.
+    public func externalCheckoutPath(pluginID: String, externalID: String, slug: String?) -> ExternalCheckoutPath? {
+        guard let checkouts else { return nil }
+        if let owned = checkouts.record(pluginID: pluginID, externalID: externalID) {
+            return ExternalCheckoutPath(path: owned.markdownURL.path, ready: true)
+        }
+        let installedSlug = records.first { record in
+            guard case .externalPlugin(let plugin, let external, _, _, _, _) = record.origin else { return false }
+            return plugin == pluginID && external == externalID
+        }?.slug
+        let candidate = [slug, installedSlug].compactMap { $0 }.first { PluginManifestValidator.validID($0) }
+        guard let candidate, let url = checkouts.markdownURL(pluginID: pluginID, slug: candidate) else { return nil }
+        return ExternalCheckoutPath(path: url.path, ready: false)
+    }
+
+    /// Writes the checkout for a Skill that is already installed on this Mac.
+    public func rememberImportedCheckout(preview: ExternalSkillPreview, pluginID: String) {
+        guard records.contains(where: { record in
+            guard case .externalPlugin(let plugin, let external, _, _, _, _) = record.origin else { return false }
+            return plugin == pluginID && external == preview.summary.externalId
+        }) else { return }
+        if checkouts?.record(pluginID: pluginID, externalID: preview.summary.externalId)?.digest == preview.digest { return }
+        rememberCheckout(preview: preview, pluginID: pluginID)
+    }
     public init(services: ExternalInstallationServices, metadataSync: ExternalReferenceSyncModel? = nil,
                 checkouts: LocalExternalSkillCheckoutStore? = nil) {
         self.services = services; self.metadataSync = metadataSync ?? ExternalReferenceSyncModel(); self.checkouts = checkouts
@@ -286,6 +311,11 @@ public final class ExternalInstallationCoordinator {
     public static func authorization(_ record: ManagedInstallationRecord) throws -> ManagedInstallationAuthorization {
         try .init(home: record.homeDirectory, product: record.product, projectDirectory: record.projectDirectory, configurationRoot: record.configurationRoot)
     }
+}
+
+public struct ExternalCheckoutPath: Equatable, Sendable {
+    public var path: String
+    public var ready: Bool
 }
 
 public extension ManagedInstallationRecord {
