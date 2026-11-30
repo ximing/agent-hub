@@ -136,6 +136,93 @@ public final class AnchoredRoot: @unchecked Sendable {
         }
     }
 
+    /// The symlink inode and its stored text. Does not open or stat the target.
+    public func symlinkNode(relativePath: String) throws -> (identity: FileIdentity, target: String) {
+        try revalidate()
+        let identity = try identityOf(relativePath)
+        guard identity.kind == .symlink else {
+            throw FileBackendError(code: .preconditionFailed, message: "not a symlink: \(relativePath)")
+        }
+        let (dir, name) = try openParent(relativePath)
+        var buffer = [CChar](repeating: 0, count: Int(PATH_MAX))
+        let count = buffer.withUnsafeMutableBufferPointer { pointer -> Int in
+            name.withCString { namePointer in
+                readlinkat(dir.fd, namePointer, pointer.baseAddress, pointer.count - 1)
+            }
+        }
+        if count < 0 {
+            throw POSIX.io("readlinkat \(relativePath)")
+        }
+        let bytes = buffer.prefix(count).map { UInt8(bitPattern: $0) }
+        let target = String(decoding: bytes, as: UTF8.self)
+        return (identity, target)
+    }
+
+    /// Creates a symlink directory entry. The target string is stored, not followed or created.
+    public func createSymlink(relativePath: String, target: String) throws -> FileIdentity {
+        guard capabilities.enableExclusiveCreate else {
+            throw FileBackendError(code: .automaticReplaceDisabled, message: "exclusive create is disabled")
+        }
+        try validateSymlinkTarget(target)
+        try rejectManaged(relativePath)
+        try revalidate()
+        let (dir, name) = try openParent(relativePath)
+        let rc = target.withCString { targetPointer in
+            name.withCString { namePointer in
+                symlinkat(targetPointer, dir.fd, namePointer)
+            }
+        }
+        if rc != 0 {
+            if errno == EEXIST {
+                throw FileBackendError(code: .alreadyExists, message: "\(relativePath) exists", errnoValue: errno)
+            }
+            throw POSIX.io("symlinkat \(relativePath)")
+        }
+        try POSIX.fullFsync(dir.fd)
+        return try identityOf(relativePath)
+    }
+
+    /// Unlinks one symlink inode after its device and inode match `expected`. The target is not opened or removed.
+    public func unlinkSymlink(relativePath: String, expected: FileIdentity) throws {
+        guard expected.kind == .symlink else {
+            throw FileBackendError(code: .preconditionFailed, message: "expected a symlink identity")
+        }
+        try revalidate()
+        let live = try identityOf(relativePath)
+        guard live.kind == .symlink, live.device == expected.device, live.inode == expected.inode else {
+            throw FileBackendError(
+                code: .externalWriteConflict,
+                message: "symlink identity changed; left in place",
+                liveRelativePath: relativePath
+            )
+        }
+        let (dir, name) = try openParent(relativePath)
+        let rc = name.withCString { unlinkat(dir.fd, $0, 0) }
+        try POSIX.check(rc, "unlinkat symlink \(relativePath)")
+        try POSIX.fullFsync(dir.fd)
+    }
+
+    /// Replaces the symlink inode only. A crash after the unlink leaves the name absent for recovery.
+    public func replaceSymlink(relativePath: String, expected: FileIdentity, target: String) throws -> FileIdentity {
+        try validateSymlinkTarget(target)
+        try unlinkSymlink(relativePath: relativePath, expected: expected)
+        do {
+            return try createSymlink(relativePath: relativePath, target: target)
+        } catch {
+            throw FileBackendError(
+                code: .recoveryRequired,
+                message: "removed owned symlink \(relativePath) but did not create the replacement"
+            )
+        }
+    }
+
+    private func validateSymlinkTarget(_ target: String) throws {
+        guard !target.isEmpty, target.utf8.count < Int(PATH_MAX),
+              !target.contains("\0"), !target.contains("\n"), !target.contains("\r") else {
+            throw FileBackendError(code: .preconditionFailed, message: "symlink target is empty or unsafe")
+        }
+    }
+
     public func snapshotDirectory(relativePath: String) throws -> ExpectedDirectory {
         try revalidate()
         let identity = try identityOf(relativePath)

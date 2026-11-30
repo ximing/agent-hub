@@ -566,6 +566,29 @@ final class FilePrimitiveTests: XCTestCase {
         XCTAssertEqual(try root.read(relativePath: "stay.txt"), original)
         XCTAssertEqual(try root.fileIdentity(relativePath: "stay.txt").inode, created.inode)
     }
+
+    func testSymlinkReplaceUnlinksTheLinkAndLeavesTheTarget() throws {
+        let fixture = try Fixture()
+        let root = try AnchoredRoot.open(url: fixture.root)
+        try FileManager.default.createDirectory(at: fixture.root.appendingPathComponent("entity"), withIntermediateDirectories: true)
+        try Data("v1".utf8).write(to: fixture.root.appendingPathComponent("entity/SKILL.md"))
+        let outside = fixture.base.appendingPathComponent("outside", isDirectory: true)
+        try FileManager.default.createDirectory(at: outside, withIntermediateDirectories: true)
+        try Data("canary".utf8).write(to: outside.appendingPathComponent("SKILL.md"))
+        let created = try root.createSymlink(relativePath: "entry", target: fixture.root.appendingPathComponent("entity").path)
+        let node = try root.symlinkNode(relativePath: "entry")
+        XCTAssertEqual(node.identity.inode, created.inode)
+        XCTAssertEqual(node.target, fixture.root.appendingPathComponent("entity").path)
+        XCTAssertEqual(try String(contentsOf: fixture.root.appendingPathComponent("entry/SKILL.md"), encoding: .utf8), "v1")
+        let replaced = try root.replaceSymlink(relativePath: "entry", expected: created, target: outside.path)
+        XCTAssertNotEqual(replaced.inode, created.inode)
+        XCTAssertEqual(try root.symlinkNode(relativePath: "entry").target, outside.path)
+        XCTAssertEqual(try String(contentsOf: fixture.root.appendingPathComponent("entity/SKILL.md"), encoding: .utf8), "v1")
+        try root.unlinkSymlink(relativePath: "entry", expected: replaced)
+        XCTAssertFalse(try root.exists(relativePath: "entry"))
+        XCTAssertEqual(try String(contentsOf: outside.appendingPathComponent("SKILL.md"), encoding: .utf8), "canary")
+        XCTAssertThrowsError(try root.unlinkSymlink(relativePath: "entry", expected: replaced))
+    }
 }
 
 private final class Fixture {
