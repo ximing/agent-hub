@@ -5,13 +5,13 @@ user-invocable: true
 disable-model-invocation: true
 ---
 
-# agent-hub
+# Agent Hub 管理
 
-用 `agent-hub` CLI 管理资产。不要绕过 CLI 去改本机 Agent 目录或安装清单。
+通过 `agent-hub` CLI 管理云端资产、本机来源插件和原生 Skill 安装。先判断用户要的是搜索、保存、导入、安装还是更新，执行相应分支；不要把每个请求都走成创建资产、绑定、计划的流水线。
 
 ## CLI 安装与更新（每次调用先做）
 
-本 Skill 必须连同 `scripts/` 一起安装。先找到本 Skill 目录中的 [安装脚本](scripts/install-cli.sh)，使用它的实际绝对路径运行，不依赖当前工作目录：
+本 Skill 必须连同 `scripts/` 和 `references/` 一起安装。先找到本 Skill 目录中的 [安装脚本](scripts/install-cli.sh)，使用它的实际绝对路径运行，不依赖当前工作目录：
 
 ```bash
 bash "<本 Skill 目录>/scripts/install-cli.sh" --ensure
@@ -26,64 +26,70 @@ bash "<本 Skill 目录>/scripts/install-cli.sh" --ensure
 
 随后运行 `agent-hub --help`，只使用帮助里的结构化选项。不要发明未列出的参数，不要把密码放进命令行。
 
-## 认证
+## 连接与凭据
 
-- 资产、绑定、计划、状态使用调用环境里的 `AGENT_HUB_TOKEN`（PAT），或 `--token`。
-- `auth login` 只从环境变量 `AGENT_HUB_PASSWORD` 读取密码，并需要 `--display-name` 或 `AGENT_HUB_DISPLAY_NAME`。登录得到的是会话，不是 PAT，不能拿它调用资产接口。
-- 不要把令牌、PAT、会话或密码写进本 Skill、仓库、资产正文或命令示例。本文件不包含任何密钥。
+- 服务地址使用用户已配置的 `AGENT_HUB_BASE_URL`，或明确给出的 `--base-url`。未设置时 CLI 默认 `http://127.0.0.1:3040`；这不是公共服务地址。远程服务地址未知时先询问，不猜域名，不自行启动服务或读取其他项目的 `.env`。
+- 云端资产、导入上传、绑定、计划与状态需要 `AGENT_HUB_TOKEN`（PAT）。优先沿用环境变量，不回显其值，不用 `env`/`printenv` 导出整个环境。示例不填写真实凭据。
+- `auth login --display-name "显示名"` 只从 `AGENT_HUB_PASSWORD` 读取密码，也可用 `AGENT_HUB_DISPLAY_NAME` 提供显示名。返回的是登录会话，不是 PAT；不要拿会话当资产接口凭据，也不要在回复里粘贴登录输出。CLI 没有 PAT 签发命令，缺少 PAT 时请用户通过现有账户流程配置。
+- 本地 `import scan`、插件管理、外部来源搜索/预览及默认本机安装不需要 Hub PAT；来源插件可能另有认证。不要为了这些操作要求用户先登录 Hub。
 
-## 流程
+## 按任务选择入口
 
-按这个顺序做。每一步的成功含义都不同。
+| 用户目标 | 操作与需要读取的说明 |
+| --- | --- |
+| 找资产、查详情、改标题/标签、创建资产身份 | [云端资产与导入](references/assets-and-import.md) |
+| 把本地 Skill 内容上传到 Hub | 同上；先 scan，再审查范围和 content JSON，最后 apply |
+| 从外部广场搜索、预览、安装或更新 Skill | [插件与本机安装](references/plugins-and-sources.md) |
+| 安装、配置、检查、更新或移除来源插件 | 同上；插件是本机程序，不等于 Skill |
+| 绑定资产、生成计划、诊断 deploy apply 或查设备期望状态 | [绑定与部署诊断](references/bindings-and-deploy.md) |
 
-1. `assets search`：检索。可以带 `--kind`、`--q`、`--cursor`。
-2. `assets create`：在服务端保存资产身份。这不是部署，也没有写入目标 Agent。
-3. `bindings add`：新建绑定。`--generation` 传 `0`。绑定成功仍然不是已部署。
-4. `deploy plan`：向服务端要一份计划。计划成功仍然不是已部署。请求体不含本机绝对路径。
-5. `deploy apply --plan-file`：读取计划 JSON，或上一步 `--json` 输出的整封信封。有 PAT 时先调用 begin。技能 profile 的 begin 可以通过；命令、提示词和规则的 begin 仍被拒绝。begin 成功仍然不是已部署。本地入口随后仍不写 Agent 目录。
-6. `deploy status --device-id`：查看期望状态。它不能证明本机文件已经写好。
+只读当前任务相关的参考文件。后文用 `"$hub_cli"` 表示安装检查通过后的绝对路径，可在当前 shell 中设置：
 
-需要机器可读结果时加 `--json`。信封是 `{ok,data,error,requestId}`。`ok: true` 只表示该命令自己成功。
-
-## 编译门
-
-技能 profile 已开放。命令、提示词和规则仍关闭。
-
-`deploy apply` 不写本机 Agent 目录。本地拒绝时非 0 退出。`--json` 的 `error.code` 是 `PRECONDITION_FAILED`，`error.details.deployed` 为 false。把 `error.code` 和 `error.message` 原样告诉用户。本地 message 含有 “No file is written.” 不要改成别的代码，不要说已部署、已生效、已写入或成功。
-
-begin 先失败时，报告服务端返回的 `error.code`，不要改写成 `PRECONDITION_FAILED`。`VALIDATION`、`CONFLICT`、`STALE_PLAN`、`UNSUPPORTED`、`CROSS_READER_SEMANTIC_GAP` 都原样保留，并停在这一步。不要自行改目标目录把部署做完。
-
-人类可读失败写在 stderr，同样不是部署。`--json` 失败时 `data` 为 null。不要根据计划、绑定、资产 id 或一次成功的 begin 推断文件已经落盘。
-
-## 退出码
-
-完整对照在 `agent-hub --help`。
-
-- 0 成功
-- 2 参数或校验（`VALIDATION`、`NOT_FOUND`）
-- 3 未认证（缺少 PAT，或 `UNAUTHENTICATED`）
-- 4 版本冲突（`CONFLICT`、`IDEMPOTENCY_REPLAY`）
-- 5 部署冲突（`STALE_PLAN`、`TARGET_PATH_CONFLICT`、`EXTERNAL_WRITE_CONFLICT`、`ROOT_IDENTITY_CHANGED`、`RECOVERY_REQUIRED`）
-- 6 网络（`NETWORK`）
-- 7 不支持或编译门拒绝（`UNSUPPORTED`、`PRECONDITION_FAILED`、`PENDING_COMPILATION`、`CROSS_READER_SEMANTIC_GAP` 等）
-- 8 本地权限或 `FORBIDDEN`
-
-本地门拒绝只说明该条路径的形状，不含密钥：
-
-```json
-{
-  "ok": false,
-  "data": null,
-  "error": {
-    "code": "PRECONDITION_FAILED",
-    "message": "<原样转述>",
-    "details": {
-      "deployed": false,
-      "filesWritten": 0,
-      "profileDeployable": false,
-      "status": "refused"
-    }
-  },
-  "requestId": "<id>"
-}
+```bash
+hub_cli="${AGENT_HUB_CLI_BIN_DIR:-$HOME/.local/bin}/agent-hub"
+"$hub_cli" --help
 ```
+
+文档中的 `<asset-id>`、`<plugin-id>` 等是占位符，要替换为实际响应或用户提供的值。不同 shell 调用不一定保留变量，必要时重新设置 `hub_cli`。参数以本次安装的 CLI 帮助为准；如果缺少某命令，报告版本与缺失能力，不臆造参数或回退到源码编译。
+
+## 执行和判断结果
+
+1. 从用户请求及现有上下文确定对象、来源、Agent、范围。已有 ID 直接读取；只有名称先搜索。多个候选无法唯一确定时展示候选再询问，不自动选第一条。只补问当前操作必需的缺项。
+2. 优先 `--json` 获取 `{ok,data,error,requestId}`；同时检查进程退出码和 `ok`。失败时保留 `error.code`、`error.message` 与 requestId，敏感值脱敏。成功后从 `data` 取真实 ID，不解析人类可读表格来拼请求。
+3. 已授权的操作直接完成。搜索/预览不授权安装；本机安装不自动授权上传内容或同步云端。写请求可用 `--idempotency-key` 指定一次逻辑操作的稳定键；超时后先核对实际状态，同一请求重试沿用原键，参数改变则用新键。不要循环重试写请求。
+4. 以实际结果描述完成程度：
+
+| 成功结果 | 能说明什么 |
+| --- | --- |
+| assets create/update | 资产身份或元数据已保存，不代表正文、Revision 或安装完成 |
+| import scan | 本机扫描完成，未上传 |
+| import apply | 上传校验任务已提交；根据 jobStatus 报告，不提前称已发布 |
+| bindings add/remove | 云端绑定已变更；解除绑定不等于卸载 |
+| deploy plan/status | 计划或期望状态；不证明本机已落盘 |
+| deploy apply 的 begin | 服务端接受开始请求；当前 apply 入口仍不写 Agent 目录 |
+| sources install 的 installed=true | 本机受管安装完成；另读 metadataSync 判断云端同步 |
+
+`assets search` 只列出云端资产，不创建也不安装。`deploy status` 只返回设备期望状态，不证明本机文件已经写入。
+
+5. 完成时简短报告：对象/ID、实际完成阶段、Agent 和范围（若安装）、失败码或待办。安装成功也不推断目标 Agent 已重载或运行验证通过。
+
+## 文件与能力边界
+
+使用 CLI 的正式入口，不手工复制到 Agent 目录，不改安装台账，不用 fixture/debug 入口绕过门禁。首次安装遇到既有同名文件、更新遇到外部修改或恢复日志冲突时停止，保留用户文件。不要为了通过安装而删除、改名或重算受管记录。用户明确要求覆盖这一处已有 Skill 时，CLI 在 `sources install` 加上 `--replace-selected`，应用在安装表单打开「覆盖选定目录中已有的 Skill」。这只替换本次选定的一个真实目录，不跟随快捷方式，不影响其他 Skill，也不会变成自动更新的默认行为。
+
+原生 Skill 可走已开放能力；command、prompt、rule 的部署门仍关闭。不要把这些类型改装成 Skill，也不要把路径触发 Rule 写成常驻 `AGENTS.md` 等指令。新增客户端支持安装目录不等于做过运行时验证。
+
+## 错误处理速查
+
+| 退出码/错误 | 下一步 |
+| --- | --- |
+| 2 / VALIDATION、NOT_FOUND | 对照帮助检查参数、ID 与输入，修正明确的问题后再执行 |
+| 3 / UNAUTHENTICATED | 检查 PAT 是否配置、服务地址是否正确；不输出凭据 |
+| 4 / CONFLICT、IDEMPOTENCY_REPLAY | 读取当前对象核对版本/重复请求，不盲目重建 |
+| 5 / STALE_PLAN、TARGET_PATH_CONFLICT、EXTERNAL_WRITE_CONFLICT、ROOT_IDENTITY_CHANGED、RECOVERY_REQUIRED | 停止本次写入，保留文件；先解决实际冲突再生成新计划 |
+| 6 / NETWORK | 报告网络失败；写操作结果可能不确定，先查状态 |
+| 7 / UNSUPPORTED、PRECONDITION_FAILED、PENDING_COMPILATION、CROSS_READER_SEMANTIC_GAP | 保留真实错误码；不改类型、目录或门禁去强行部署 |
+| 8 / FORBIDDEN 或本机权限 | 检查服务权限或目标权限，不用 sudo 强行写入 |
+| PLUGIN_TRUST_REQUIRED、AUTH_REQUIRED、PLUGIN_CHECK_FAILED | 按插件参考处理信任、来源认证或运行依赖 |
+
+服务端 begin 失败时保留其错误码；只有本地入口实际返回 PRECONDITION_FAILED 才这样报告。`data: null`、`deployed: false`、`filesWritten: 0` 或 “No file is written.” 都不能描述成部署成功。其他错误保留原码和信息，不强行套用表格。

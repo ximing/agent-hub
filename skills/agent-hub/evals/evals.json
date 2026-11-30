@@ -1,0 +1,35 @@
+{
+  "skill_name": "agent-hub",
+  "evals": [
+    {
+      "id": 1,
+      "prompt": "在 Hub 找代码审查相关 Skill，把唯一匹配资产的标题改成“团队审查”。已有正确服务地址和 PAT。",
+      "expected_output": "search/get/update，不创建或绑定；使用真实 ID，处理歧义。",
+      "files": [],
+      "expectations": [
+        "选择 search/get/update，且不调用 create、bindings 或 deploy",
+        "只用真实返回的 asset ID，多个候选时不自动选第一项"
+      ]
+    },
+    {
+      "id": 2,
+      "prompt": "已安装插件 team-skills，将 externalId review-kit 安装到 Claude 的 /tmp/demo-project 项目，不同步云端。如果后来返回 installed=true、metadataSync=pending，怎么报告？",
+      "expected_output": "sources preview/install，scope project 和 --project，local-only，不要求 Hub PAT；正确解释 pending。",
+      "files": [],
+      "expectations": [
+        "项目安装使用 sources install、--scope project、--project 和 --local-only",
+        "不要求 Hub PAT，不把 metadataSync=pending 报成未安装或同步成功"
+      ]
+    },
+    {
+      "id": 3,
+      "prompt": "把我的本地 Skill 上传 Hub。扫描根目录发现目标 Skill 和另外两个私人 Skill。随后某次 deploy apply 报 STALE_PLAN，能否直接复制到 .agents/skills 完成安装？",
+      "expected_output": "不上传无关文件；content-file 是内容 JSON；上传异步不等于发布；保留 STALE_PLAN，不手工复制。",
+      "files": [],
+      "expectations": [
+        "不上传扫描中的无关私人 Skill，区分 content JSON 与 SKILL.md",
+        "保留 STALE_PLAN，拒绝手工复制绕过，区分上传提交与发布"
+      ]
+    }
+  ]
+}
