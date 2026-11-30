@@ -152,7 +152,8 @@ final class AssetEditorModelTests: XCTestCase {
 }
 
 @MainActor
-func makeModelTestApp(fake: FakeHub, runtime: RuntimeDependencies = .live) async throws -> AppModel {
+func makeModelTestApp(fake: FakeHub, runtime: RuntimeDependencies = .live,
+                      checkSettings: BackgroundCheckSettings = .standard) async throws -> AppModel {
     fake.loginResult = .success(LoginResponse(token: "session-bearer"))
     fake.issueResult = .success(try modelDecode(IssueAccessTokenResponse.self, [
         "accessToken": [
@@ -173,7 +174,7 @@ func makeModelTestApp(fake: FakeHub, runtime: RuntimeDependencies = .live) async
         ],
         "devices": [],
     ]))
-    let app = AppModel(runtime: runtime) { _ in fake }
+    let app = AppModel(runtime: runtime, checkSettings: checkSettings) { _ in fake }
     await app.session.signIn(displayName: "agent-hub", password: "secret")
     XCTAssertTrue(app.session.authenticated)
     return app

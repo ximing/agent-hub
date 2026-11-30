@@ -68,7 +68,8 @@ struct ExternalInstalledSkillRow: View {
                     Button("在 Finder 显示") { NSWorkspace.shared.activateFileViewerSelecting([record.installedURL]) }
                     Spacer()
                     Button("卸载…", role: .destructive) { confirmsRemoval = true }
-                }.disabled(isFetching || app.externalInstallations.isBusy || !app.externalInstallations.mayManage(record))
+                }.disabled(isFetching || app.externalInstallations.isBusy || app.externalInstallations.isCheckingUpdates
+                    || !app.externalInstallations.mayManage(record))
             }.padding(8)
         }
         .confirmationDialog("卸载此 Mac 的 Skill？仅移除未被外部修改的受管文件。", isPresented: $confirmsRemoval) {

@@ -26,10 +26,12 @@ struct SettingsView: View {
     private let signIn: @MainActor (String) -> Void
     private let logout: @MainActor () -> Void
 
-    init(model: AppModel, signIn: @escaping @MainActor (String) -> Void, logout: @escaping @MainActor () -> Void) {
+    init(model: AppModel, signIn: @escaping @MainActor (String) -> Void, logout: @escaping @MainActor () -> Void,
+         opensCheckAndUpdates: Bool = false) {
         self.model = model
         self.signIn = signIn
         self.logout = logout
+        _selection = State(initialValue: opensCheckAndUpdates ? .localState : .general)
     }
 
     var body: some View {
@@ -68,6 +70,16 @@ struct SettingsView: View {
         .navigationTitle("设置")
         .onAppear { serviceURLDraft = savedServiceURL.isEmpty ? HubEndpoint.baseURL().absoluteString : savedServiceURL }
         .task { await model.githubSync.refreshTokenStatus() }
+        .task(id: model.installations.successStatus?.id) {
+            guard let id = model.installations.successStatus?.id else { return }
+            do { try await Task.sleep(for: .seconds(4)) } catch { return }
+            model.installations.dismissSuccess(id: id)
+        }
+        .task(id: model.externalInstallations.successStatus?.id) {
+            guard let id = model.externalInstallations.successStatus?.id else { return }
+            do { try await Task.sleep(for: .seconds(4)) } catch { return }
+            model.externalInstallations.dismissSuccess(id: id)
+        }
         .onChange(of: model.session.authenticated) { _, loggedIn in
             if loggedIn { password = "" }
         }
@@ -476,6 +488,94 @@ struct SettingsView: View {
 
     @ViewBuilder
     private var localStateContent: some View {
+        HubSection(title: "检查与更新", label: "自动检查频率与手动检查", systemImage: "arrow.triangle.2.circlepath") {
+            VStack(alignment: .leading, spacing: 12) {
+                Text("后台检查仅在应用运行期间进行：每完成一轮检查后等待所选间隔再开始下一轮；运行中的检查和写入不会因调整频率中断。发现新版本时按每个安装自己的自动更新设置执行，固定版本保持不变。")
+                    .settingsSupportingText()
+
+                checkRowHeading(
+                    title: "云端已安装资产",
+                    detail: "检查服务端已发布的新版本并按安装设置更新。",
+                    selection: SwiftUI.Binding(
+                        get: { model.checkSettings.cloudInstallationSeconds },
+                        set: { model.checkSettings.setInterval(seconds: $0, for: .cloudInstallations) }
+                    ),
+                    options: BackgroundCheckSettings.cloudIntervalOptions
+                )
+                HStack(spacing: 10) {
+                    HubAction(
+                        title: model.installations.isBusy ? "正在检查…" : "立即检查",
+                        label: "立即检查云端已安装资产更新",
+                        enabled: model.session.authenticated && !model.installations.isBusy,
+                        role: .secondary,
+                        systemImage: "arrow.clockwise"
+                    ) {
+                        Task { await model.installations.checkForUpdates(reportSuccess: true) }
+                    }
+                    if !model.session.authenticated {
+                        Text("登录后才能检查云端安装更新。")
+                            .font(.caption)
+                            .foregroundStyle(palette.tertiaryText)
+                    }
+                    Spacer()
+                }
+                cloudCheckFeedback
+
+                HubDivider(opacity: 0.7)
+
+                checkRowHeading(
+                    title: "外部来源安装与检出",
+                    detail: "检查外部插件来源的 Skill 更新并同步 ~/.agent-hub 检出。",
+                    selection: SwiftUI.Binding(
+                        get: { model.checkSettings.externalSourceSeconds },
+                        set: { model.checkSettings.setInterval(seconds: $0, for: .externalSources) }
+                    ),
+                    options: BackgroundCheckSettings.externalIntervalOptions
+                )
+                HStack(spacing: 10) {
+                    HubAction(
+                        title: (model.externalInstallations.isBusy || model.externalInstallations.isCheckingUpdates) ? "正在检查…" : "立即检查",
+                        label: "立即检查外部来源 Skill 更新",
+                        enabled: !model.externalInstallations.isBusy && !model.externalInstallations.isCheckingUpdates,
+                        role: .secondary,
+                        systemImage: "arrow.clockwise"
+                    ) {
+                        Task { await model.externalInstallations.checkExternalUpdatesManually(plugins: model.plugins) }
+                    }
+                    Spacer()
+                }
+                externalCheckFeedback
+
+                HubDivider(opacity: 0.7)
+
+                HStack(alignment: .center) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("GitHub 上游")
+                            .font(.system(size: 13, weight: .medium))
+                            .foregroundStyle(palette.text)
+                        Text("开关、检查周期与访问令牌在下方「GitHub 技能自动同步」中配置；启动后首次检查约等待 10 秒。")
+                            .settingsSupportingText()
+                    }
+                    Spacer()
+                    HubAction(
+                        title: model.githubSync.isSyncing ? "正在同步…" : "立即同步",
+                        label: "立即检查所有已关联 GitHub 的 Skill",
+                        enabled: model.session.authenticated && !model.githubSync.isSyncing,
+                        role: .secondary,
+                        systemImage: "arrow.triangle.2.circlepath"
+                    ) {
+                        Task { await model.githubSync.syncAllTrackedSkills() }
+                    }
+                }
+                if !model.githubSync.summaryStatus.isEmpty {
+                    Text(model.githubSync.summaryStatus)
+                        .font(.caption)
+                        .foregroundStyle(model.githubSync.lastFailure != nil && !model.githubSync.isSyncing ? palette.error : palette.secondaryText)
+                        .lineLimit(2)
+                }
+            }
+        }
+
         HubSection(title: "GitHub 技能自动同步", label: "GitHub 上游自动同步设置", systemImage: "arrow.triangle.branch") {
             VStack(alignment: .leading, spacing: 12) {
                 HStack {
@@ -619,29 +719,6 @@ struct SettingsView: View {
             }
         }
 
-        HubSection(title: "本机 Agent 自动更新", label: "自动更新设置", systemImage: "arrow.triangle.2.circlepath") {
-            Text("安装时默认开启自动更新；在「已安装」页面可单独关闭，为指定安装固定版本。应用运行并连接服务时自动检查更新，退出应用后不在后台运行。")
-                .settingsSupportingText()
-
-            HStack(spacing: 10) {
-                HubAction(
-                    title: model.installations.isBusy ? "正在检查…" : "现在检查更新",
-                    label: "立即检查已安装资产更新",
-                    enabled: model.session.authenticated && !model.installations.isBusy,
-                    role: .secondary,
-                    systemImage: "arrow.clockwise"
-                ) {
-                    Task { await model.installations.checkForUpdates() }
-                }
-                if !model.installations.status.isEmpty {
-                    Text(model.installations.status)
-                        .font(.caption)
-                        .foregroundStyle(palette.secondaryText)
-                }
-                Spacer()
-            }
-        }
-
         HubSection(title: "此 Mac 与设备凭据", label: "设备与凭据信息", systemImage: "macbook") {
             Text("登录后自动维护此 Mac 的设备身份，用于区分多台电脑的安装记录与更新；项目路径仅保存在本机。")
                 .settingsSupportingText()
@@ -698,6 +775,81 @@ struct SettingsView: View {
                         .foregroundStyle(palette.secondaryText)
                 }
                 Spacer()
+            }
+        }
+    }
+
+    // MARK: - Check & Update Rows
+
+    private func checkRowHeading(title: String, detail: String, selection: SwiftUI.Binding<Int>, options: [CheckIntervalOption]) -> some View {
+        HStack(alignment: .center) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title)
+                    .font(.system(size: 13, weight: .medium))
+                    .foregroundStyle(palette.text)
+                Text(detail)
+                    .settingsSupportingText()
+            }
+            Spacer()
+            HubSelect(
+                title: "\(title)检查频率",
+                selection: selection,
+                options: options.map { ($0.title, $0.seconds) },
+                showsTitle: false
+            )
+            .frame(width: 150)
+        }
+    }
+
+    @ViewBuilder private var cloudCheckFeedback: some View {
+        if model.installations.isBusy {
+            if !model.installations.status.isEmpty {
+                HStack(spacing: 6) {
+                    ProgressView().controlSize(.mini)
+                    Text(model.installations.status)
+                        .font(.caption)
+                        .foregroundStyle(palette.secondaryText)
+                        .lineLimit(2)
+                }
+            }
+        } else if let waiting = model.installations.waitingStatus {
+            HubWaitingStatusView(message: waiting)
+        } else if let failure = model.installations.failure, failure.code != "BUSY" {
+            HubErrorBanner(failure: failure)
+        } else if let success = model.installations.successStatus {
+            HStack {
+                Spacer(minLength: 0)
+                HubSuccessStatusPill(message: success.message)
+            }
+        } else if let notice = model.installations.checkIncompleteNotice {
+            // Only an unfinished-check explanation lives here; transient results
+            // never reappear as bare text after their pill disappears.
+            Text(notice)
+                .font(.caption)
+                .foregroundStyle(palette.secondaryText)
+                .lineLimit(2)
+        }
+    }
+
+    @ViewBuilder private var externalCheckFeedback: some View {
+        if model.externalInstallations.isBusy || model.externalInstallations.isCheckingUpdates {
+            if let stageActivity = model.externalInstallations.automaticUpdateActivity {
+                HStack(spacing: 6) {
+                    ProgressView().controlSize(.mini)
+                    Text("\(stageActivity.detail) · \(stageActivity.stage.label)")
+                        .font(.caption)
+                        .foregroundStyle(palette.secondaryText)
+                        .lineLimit(2)
+                }
+            }
+        } else if let waiting = model.externalInstallations.waitingStatus {
+            HubWaitingStatusView(message: waiting)
+        } else if let failure = model.externalInstallations.failure, failure.code != "INSTALLATION_BUSY" {
+            HubErrorBanner(failure: failure)
+        } else if let success = model.externalInstallations.successStatus {
+            HStack {
+                Spacer(minLength: 0)
+                HubSuccessStatusPill(message: success.message)
             }
         }
     }

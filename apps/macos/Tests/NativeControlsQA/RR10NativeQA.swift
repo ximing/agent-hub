@@ -15,6 +15,20 @@ struct RR10NativeQA {
             renderActivityFixtures(at: URL(fileURLWithPath: CommandLine.arguments[2], isDirectory: true))
             return
         }
+        if CommandLine.arguments.count == 3, CommandLine.arguments[1] == "--render-settings" {
+            application.setActivationPolicy(.prohibited)
+            let output = CommandLine.arguments[2]
+            let finished = RenderFlag()
+            Task { @MainActor in
+                await renderSettingsFixtures(at: URL(fileURLWithPath: output, isDirectory: true))
+                finished.value = true
+            }
+            // Drain the main run loop so the MainActor fixture task can finish.
+            while !finished.value {
+                RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.05))
+            }
+            return
+        }
         application.setActivationPolicy(.regular)
         let window = NSWindow(
             contentRect: NSRect(x: 0, y: 0, width: 1450, height: 880),
@@ -126,6 +140,51 @@ private func renderActivityFixtures(at directory: URL) {
         }
     } catch {
         fputs("Activity fixture rendering failed: \(error)\n", stderr)
+        exit(1)
+    }
+}
+
+private final class RenderFlag: @unchecked Sendable {
+    private let lock = NSLock()
+    private var done = false
+    var value: Bool {
+        get { lock.withLock { done } }
+        set { lock.withLock { done = newValue } }
+    }
+}
+
+/// Renders the settings pane with the check-frequency section from an in-memory
+/// fixture. No live API, no real accounts and no signed build is involved.
+@MainActor
+private func renderSettingsFixtures(at directory: URL) async {
+    do {
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let fake = FakeHub()
+        let app = try await makeModelTestApp(fake: fake)
+        for scheme in [ColorScheme.light, .dark] {
+            let palette = HubPalette.resolve(scheme)
+            let pane = SettingsView(model: app, signIn: { _ in }, logout: {}, opensCheckAndUpdates: true)
+                .modifier(HubControlTheme())
+                .environment(\.hubPalette, palette)
+                .preferredColorScheme(scheme)
+            let hosting = NSHostingView(rootView: pane)
+            hosting.frame = NSRect(x: 0, y: 0, width: 820, height: 640)
+            hosting.layoutSubtreeIfNeeded()
+            guard let rep = hosting.bitmapImageRepForCachingDisplay(in: hosting.bounds),
+                  hosting.bounds.width > 0 else {
+                throw NSError(domain: "SettingsQAGallery", code: 1)
+            }
+            hosting.cacheDisplay(in: hosting.bounds, to: rep)
+            guard let png = rep.representation(using: NSBitmapImageRep.FileType.png, properties: [:]) else {
+                throw NSError(domain: "SettingsQAGallery", code: 2)
+            }
+            let name = scheme == .light ? "settings-light.png" : "settings-dark.png"
+            let output = directory.appendingPathComponent(name)
+            try png.write(to: output)
+            print(output.path)
+        }
+    } catch {
+        fputs("Settings fixture rendering failed: \(error)\n", stderr)
         exit(1)
     }
 }

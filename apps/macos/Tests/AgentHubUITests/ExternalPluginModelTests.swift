@@ -26,6 +26,32 @@ private struct FakeUpdatesProvider: SkillSourceProvider {
     func checkUpdates(_ items: [ExternalSkillUpdateItem]) async throws -> [ExternalSkillUpdate] { items.map { .init(externalId: $0.externalId, latestVersion: "2", hasUpdate: hasUpdate) } }
 }
 
+private actor BlockingUpdateProvider: SkillSourceProvider {
+    private(set) var calls = 0
+    private var continuation: CheckedContinuation<Void, Never>?
+    private var released = false
+
+    func healthcheck() async throws -> PluginHealthcheckResult { .init(status: "ok", message: "Connected") }
+    func search(_ request: ExternalSkillSearchRequest) async throws -> ExternalSkillSearchResult { .init(page: 1, pageSize: 20, total: 0, hasMore: false, items: []) }
+    func fetch(_ request: ExternalSkillFetchRequest) async throws -> ExternalSkillFetchResult { throw CancellationError() }
+    func checkUpdates(_ items: [ExternalSkillUpdateItem]) async throws -> [ExternalSkillUpdate] {
+        calls += 1
+        await withCheckedContinuation { continuation in
+            if released { continuation.resume() } else { self.continuation = continuation }
+        }
+        return items.map { .init(externalId: $0.externalId, latestVersion: "2", hasUpdate: false) }
+    }
+    func release() {
+        released = true
+        continuation?.resume()
+        continuation = nil
+    }
+
+    func waitUntilCalled() async {
+        while calls == 0 { await Task.yield() }
+    }
+}
+
 private final class InstallGate: @unchecked Sendable {
     var blockCursor = true
 }
@@ -216,11 +242,13 @@ private func cloudReferenceAsset(_ reference: ExternalReference, slug: String = 
         let source = home.appendingPathComponent("source"); let package = try samplePackage(source)
         let summary = ExternalSkillSummary(externalId: "1", slug: "sample-skill", name: "sample-skill", title: "Sample")
         let (searchStarted, searchContinuation) = AsyncStream<Void>.makeStream()
+        let (searchRelease, searchReleaseContinuation) = AsyncStream<Void>.makeStream()
         let (fetchStarted, fetchStartedContinuation) = AsyncStream<Void>.makeStream()
         let (fetchRelease, fetchReleaseContinuation) = AsyncStream<Void>.makeStream()
         var activities: [String: BackgroundActivityItem] = [:]
         let model = ExternalSourceBrowserModel(manifest: sampleManifest(), services: .init(search: { _ in
             searchContinuation.yield()
+            for await _ in searchRelease { break }
             return .init(page: 1, pageSize: 20, total: 1, hasMore: false, items: [summary])
         }, fetch: { summary in
             fetchStartedContinuation.yield()
@@ -232,6 +260,7 @@ private func cloudReferenceAsset(_ reference: ExternalReference, slug: String = 
         for await _ in searchStarted { break }
         #expect(activities.count == 1)
         #expect(activities.values.first?.stage == .checking)
+        searchReleaseContinuation.yield()
         await search.value
         #expect(activities.isEmpty)
 
@@ -304,6 +333,82 @@ private func cloudReferenceAsset(_ reference: ExternalReference, slug: String = 
         await oldRead.value
         #expect(reader.records.isEmpty)
         #expect(reader.integrity.isEmpty)
+    }
+
+    @Test func manualAndAutomaticExternalChecksDoNotOverlap() async throws {
+        let home = try temporaryPluginHome(); defer { try? FileManager.default.removeItem(at: home) }
+        let source = home.appendingPathComponent("source"); let package = try samplePackage(source)
+        let preview = ExternalSkillPreview(summary: .init(externalId: "1", slug: "sample-skill", name: "sample-skill", title: "Sample"),
+            package: package, directory: source)
+        let store = ManagedInstallationStore(directory: home.appendingPathComponent("state"))
+        let coordinator = ExternalInstallationCoordinator(services: .init(installer: .init(stateDirectory: store.directory), store: store))
+        let record = try #require(await coordinator.install(preview: preview, pluginID: "example-skills",
+            authorization: .init(home: home, product: .claude)))
+        let registry = PluginRegistryStore(directory: home.appendingPathComponent("registry"), credentials: InMemoryCredentialStore())
+        var pluginServices = PluginManagementServices(registry: registry, installer: PluginInstaller(registry: registry))
+        let registration = PluginRegistration(manifest: sampleManifest(capabilities: ["search", "fetch", "checkUpdates"]),
+            sourceSpec: .localDirectory(url: source, developmentLink: false),
+            resolvedRevision: nil, packageDigest: String(repeating: "a", count: 64), installedAt: Date(), enabled: true, config: [:], developmentDirectory: nil)
+        pluginServices.list = { [registration] in [registration] }
+        let blocking = BlockingUpdateProvider()
+        pluginServices.provider = { _ in blocking }
+        let plugins = PluginManagementModel(services: pluginServices); await plugins.refresh()
+
+        let automatic = Task { await coordinator.checkAutomaticUpdates(plugins: plugins) }
+        await blocking.waitUntilCalled()
+
+        // Both manual entries must be refused while the automatic round is in its
+        // non-busy gaps (record refresh, checkout sync, between records).
+        await coordinator.checkExternalUpdatesManually(plugins: plugins)
+        await coordinator.checkUpdate(record: record, provider: blocking,
+            manifest: sampleManifest(capabilities: ["search", "fetch", "checkUpdates"]))
+        #expect(await blocking.calls == 1)
+        #expect(coordinator.isCheckingUpdates)
+
+        await blocking.release()
+        await automatic.value
+        #expect(!coordinator.isCheckingUpdates)
+        #expect(!coordinator.isBusy)
+        #expect(await blocking.calls == 1, "Exactly one round may run")
+        #expect(coordinator.successStatus == nil, "The background round must not produce a success pill")
+    }
+
+    @Test func manualExternalCheckReportsHonestSummaryAndBackgroundStaysSilent() async throws {
+        let home = try temporaryPluginHome(); defer { try? FileManager.default.removeItem(at: home) }
+        let source = home.appendingPathComponent("source"); let package = try samplePackage(source)
+        let preview = ExternalSkillPreview(summary: .init(externalId: "1", slug: "sample-skill", name: "sample-skill", title: "Sample"),
+            package: package, directory: source)
+        let store = ManagedInstallationStore(directory: home.appendingPathComponent("state"))
+        let coordinator = ExternalInstallationCoordinator(services: .init(installer: .init(stateDirectory: store.directory), store: store))
+        let record = try #require(await coordinator.install(preview: preview, pluginID: "example-skills",
+            authorization: .init(home: home, product: .claude)))
+        let registry = PluginRegistryStore(directory: home.appendingPathComponent("registry"), credentials: InMemoryCredentialStore())
+        var pluginServices = PluginManagementServices(registry: registry, installer: PluginInstaller(registry: registry))
+        let registration = PluginRegistration(manifest: sampleManifest(capabilities: ["search", "fetch", "checkUpdates"]),
+            sourceSpec: .localDirectory(url: source, developmentLink: false),
+            resolvedRevision: nil, packageDigest: String(repeating: "a", count: 64), installedAt: Date(), enabled: true, config: [:], developmentDirectory: nil)
+        pluginServices.list = { [registration] in [registration] }
+        pluginServices.provider = { _ in FakeUpdatesProvider(hasUpdate: false) }
+        let plugins = PluginManagementModel(services: pluginServices); await plugins.refresh()
+
+        await coordinator.checkExternalUpdatesManually(plugins: plugins)
+        let manual = try #require(coordinator.successStatus)
+        #expect(manual.message == "检查完成：已是最新版本。")
+        coordinator.dismissSuccess(id: manual.id)
+        #expect(coordinator.successStatus == nil)
+        #expect(coordinator.status == "检查完成：已是最新版本。")
+
+        // The background round reuses the same path without refreshing a success pill.
+        await coordinator.checkAutomaticUpdates(plugins: plugins)
+        #expect(coordinator.successStatus == nil)
+
+        // An empty ledger states that there is nothing to check instead of "up to date".
+        let emptyHome = try temporaryPluginHome(); defer { try? FileManager.default.removeItem(at: emptyHome) }
+        let emptyStore = ManagedInstallationStore(directory: emptyHome.appendingPathComponent("state"))
+        let empty = ExternalInstallationCoordinator(services: .init(installer: .init(stateDirectory: emptyStore.directory), store: emptyStore))
+        await empty.checkExternalUpdatesManually(plugins: plugins)
+        #expect(empty.successStatus?.message == "没有可检查的外部来源安装。")
+        _ = record
     }
 
     @Test func trustCancellationDoesNotInstallAndSecretsStaySeparate() async throws {

@@ -21,6 +21,9 @@ public final class InstallationModel {
         didSet { waitingRevision &+= 1 }
     }
     public internal(set) var successStatus: TransientOperationStatus?
+    /// Persistent explanation for an update check that could not complete
+    /// (unreadable ledger, unresolved device identity). Never a transient result.
+    public internal(set) var checkIncompleteNotice: String?
     public internal(set) var failure: PresentedFailure?
     public internal(set) var semanticGapDiagnostics: [SemanticGapDiagnostic] = []
     public internal(set) var legacySubscriptionConflicts: [InstallationLegacySubscriptionConflict] = []
@@ -47,6 +50,8 @@ public final class InstallationModel {
     let managedStore: ManagedInstallationStore
     let installer: ManagedAssetInstaller
     let artifactTransport: any BoundedHTTPTransport
+    /// Shared settings for the automatic check cadence. Nil keeps the 30-second default.
+    @ObservationIgnored let checks: BackgroundCheckSettings?
     private var recordReadID = 0
     var isChecking = false
     private var successSequence = 0
@@ -58,10 +63,12 @@ public final class InstallationModel {
 
     public init(session: SessionModel, stateDirectory: URL? = nil,
                 homeDirectory: URL = FileManager.default.homeDirectoryForCurrentUser,
-                artifactTransport: (any BoundedHTTPTransport)? = nil) {
+                artifactTransport: (any BoundedHTTPTransport)? = nil,
+                checks: BackgroundCheckSettings? = nil) {
         let directory = stateDirectory ?? FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
             .appendingPathComponent("AgentHub/managed-installations", isDirectory: true)
         self.session = session; self.stateDirectory = directory; self.homeDirectory = homeDirectory
+        self.checks = checks
         workflowStore = InstallationWorkflowStore(directory: directory)
         invocationRepairStore = InvocationRepairStore(directory: directory)
         managedStore = ManagedInstallationStore(directory: directory)
@@ -86,7 +93,7 @@ public final class InstallationModel {
     }
     public func invalidateAccountScope() {
         cancelReadsOrOperations(); records = []; recordStatuses = [:]; localStates = [:]
-        phase = .idle; status = ""; failure = nil; waitingStatus = nil; successStatus = nil; resolvedDeviceID = nil
+        phase = .idle; status = ""; failure = nil; waitingStatus = nil; successStatus = nil; checkIncompleteNotice = nil; resolvedDeviceID = nil
     }
 
     public func dismissSuccess(id: Int) {
@@ -175,6 +182,7 @@ public final class InstallationModel {
         var completedCheck = false
         isChecking = true
         status = "正在检查本机安装记录和云端更新"
+        checkIncompleteNotice = nil
         if reportSuccess { successSequence += 1; successStatus = nil; waitingStatus = nil; failure = nil }
         defer {
             if generation == revision {
@@ -196,10 +204,12 @@ public final class InstallationModel {
         guard session.sessionEpoch == epoch, generation == revision else { return }
         guard failure?.code != "LOCAL_RECORD_UNAVAILABLE" else {
             status = "安装记录读取失败，更新检查未完成。"
+            checkIncompleteNotice = status
             return
         }
         guard let deviceID = session.thisDeviceID ?? resolvedDeviceID else {
             status = "无法确认此 Mac 的安装身份，更新检查未完成。"
+            checkIncompleteNotice = status
             return
         }
         let identity = ManagedInstallationIdentity(serviceURL: service, accountID: accountID, deviceID: deviceID)
@@ -304,9 +314,22 @@ public final class InstallationModel {
         await refreshRecords()
         while !Task.isCancelled {
             await checkForUpdates()
-            do { try await session.runtime.sleep(.seconds(30)) } catch { return }
+            do {
+                try await BackgroundCheckWaits.wait(
+                    intervalSeconds: { checks?.cloudInstallationSeconds ?? Self.defaultCloudCheckSeconds },
+                    sleep: { seconds in try await session.runtime.sleep(.seconds(seconds)) }
+                )
+            } catch { return }
         }
     }
+
+    /// Wait between automatic rounds, in seconds. The shared settings object is
+    /// re-read on every step so runtime edits apply without a restart.
+    public var automaticCheckIntervalSeconds: Int {
+        checks?.cloudInstallationSeconds ?? Self.defaultCloudCheckSeconds
+    }
+
+    public static let defaultCloudCheckSeconds = 30
 
     public func setAutomaticUpdates(recordID: String, enabled: Bool) async {
         guard !isBusy, let record = records.first(where: { $0.id == recordID }), canManage(record: record),

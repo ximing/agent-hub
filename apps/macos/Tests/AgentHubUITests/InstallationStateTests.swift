@@ -76,10 +76,12 @@ final class InstallationStateTests: XCTestCase {
         await test.model.checkForUpdates(reportSuccess: true)
         XCTAssertNil(test.model.successStatus)
         XCTAssertEqual(test.model.status, "无法确认此 Mac 的安装身份，更新检查未完成。")
+        XCTAssertEqual(test.model.checkIncompleteNotice, "无法确认此 Mac 的安装身份，更新检查未完成。")
 
         test.model.resolvedDeviceID = ModelTestIDs.device
         await test.model.checkForUpdates(reportSuccess: true)
         XCTAssertEqual(test.model.successStatus?.message, "已是最新版本。")
+        XCTAssertNil(test.model.checkIncompleteNotice, "A completed check must clear its unfinished explanation")
     }
 
     func testManualCheckReportsModifiedInstallationAsSkippedInsteadOfLatest() async throws {

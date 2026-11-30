@@ -29,6 +29,9 @@ public final class ExternalInstallationCoordinator {
     public private(set) var integrity: [String: ManagedInstallationStatus] = [:]
     public private(set) var updates: [String: Bool] = [:]
     public private(set) var isBusy = false
+    /// Spans the whole external update check, including the record refresh and
+    /// marketplace checkout gaps that do not raise `isBusy`. Manual checks wait for it.
+    public private(set) var isCheckingUpdates = false
     public private(set) var failure: PresentedFailure?
     public private(set) var status = ""
     public private(set) var waitingStatus: String?
@@ -42,6 +45,12 @@ public final class ExternalInstallationCoordinator {
     public let services: ExternalInstallationServices
     public let metadataSync: ExternalReferenceSyncModel
     public let checkouts: LocalExternalSkillCheckoutStore?
+    /// Shared settings for the automatic check cadence. Nil keeps the 60-second default.
+    public let checkSettings: BackgroundCheckSettings?
+    /// Injectable wait so tests can drive the inter-round delay without real time.
+    @ObservationIgnored public var checkSleep: @Sendable (Int) async throws -> Void = { seconds in
+        try await Task.sleep(for: .seconds(seconds))
+    }
     private var activitySequence = 0
     private var checkoutActivitySequence = 0
     private var successSequence = 0
@@ -75,8 +84,9 @@ public final class ExternalInstallationCoordinator {
         rememberCheckout(preview: preview, pluginID: pluginID)
     }
     public init(services: ExternalInstallationServices, metadataSync: ExternalReferenceSyncModel? = nil,
-                checkouts: LocalExternalSkillCheckoutStore? = nil) {
+                checkouts: LocalExternalSkillCheckoutStore? = nil, checkSettings: BackgroundCheckSettings? = nil) {
         self.services = services; self.metadataSync = metadataSync ?? ExternalReferenceSyncModel(); self.checkouts = checkouts
+        self.checkSettings = checkSettings
     }
 
     public func refresh() async {
@@ -227,24 +237,37 @@ public final class ExternalInstallationCoordinator {
     }
     public func checkUpdate(record: ManagedInstallationRecord, provider: any SkillSourceProvider, manifest: PluginManifest,
                             reportsSuccess: Bool = true) async {
-        guard !isBusy, case .externalPlugin(_, let id, let name, _, let version, let digest) = record.origin else { return }
+        guard !isBusy, !isCheckingUpdates, case .externalPlugin(_, let id, let name, _, let version, let digest) = record.origin else { return }
+        await performUpdateCheck(record: record, externalID: id, name: name, version: version, digest: digest,
+            provider: provider, manifest: manifest, reportsSuccess: reportsSuccess)
+    }
+
+    /// Performs one per-record update check. Raises `isBusy` itself, so it keeps
+    /// its own protection inside a running automatic round without touching
+    /// `isCheckingUpdates`.
+    @discardableResult
+    private func performUpdateCheck(record: ManagedInstallationRecord, externalID: String, name: String,
+                                    version: String?, digest: String, provider: any SkillSourceProvider,
+                                    manifest: PluginManifest, reportsSuccess: Bool) async -> Bool {
         let activityID = beginActivity(title: "检查外部 Skill 更新", detail: "正在检查 \(record.assetName)", stage: .checking, clearsFailure: reportsSuccess)
         defer { endActivity(activityID) }
         do {
             if manifest.capabilities.contains("checkUpdates") {
-                let values = try await provider.checkUpdates([.init(externalId: id, externalName: name, upstreamVersion: version)])
-                guard let update = values.first(where: { $0.externalId == id }) else { throw PluginError(code: "INVALID_RESPONSE", message: "来源没有返回此 Skill 的更新状态。") }
+                let values = try await provider.checkUpdates([.init(externalId: externalID, externalName: name, upstreamVersion: version)])
+                guard let update = values.first(where: { $0.externalId == externalID }) else { throw PluginError(code: "INVALID_RESPONSE", message: "来源没有返回此 Skill 的更新状态。") }
                 updates[record.id] = update.hasUpdate
             } else {
                 updateActivity(activityID, detail: "正在获取并比对 \(record.assetName)", stage: .downloading)
-                let fetched = try await services.fetchPreview(manifest.id, .init(externalId: id, slug: record.slug, name: name, title: record.assetName), provider)
+                let fetched = try await services.fetchPreview(manifest.id, .init(externalId: externalID, slug: record.slug, name: name, title: record.assetName), provider)
                 defer { fetched.cleanup() }
                 updates[record.id] = fetched.digest != digest
             }
             let message = updates[record.id] == true ? "上游有新版本。" : "已是最新版本。"
             if reportsSuccess { showSuccess(message) } else { waitingStatus = nil; status = message }
+            return true
         } catch {
             if reportsSuccess || failure == nil { presentFailure(error, fallbackStatus: "未能检查这个 Skill 的更新。") }
+            return false
         }
     }
     public func uninstall(_ record: ManagedInstallationRecord) async {
@@ -271,28 +294,62 @@ public final class ExternalInstallationCoordinator {
         } catch { presentFailure(error, fallbackStatus: "自动更新设置未保存。") }
     }
     public func checkAutomaticUpdates(plugins: PluginManagementModel) async {
-        guard !isBusy, !metadataSync.isSyncing else { return }
+        guard !isBusy, !isCheckingUpdates, !metadataSync.isSyncing else { return }
+        await runExternalUpdateCheck(plugins: plugins, reportSuccess: false)
+    }
+
+    /// Manual external check. Same formal path as the background round; produces a
+    /// short-lived honest completion summary. Background rounds never show one.
+    public func checkExternalUpdatesManually(plugins: PluginManagementModel) async {
+        guard !isBusy, !isCheckingUpdates, !metadataSync.isSyncing else { return }
+        await runExternalUpdateCheck(plugins: plugins, reportSuccess: true)
+    }
+
+    private func runExternalUpdateCheck(plugins: PluginManagementModel, reportSuccess: Bool) async {
+        isCheckingUpdates = true
         automaticUpdateSequence += 1
         let activityID = automaticUpdateSequence
         automaticUpdateActivity = .init(id: "external-automatic-updates", title: "外部来源自动更新", detail: "正在检查外部 Skill", stage: .checking)
         defer {
-            if automaticUpdateSequence == activityID { automaticUpdateActivity = nil }
+            if automaticUpdateSequence == activityID {
+                automaticUpdateActivity = nil
+                isCheckingUpdates = false
+            }
         }
+        var checkedCount = 0
+        var updatedCount = 0
+        var failedCount = 0
+        var skippedCount = 0
+        var missingPluginCount = 0
         await refresh()
         await syncMarketplaceCheckouts(plugins: plugins)
         var seenCentralEntities = Set<String>()
         for record in records where record.automaticUpdates && mayManage(record) {
             if let key = record.centralEntityKey, !seenCentralEntities.insert(key).inserted { continue }
             guard integrity[record.id] == .intact else {
+                skippedCount += 1
                 if integrity[record.id] == .modified { status = "本机有修改，未覆盖。" }
                 continue
             }
-            guard let id = record.externalPluginID, let plugin = plugins.searchablePlugins.first(where: { $0.id == id }) else { continue }
+            guard let id = record.externalPluginID, let plugin = plugins.searchablePlugins.first(where: { $0.id == id }) else {
+                missingPluginCount += 1
+                continue
+            }
             do {
                 let provider = try await plugins.services.provider(id)
-                await checkUpdate(record: record, provider: provider, manifest: plugin.manifest, reportsSuccess: false)
+                guard case .externalPlugin(_, let externalID, let name, _, let version, let digest) = record.origin else { continue }
+                if automaticUpdateSequence == activityID {
+                    automaticUpdateActivity?.detail = "正在检查 \(record.assetName)"
+                    automaticUpdateActivity?.stage = .checking
+                }
+                let checked = await performUpdateCheck(record: record, externalID: externalID, name: name, version: version,
+                    digest: digest, provider: provider, manifest: plugin.manifest, reportsSuccess: false)
+                guard checked else {
+                    failedCount += 1
+                    continue
+                }
+                checkedCount += 1
                 guard updates[record.id] == true, !isBusy, mayManage(record) else { continue }
-                guard case .externalPlugin(_, let externalID, let name, _, _, _) = record.origin else { continue }
                 if automaticUpdateSequence == activityID {
                     automaticUpdateActivity?.detail = "正在获取 \(record.assetName) 的更新包"
                     automaticUpdateActivity?.stage = .downloading
@@ -302,19 +359,48 @@ public final class ExternalInstallationCoordinator {
                 guard !Task.isCancelled, mayManage(record), records.first(where: { $0.id == record.id })?.automaticUpdates == true else { continue }
                 let authorization = try Self.authorization(record)
                 if let updated = await install(preview: preview, pluginID: id, authorization: authorization, existing: record, reportsSuccess: false) {
+                    updatedCount += 1
                     await metadataSync.syncUpdateIfSelected(record: updated, preview: preview, manifest: plugin.manifest)
+                } else {
+                    failedCount += 1
                 }
             } catch {
+                failedCount += 1
                 if failure == nil { presentFailure(error, fallbackStatus: "后台更新尚未完成；已安装版本保留。") }
             }
         }
+        guard reportSuccess else { return }
+        var parts: [String] = []
+        if updatedCount > 0 {
+            parts.append("已更新 \(updatedCount) 项")
+        } else if checkedCount > 0, failedCount == 0 {
+            parts.append("已是最新版本")
+        }
+        if skippedCount > 0 { parts.append("\(skippedCount) 项因本机状态未检查") }
+        if missingPluginCount > 0 { parts.append("\(missingPluginCount) 项缺少来源插件") }
+        if failedCount > 0 { parts.append("\(failedCount) 项检查或更新失败") }
+        if failure != nil || waitingStatus != nil { return }
+        showSuccess(parts.isEmpty ? "没有可检查的外部来源安装。" : "检查完成：" + parts.joined(separator: "，") + "。")
     }
     public func runAutomaticUpdates(plugins: PluginManagementModel) async {
         while !Task.isCancelled {
             await checkAutomaticUpdates(plugins: plugins)
-            do { try await Task.sleep(for: .seconds(60)) } catch { return }
+            do {
+                try await BackgroundCheckWaits.wait(
+                    intervalSeconds: { checkSettings?.externalSourceSeconds ?? Self.defaultExternalCheckSeconds },
+                    sleep: { seconds in try await checkSleep(seconds) }
+                )
+            } catch { return }
         }
     }
+
+    /// Wait between automatic rounds, in seconds. The shared settings object is
+    /// re-read on every step so runtime edits apply without a restart.
+    public var automaticCheckIntervalSeconds: Int {
+        checkSettings?.externalSourceSeconds ?? Self.defaultExternalCheckSeconds
+    }
+
+    public static let defaultExternalCheckSeconds = 60
     /// Refreshes `~/.agent-hub/external` for imported marketplace skills.
     /// Agent directories stay on their own automatic-update rule.
     private func syncMarketplaceCheckouts(plugins: PluginManagementModel) async {

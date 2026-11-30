@@ -1995,6 +1995,8 @@ public final class AppModel {
     public private(set) var activity: ActivityModel
     /// Live activities owned by source-browser views, keyed by their operation identity.
     public internal(set) var externalSourceActivities: [String: BackgroundActivityItem] = [:]
+    /// Shared automatic-check frequency settings for installations and external sources.
+    public let checkSettings: BackgroundCheckSettings
     public var focus: HubFocusTarget?
     public private(set) var focusToken = 0
     private let githubTokenStore: any GitHubTokenStoring
@@ -2002,8 +2004,10 @@ public final class AppModel {
     public init(runtime: RuntimeDependencies = .live, credentials: SessionCredentialConfiguration? = nil,
                 installationStore: LocalInstallationStore? = nil,
                 githubTokenStore: any GitHubTokenStoring = InMemoryGitHubTokenStore(),
+                checkSettings: BackgroundCheckSettings = .standard,
                 makeClient: @escaping @MainActor (String?) -> any HubAPI) {
         self.githubTokenStore = githubTokenStore
+        self.checkSettings = checkSettings
         let session = SessionModel(runtime: runtime, credentials: credentials, installationStore: installationStore, makeClient: makeClient)
         self.session = session
         let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("AgentHub")
@@ -2014,7 +2018,8 @@ public final class AppModel {
         externalInstallations = ExternalInstallationCoordinator(
             services: .init(installer: .init(stateDirectory: managedDirectory), store: managedStore),
             metadataSync: .persistent(store: managedStore),
-            checkouts: LocalExternalSkillCheckoutStore(home: URL(fileURLWithPath: NSHomeDirectory(), isDirectory: true)))
+            checkouts: LocalExternalSkillCheckoutStore(home: URL(fileURLWithPath: NSHomeDirectory(), isDirectory: true)),
+            checkSettings: checkSettings)
         externalInstallations.metadataSync.contextProvider = { [weak session] in
             guard let session, session.authenticated, let api = session.api,
                   let account = session.accountID, let service = session.rememberedServiceURL else { return nil }
@@ -2036,7 +2041,7 @@ public final class AppModel {
         prompt = PromptDraftModel(session: session, activity: activity)
         revisions = RevisionListModel(session: session, activity: activity)
         binding = BindingModel(session: session, activity: activity)
-        installations = InstallationModel(session: session)
+        installations = InstallationModel(session: session, checks: checkSettings)
         githubSync = GitHubSkillSyncModel(session: session, activity: activity, importer: sharedImporter, tokenStore: githubTokenStore)
         skillCheckouts = LocalSkillCheckoutModel(session: session)
         bindingManagement = BindingManagementModel(session: session)
