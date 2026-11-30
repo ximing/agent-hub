@@ -15,8 +15,19 @@ public actor ManagedInstallationStore {
         defer { lock.release() }
         var body = try files.load()
         guard let index = body.records.firstIndex(where: { $0.id == id && $0.identity == identity }) else { throw ManagedInstallationError.ownershipMismatch }
-        body.records[index].automaticUpdates = enabled
+        let peers = body.records.filter { $0.id != id && $0.centralEntityKey != nil && $0.centralEntityKey == body.records[index].centralEntityKey }
+        try retargetContentChannel(&body.records[index], peers: peers, enabled: enabled)
         try files.save(body)
+    }
+    /// Converts ledger-owned legacy directories into central entities. Does not scan the rest of the home directory.
+    /// A missing ledger is left missing; refresh must not create state just to look.
+    public func migrateOwnedEntries() throws {
+        let ledger = directory.appendingPathComponent(ManagedRecordFiles.fileName)
+        guard FileManager.default.fileExists(atPath: ledger.path) else { return }
+        let files = ManagedRecordFiles(directory: directory), lock = try files.lock()
+        defer { lock.release() }
+        var body = try files.load()
+        if try migrateLegacyInstallationRecords(&body, files: files) { try files.save(body) }
     }
     public func markReceiptDelivered(id: String, identity: ManagedInstallationIdentity, planID: String) throws {
         let files = ManagedRecordFiles(directory: directory), lock = try files.lock()
@@ -55,6 +66,8 @@ struct ManagedRecordBody: Codable {
 struct ManagedPendingRemoval: Codable {
     let record: ManagedInstallationRecord
     let capturedName: String
+    /// Unlink the Agent entry only. The central directory is retired only when nothing else references it.
+    var removesLink: Bool? = nil
 }
 
 struct ManagedPendingInstallation: Codable {
@@ -64,6 +77,8 @@ struct ManagedPendingInstallation: Codable {
     var backendAttemptID: String?
     var phase: String
     var manifestReferenceWasPresent: Bool? = nil
+    /// Set when a legacy real directory must be moved aside before the entry becomes a symlink.
+    var legacyCapturedName: String? = nil
 }
 
 struct ManagedRecordFiles {
@@ -74,7 +89,7 @@ struct ManagedRecordFiles {
         do { root = try ManagedDirectory(url: directory, create: false) }
         catch ManagedInstallationError.missingTarget { return ManagedRecordBody() }
         guard let data = try root.read(Self.fileName, limit: 16_777_216) else { return ManagedRecordBody() }
-        guard var body = try? JSONDecoder().decode(ManagedRecordBody.self, from: data), [1, 2].contains(body.schemaVersion),
+        guard var body = try? JSONDecoder().decode(ManagedRecordBody.self, from: data), [1, 2, 3].contains(body.schemaVersion),
               Set(body.records.map(\.id)).count == body.records.count,
               Set(body.pending.filter { $0.phase != "abandoned" }.map { $0.draft.id }).count == body.pending.filter({ $0.phase != "abandoned" }).count else { throw ManagedInstallationError.corruptState }
         for record in body.records { try validateManagedRecord(record) }
@@ -88,12 +103,12 @@ struct ManagedRecordFiles {
         }
         for index in body.records.indices { body.records[index].persistedOrigin = body.records[index].origin }
         for index in body.pending.indices { body.pending[index].draft.persistedOrigin = body.pending[index].draft.origin }
-        body.schemaVersion = 2
+        body.schemaVersion = 3
         return body
     }
     func save(_ body: ManagedRecordBody) throws {
         var body = body
-        body.schemaVersion = 2
+        body.schemaVersion = 3
         for index in body.records.indices { body.records[index].persistedOrigin = body.records[index].origin }
         for index in body.pending.indices { body.pending[index].draft.persistedOrigin = body.pending[index].draft.origin }
         let root = try ManagedDirectory(url: directory, create: true)
@@ -111,17 +126,23 @@ func validateManagedIdentity(_ identity: ManagedInstallationIdentity) throws {
 
 func validateManagedRecord(_ record: ManagedInstallationRecord, pending: Bool = false) throws {
     try validateManagedIdentity(record.identity)
-    let authorization = try ManagedInstallationAuthorization(home: record.homeDirectory, product: record.product,
-        projectDirectory: record.projectDirectory, configurationRoot: record.configurationRoot)
+    let authorization = try record.authorization()
+    let centralURL = record.centralEntityKey.map { centralSkillsRoot(record.homeDirectory).appendingPathComponent($0, isDirectory: true) }
     guard record.rootURL.path == authorization.rootURL.path, record.logicalRoot == authorization.logicalRoot,
           record.entityURL.path == authorization.rootURL.appendingPathComponent(record.slug).path,
           managedSlug(record.slug), !record.id.isEmpty, Id.isValid(record.assetID), Id.isValid(record.revisionID),
           Sha256Hex.isValid(record.outputDigest), !record.fileHashes.isEmpty,
           record.fileHashes.allSatisfy({ !unsafeRelative($0.key) && $0.key.split(separator: "/").allSatisfy { $0 != "." } && Sha256Hex.isValid($0.value) }),
-          pending || (record.filesystemIdentity.kind == .directory && Set(record.fileIdentities.keys) == Set(record.fileHashes.keys)) else {
+          pending || (record.filesystemIdentity.kind == .directory && Set(record.fileIdentities.keys) == Set(record.fileHashes.keys)),
+          record.centralEntityKey == nil || (centralSkillKeyIsValid(record.centralEntityKey!) && record.centralEntityURL?.path == managedCanonicalURL(centralURL!).path
+            && (record.linkTarget == record.centralEntityURL?.path || (record.origin == .hubCheckout && record.linkTarget == record.checkoutAlias.path)) && CentralSkillChannel.parse(record.contentChannel) != nil
+            && (pending || record.entryIdentity?.kind == .symlink)) else {
         throw ManagedInstallationError.corruptState
     }
     switch record.origin {
+    case .hubCheckout:
+        guard record.bindingID == nil, !record.receiptPending, record.planID.isEmpty, record.operationID.isEmpty,
+              record.attemptID.isEmpty else { throw ManagedInstallationError.corruptState }
     case .hubRevision(let asset, let revision, let binding, let plan, let operation, let attempt, let owners, let group):
         guard asset == record.assetID, revision == record.revisionID, binding == record.bindingID, plan == record.planID,
               operation == record.operationID, attempt == record.attemptID, owners == record.ownerSetDigest, group == record.targetGroupID else { throw ManagedInstallationError.corruptState }

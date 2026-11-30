@@ -16,13 +16,15 @@ final class LocalExternalSkillInstallerTests: XCTestCase, @unchecked Sendable {
         try FileManager.default.setAttributes([.posixPermissions: executable ? 0o700 : 0o600], ofItemAtPath: url.path)
     }
     private func request(_ root: URL, product: LocalAgentProduct = .claude, project: Bool = false,
-                         existing: ManagedInstallationRecord? = nil, body: String = "first", slug: String = "review") throws -> LocalExternalSkillInstallRequest {
+                         existing: ManagedInstallationRecord? = nil, body: String = "first", slug: String = "review",
+                         replace: ManagedSkillReplacePolicy = .preserveUnmanaged) throws -> LocalExternalSkillInstallRequest {
         let source = root.appendingPathComponent("source-directory-has-another-name")
         try write("---\nname: \(slug)\ndescription: Example external skill\n---\n\(body)\n", source.appendingPathComponent("SKILL.md"))
         try write("#!/bin/sh\necho example\n", source.appendingPathComponent("scripts/check.sh"), executable: true)
         return LocalExternalSkillInstallRequest(pluginID: "example-skills", externalID: "external-123", externalName: "review", title: "Review",
             sourceDirectory: source, authorization: try ManagedInstallationAuthorization(home: root.appendingPathComponent("home"), product: product,
-                projectDirectory: project ? root.appendingPathComponent("project") : nil), existingInstallationID: existing?.id)
+                projectDirectory: project ? root.appendingPathComponent("project") : nil), existingInstallationID: existing?.id,
+            replacePolicy: replace)
     }
     func testOfflineInstallUpdateAndUninstallForEveryProductAndScope() async throws {
         for product in LocalAgentProduct.allCases {
@@ -141,7 +143,7 @@ final class LocalExternalSkillInstallerTests: XCTestCase, @unchecked Sendable {
             operationID: "legacy-operation", attemptID: "legacy-attempt", ownerSetDigest: String(repeating: "d", count: 64), targetGroupID: "legacy-group"))
         try await store.setAutomaticUpdates(id: first.id, identity: first.identity, enabled: false)
         let saved = try JSONSerialization.jsonObject(with: Data(contentsOf: state.appendingPathComponent(ManagedRecordFiles.fileName))) as! [String: Any]
-        XCTAssertEqual(saved["schemaVersion"] as? Int, 2)
+        XCTAssertEqual(saved["schemaVersion"] as? Int, 3)
         let migrated = try XCTUnwrap((saved["records"] as? [[String: Any]])?.first)
         XCTAssertNotNil(migrated["origin"])
         var expected = first; expected.automaticUpdates = false
@@ -164,5 +166,93 @@ final class LocalExternalSkillInstallerTests: XCTestCase, @unchecked Sendable {
         try binaryBytes.write(to: installedSig)
         try await installer.uninstall(id: installed.id, authorization: input.authorization)
         XCTAssertFalse(FileManager.default.fileExists(atPath: installed.entityURL.path))
+    }
+    func testTwoExternalAgentsShareOneEntityAndUninstallKeepsTheOther() async throws {
+        let root = try temporary(), state = root.appendingPathComponent("state"), installer = LocalExternalSkillInstaller(stateDirectory: state)
+        let claude = try await installer.apply(request(root, product: .claude))
+        let codex = try await installer.apply(request(root, product: .codex))
+        XCTAssertEqual(claude.centralEntityKey, codex.centralEntityKey)
+        XCTAssertEqual(try linkTarget(claude.entityURL), try linkTarget(codex.entityURL))
+        let updated = try await installer.apply(request(root, product: .claude, existing: claude, body: "second"))
+        XCTAssertEqual(try String(contentsOf: codex.entityURL.appendingPathComponent("SKILL.md"), encoding: .utf8).contains("second"), true)
+        let follow = externalSkillAddress(pluginID: "example-skills", externalID: "external-123", channel: .follow)
+        XCTAssertEqual(claude.centralEntityKey, follow.key)
+        XCTAssertNotEqual(updated.outputDigest, claude.outputDigest)
+        XCTAssertEqual(updated.centralEntityKey, claude.centralEntityKey)
+        try await installer.uninstall(id: claude.id, authorization: try ManagedInstallationAuthorization(home: root.appendingPathComponent("home"), product: .claude))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: claude.entityURL.path))
+        XCTAssertTrue(try String(contentsOf: codex.entityURL.appendingPathComponent("SKILL.md"), encoding: .utf8).contains("second"))
+        let again = try await installer.apply(request(root, product: .codex, existing: codex, body: "second"))
+        XCTAssertEqual(again.id, codex.id)
+        XCTAssertEqual(try linkTarget(again.entityURL), try linkTarget(codex.entityURL))
+    }
+    func testExplicitReplaceOverwritesSelectedRealDirectoryAndBackgroundDoesNot() async throws {
+        let root = try temporary(), state = root.appendingPathComponent("state"), installer = LocalExternalSkillInstaller(stateDirectory: state)
+        let input = try request(root, body: "package")
+        let review = input.authorization.rootURL.appendingPathComponent("review")
+        let sibling = input.authorization.rootURL.appendingPathComponent("other-skill/SKILL.md")
+        try write("local edit", review.appendingPathComponent("SKILL.md"))
+        try write("keep me", sibling)
+        let outside = root.appendingPathComponent("outside")
+        try write("secret", outside.appendingPathComponent("SKILL.md"))
+        try FileManager.default.createSymbolicLink(at: input.authorization.rootURL.appendingPathComponent("linked"), withDestinationURL: outside)
+        try await installer.migrateOwnedEntries()
+        do { _ = try await installer.apply(input); XCTFail() }
+        catch let error as ManagedInstallationError { XCTAssertEqual(error, .unownedTarget) }
+        XCTAssertEqual(try String(contentsOf: review.appendingPathComponent("SKILL.md"), encoding: .utf8), "local edit")
+        let replaced = try await installer.apply(request(root, body: "package", replace: .replaceSelectedDirectory))
+        XCTAssertEqual(try linkTarget(replaced.entityURL), try XCTUnwrap(replaced.centralEntityURL).path)
+        XCTAssertTrue(try String(contentsOf: replaced.entityURL.appendingPathComponent("SKILL.md"), encoding: .utf8).contains("package"))
+        XCTAssertEqual(try String(contentsOf: sibling, encoding: .utf8), "keep me")
+        XCTAssertEqual(try String(contentsOf: outside.appendingPathComponent("SKILL.md"), encoding: .utf8), "secret")
+        var linked = stat()
+        XCTAssertEqual(lstat(input.authorization.rootURL.appendingPathComponent("linked").path, &linked), 0)
+        XCTAssertEqual(linked.st_mode & S_IFMT, S_IFLNK)
+
+        let linkRoot = try temporary(), linkInstaller = LocalExternalSkillInstaller(stateDirectory: linkRoot.appendingPathComponent("state"))
+        let linkInput = try request(linkRoot, slug: "linked", replace: .replaceSelectedDirectory)
+        let linkOutside = linkRoot.appendingPathComponent("outside")
+        try write("secret", linkOutside.appendingPathComponent("SKILL.md"))
+        try FileManager.default.createDirectory(at: linkInput.authorization.rootURL, withIntermediateDirectories: true)
+        try FileManager.default.createSymbolicLink(at: linkInput.authorization.rootURL.appendingPathComponent("linked"), withDestinationURL: linkOutside)
+        do { _ = try await linkInstaller.apply(linkInput); XCTFail() }
+        catch let error as ManagedInstallationError { XCTAssertEqual(error, .unownedTarget) }
+        XCTAssertEqual(try String(contentsOf: linkOutside.appendingPathComponent("SKILL.md"), encoding: .utf8), "secret")
+
+        let legacyRoot = try temporary(), legacyState = legacyRoot.appendingPathComponent("state")
+        let legacyInstaller = LocalExternalSkillInstaller(stateDirectory: legacyState)
+        let legacy = try await legacyInstaller.apply(request(legacyRoot, body: "recorded"))
+        let central = try XCTUnwrap(legacy.centralEntityURL)
+        try FileManager.default.removeItem(at: legacy.entityURL)
+        try FileManager.default.moveItem(at: central, to: legacy.entityURL)
+        let ledger = legacyState.appendingPathComponent(ManagedRecordFiles.fileName)
+        var object = try JSONSerialization.jsonObject(with: Data(contentsOf: ledger)) as! [String: Any]
+        var records = object["records"] as! [[String: Any]]
+        for index in records.indices {
+            for key in ["centralEntityKey", "centralEntityURL", "entryIdentity", "linkTarget", "contentChannel", "migrationSourceID"] {
+                records[index].removeValue(forKey: key)
+            }
+        }
+        object["records"] = records
+        try JSONSerialization.data(withJSONObject: object).write(to: ledger)
+        try write("user changed", legacy.entityURL.appendingPathComponent("SKILL.md"))
+        try await legacyInstaller.migrateOwnedEntries()
+        let storedRecords = try await ManagedInstallationStore(directory: legacyState).records()
+        let stored = try XCTUnwrap(storedRecords.first)
+        XCTAssertNil(stored.centralEntityKey)
+        do { _ = try await legacyInstaller.apply(request(legacyRoot, existing: stored, body: "fresh")); XCTFail() }
+        catch let error as ManagedInstallationError { XCTAssertEqual(error, .modifiedTarget) }
+        XCTAssertEqual(try String(contentsOf: legacy.entityURL.appendingPathComponent("SKILL.md"), encoding: .utf8), "user changed")
+        let forced = try await legacyInstaller.apply(request(legacyRoot, existing: stored, body: "fresh", replace: .replaceSelectedDirectory))
+        XCTAssertEqual(forced.centralEntityKey, externalSkillAddress(pluginID: "example-skills", externalID: "external-123", channel: .follow).key)
+        XCTAssertEqual(try linkTarget(forced.entityURL), try XCTUnwrap(forced.centralEntityURL).path)
+        XCTAssertTrue(try String(contentsOf: forced.entityURL.appendingPathComponent("SKILL.md"), encoding: .utf8).contains("fresh"))
+        XCTAssertFalse(try String(contentsOf: forced.entityURL.appendingPathComponent("SKILL.md"), encoding: .utf8).contains("user changed"))
+    }
+    private func linkTarget(_ url: URL) throws -> String {
+        var info = stat()
+        XCTAssertEqual(lstat(url.path, &info), 0)
+        XCTAssertEqual(info.st_mode & S_IFMT, S_IFLNK)
+        return try FileManager.default.destinationOfSymbolicLink(atPath: url.path)
     }
 }

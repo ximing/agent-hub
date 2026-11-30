@@ -14,14 +14,16 @@ public struct LocalExternalSkillInstallRequest: Sendable {
     public let existingInstallationID: String?
     public let automaticUpdates: Bool
     public let access: LocalInstallationAccess?
+    public let replacePolicy: ManagedSkillReplacePolicy
     public init(identity: ManagedInstallationIdentity = .localOnly, pluginID: String, externalID: String,
                 externalName: String, hubAssetID: String? = nil, upstreamVersion: String? = nil, title: String,
                 sourceDirectory: URL, authorization: ManagedInstallationAuthorization,
-                existingInstallationID: String? = nil, automaticUpdates: Bool = true, access: LocalInstallationAccess? = nil) {
+                existingInstallationID: String? = nil, automaticUpdates: Bool = true, access: LocalInstallationAccess? = nil,
+                replacePolicy: ManagedSkillReplacePolicy = .preserveUnmanaged) {
         self.identity = identity; self.pluginID = pluginID; self.externalID = externalID; self.externalName = externalName
         self.hubAssetID = hubAssetID; self.upstreamVersion = upstreamVersion; self.title = title; self.sourceDirectory = sourceDirectory
         self.authorization = authorization; self.existingInstallationID = existingInstallationID
-        self.automaticUpdates = automaticUpdates; self.access = access
+        self.automaticUpdates = automaticUpdates; self.access = access; self.replacePolicy = replacePolicy
     }
 }
 
@@ -61,7 +63,7 @@ public actor LocalExternalSkillInstaller {
         var input = ManagedDirectoryRequest(external: request, slug: slug, digest: digest,
             executablePaths: Set(package.files.filter(\.executable).map(\.relativePath)))
         let preflight = try await engine.preflight(authorization: request.authorization, slug: slug, identity: request.identity,
-            existingInstallationID: request.existingInstallationID, access: request.access)
+            existingInstallationID: request.existingInstallationID, access: request.access, replacePolicy: request.replacePolicy)
         if input.existingInstallationID == nil { input.existingInstallationID = preflight.recoveredInstallationID }
         return try await engine.commit(input, bytes: bytes, hashes: hashes)
     }
@@ -73,6 +75,9 @@ public actor LocalExternalSkillInstaller {
     public func uninstall(id: String, identity: ManagedInstallationIdentity = .localOnly,
                           authorization: ManagedInstallationAuthorization, access: LocalInstallationAccess? = nil) async throws {
         try await engine.uninstallExternal(id: id, identity: identity, authorization: authorization, access: access)
+    }
+    public func migrateOwnedEntries() async throws {
+        try await ManagedInstallationStore(directory: stateDirectory).migrateOwnedEntries()
     }
 }
 
@@ -98,6 +103,15 @@ struct ManagedDirectoryRequest: Sendable {
     let receiptPending: Bool
     let origin: ManagedInstallationOrigin
     let executablePaths: Set<String>
+    let replacePolicy: ManagedSkillReplacePolicy
+    init(checkout record: ManagedInstallationRecord, revisionID: String, authorization: ManagedInstallationAuthorization,
+         digest: String, executablePaths: Set<String>, access: LocalInstallationAccess?) {
+        identity = record.identity; assetID = record.assetID; assetName = record.assetName; slug = record.slug
+        bindingID = nil; self.revisionID = revisionID; automaticUpdates = record.automaticUpdates
+        self.authorization = authorization; existingInstallationID = record.id; self.access = access; outputDigest = digest
+        planID = ""; operationID = ""; attemptID = ""; ownerSetDigest = ""; targetGroupID = ""; receiptPending = false
+        origin = .hubCheckout; self.executablePaths = executablePaths; replacePolicy = .preserveUnmanaged
+    }
     init(_ request: ManagedInstallationRequest) {
         identity = request.identity; assetID = request.assetID; assetName = request.assetName; slug = request.slug
         bindingID = request.bindingID; revisionID = request.revisionID; automaticUpdates = request.automaticUpdates
@@ -109,6 +123,7 @@ struct ManagedDirectoryRequest: Sendable {
         origin = .hubRevision(assetID: assetID, revisionID: revisionID, bindingID: bindingID, planID: planID,
             operationID: operationID, attemptID: attemptID, ownerSetDigest: ownerSetDigest, targetGroupID: targetGroupID)
         executablePaths = []
+        replacePolicy = request.replacePolicy
     }
     init(external request: LocalExternalSkillInstallRequest, slug: String, digest: String, executablePaths: Set<String>) {
         identity = request.identity
@@ -120,6 +135,7 @@ struct ManagedDirectoryRequest: Sendable {
         origin = .externalPlugin(pluginID: request.pluginID, externalID: request.externalID, externalName: request.externalName,
             hubAssetID: request.hubAssetID, upstreamVersion: request.upstreamVersion, contentDigest: digest)
         self.executablePaths = executablePaths
+        replacePolicy = request.replacePolicy
     }
 }
 

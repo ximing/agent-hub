@@ -1,3 +1,4 @@
+import Darwin
 import Foundation
 import XCTest
 @testable import AgentHubCore
@@ -24,6 +25,10 @@ final class LocalExternalSkillCheckoutTests: XCTestCase, @unchecked Sendable {
         let store = LocalExternalSkillCheckoutStore(home: home)
         let first = try store.apply(pluginID: "example-skills", externalID: "skill-1", slug: "sample-skill", files: files("first", binary: Data([0, 1, 2])))
         XCTAssertEqual(first.path, home.appendingPathComponent(".agent-hub/external/example-skills/sample-skill/SKILL.md").path)
+        var info = stat()
+        XCTAssertEqual(lstat(first.deletingLastPathComponent().path, &info), 0)
+        XCTAssertEqual(info.st_mode & S_IFMT, S_IFLNK)
+        XCTAssertFalse(try FileManager.default.destinationOfSymbolicLink(atPath: first.deletingLastPathComponent().path).contains("example-skills"))
         XCTAssertEqual(try String(contentsOf: first, encoding: .utf8), "first")
         let icon = first.deletingLastPathComponent().appendingPathComponent("assets/icon.bin")
         XCTAssertEqual(try Data(contentsOf: icon), Data([0, 1, 2]))

@@ -2,12 +2,13 @@ import Foundation
 import AgentHubContract
 
 /// Read-only checkout of an account Skill head under `~/.agent-hub`.
-/// This directory is not an Agent install and is not an installation record.
+/// The visible path stays `~/.agent-hub/skills/<accountID>/<slug>`. Its bytes live in the central entity.
 public enum LocalSkillCheckoutError: Error, Equatable, Sendable {
     case invalidLocation
     case missingSkillMarkdown
     case missingInlineText(String)
     case occupiedDirectory
+    case externalModification
     case io(String)
 }
 
@@ -30,7 +31,7 @@ public struct LocalSkillCheckoutRecord: Equatable, Sendable {
     public var markdownURL: URL
 }
 
-/// Writes Skill packages beneath `home/.agent-hub/skills/<accountID>/<slug>`.
+/// Writes Skill packages beneath `home/.agent-hub/skills/<accountID>/<slug>`, as a symlink to the central entity.
 public struct LocalSkillCheckoutStore: Sendable {
     public let home: URL
 
@@ -49,7 +50,7 @@ public struct LocalSkillCheckoutStore: Sendable {
               let directory = skillDirectory(accountID: accountID, slug: entry.slug),
               owns(accountID: accountID, assetID: assetID, slug: entry.slug) else { return nil }
         let markdown = skillMarkdownURL(directory: directory, relativePath: entry.markdownRelativePath)
-        guard safePath(markdown),
+        guard safePath(markdown, allowingLinkAt: directory),
               (try? markdown.resourceValues(forKeys: [.isRegularFileKey]))?.isRegularFile == true else { return nil }
         if let marker = loadMarker(accountID: accountID, slug: entry.slug), marker.revisionID != entry.revisionID { return nil }
         return LocalSkillCheckoutRecord(assetID: assetID, slug: entry.slug, revisionID: entry.revisionID, markdownURL: markdown)
@@ -61,7 +62,8 @@ public struct LocalSkillCheckoutStore: Sendable {
         assetID: String,
         slug: String,
         revisionID: String,
-        files: [LocalSkillCheckoutFile]
+        files: [LocalSkillCheckoutFile],
+        serviceURL: String? = nil
     ) throws -> URL {
         guard Id.isValid(accountID), Id.isValid(assetID), Id.isValid(revisionID), Self.isSlug(slug),
               let accountDirectory = accountDirectory(accountID: accountID),
@@ -70,17 +72,19 @@ public struct LocalSkillCheckoutStore: Sendable {
         }
         let prepared = try Self.preparedFiles(files)
         let markdownRelative = try Self.markdownRelativePath(prepared)
-        guard safePath(destination),
+        guard safePath(destination, allowingLinkAt: destination),
               safePath(accountDirectory.appendingPathComponent(".incoming")),
               safePath(accountDirectory.appendingPathComponent(".previous")),
               safePath(accountDirectory.appendingPathComponent("index.json")),
               safePath(accountDirectory.appendingPathComponent("\(slug).checkout.json")) else {
             throw LocalSkillCheckoutError.occupiedDirectory
         }
-        if isSymbolicLink(destination) || (fileExists(destination) && !owns(accountID: accountID, assetID: assetID, slug: slug)) {
-            throw LocalSkillCheckoutError.occupiedDirectory
+        if isSymbolicLink(destination) || fileExists(destination) {
+            guard owns(accountID: accountID, assetID: assetID, slug: slug) else { throw LocalSkillCheckoutError.occupiedDirectory }
         }
         let oldIndex = loadIndex(accountID: accountID) ?? CheckoutIndex(assets: [:])
+        let service = LocalInstallationStore.normalizeServiceURL(
+            serviceURL ?? oldIndex.serviceURL ?? ManagedInstallationIdentity.localOnly.serviceURL)
         let oldMarker = loadMarker(accountID: accountID, slug: slug)
         let previous = oldIndex.assets[assetID]
         let fileManager = FileManager.default
@@ -90,37 +94,38 @@ public struct LocalSkillCheckoutStore: Sendable {
         let temporary = incoming.appendingPathComponent(UUID().uuidString, isDirectory: true)
         try fileManager.createDirectory(at: temporary, withIntermediateDirectories: true)
         defer { try? fileManager.removeItem(at: temporary) }
+        var hashed: [String: Data] = [:]
         for file in prepared {
             let url = try fileURL(root: temporary, relativePath: file.relativePath)
             try fileManager.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
             guard let text = file.text else { throw LocalSkillCheckoutError.missingInlineText(file.relativePath) }
-            try Data(text.utf8).write(to: url, options: .atomic)
+            let data = Data(text.utf8)
+            try data.write(to: url, options: .atomic)
             try fileManager.setAttributes([.posixPermissions: file.executable ? 0o755 : 0o644], ofItemAtPath: url.path)
+            hashed[file.relativePath] = data
         }
-        let backup = accountDirectory.appendingPathComponent(".previous", isDirectory: true)
-            .appendingPathComponent(UUID().uuidString, isDirectory: true)
-        var markerWritten = false
-        if fileExists(destination) {
-            try fileManager.createDirectory(at: backup.deletingLastPathComponent(), withIntermediateDirectories: true)
-            try fileManager.moveItem(at: destination, to: backup)
-        }
+        let digest = ContentDigest.tree(hashed)
+        let address = hubSkillAddress(serviceURL: service, accountID: accountID, assetID: assetID, channel: .follow)
+        let origin = CentralSkillOrigin(kind: "hub", serviceURL: service, accountID: accountID, assetID: assetID,
+            pluginID: nil, externalID: nil)
+        let publication: CentralCheckoutPublication
         do {
-            try fileManager.moveItem(at: temporary, to: destination)
-        } catch {
-            if fileExists(backup) {
-                try? fileManager.moveItem(at: backup, to: destination)
-            }
-            throw LocalSkillCheckoutError.io("replace")
+            publication = try publishCentralCheckout(home: home, address: address, origin: origin, slug: slug, digest: digest,
+                checkoutRef: checkoutRef(accountID: accountID, assetID: assetID), compatDirectory: destination,
+                temporary: temporary, ownsCompat: true)
+        } catch let error as CentralCheckoutPublishError {
+            throw Self.checkoutError(error)
         }
+        var markerWritten = false
         do {
             try writeMarker(CheckoutMarker(assetID: assetID, revisionID: revisionID), accountID: accountID, slug: slug)
             markerWritten = true
             var index = oldIndex
+            index.serviceURL = service
             index.assets[assetID] = CheckoutEntry(slug: slug, revisionID: revisionID, markdownRelativePath: markdownRelative)
             try writeIndex(index, accountID: accountID)
         } catch {
-            try? fileManager.removeItem(at: destination)
-            if fileExists(backup) { try? fileManager.moveItem(at: backup, to: destination) }
+            try? publication.rollback()
             if let oldMarker {
                 try? writeMarker(oldMarker, accountID: accountID, slug: slug)
             } else if markerWritten, let url = markerURL(accountID: accountID, slug: slug) {
@@ -128,7 +133,6 @@ public struct LocalSkillCheckoutStore: Sendable {
             }
             throw LocalSkillCheckoutError.io("record")
         }
-        try? fileManager.removeItem(at: backup)
         if let previous, previous.slug != slug {
             removeOwnedDirectory(accountID: accountID, assetID: assetID, slug: previous.slug)
         }
@@ -140,6 +144,9 @@ public struct LocalSkillCheckoutStore: Sendable {
         for assetID in assetIDs {
             guard let entry = index.assets[assetID] else { continue }
             removeOwnedDirectory(accountID: accountID, assetID: assetID, slug: entry.slug)
+            let service = index.serviceURL ?? ManagedInstallationIdentity.localOnly.serviceURL
+            let address = hubSkillAddress(serviceURL: service, accountID: accountID, assetID: assetID, channel: .follow)
+            removeCentralCheckoutRef(home: home, address: address, checkoutRef: checkoutRef(accountID: accountID, assetID: assetID))
             index.assets.removeValue(forKey: assetID)
         }
         try? writeIndex(index, accountID: accountID)
@@ -158,12 +165,16 @@ public struct LocalSkillCheckoutStore: Sendable {
 
     private func removeOwnedDirectory(accountID: String, assetID: String, slug: String) {
         guard let directory = skillDirectory(accountID: accountID, slug: slug),
-              safePath(directory),
+              safePath(directory, allowingLinkAt: directory),
               let marker = loadMarker(accountID: accountID, slug: slug), marker.assetID == assetID else { return }
-        try? FileManager.default.removeItem(at: directory)
+        try? parkOwnedCheckoutNode(directory)
         if let markerURL = markerURL(accountID: accountID, slug: slug) {
             try? FileManager.default.removeItem(at: markerURL)
         }
+    }
+
+    private func checkoutRef(accountID: String, assetID: String) -> String {
+        "hub:\(accountID):\(assetID)"
     }
 
     private func accountDirectory(accountID: String) -> URL? {
@@ -211,16 +222,9 @@ public struct LocalSkillCheckoutStore: Sendable {
         FileManager.default.fileExists(atPath: url.path)
     }
 
-    /// Reject links at every component beneath the supplied home, including metadata and staging directories.
-    private func safePath(_ url: URL) -> Bool {
-        let root = home.standardizedFileURL
-        var current = url.standardizedFileURL
-        guard current.path.hasPrefix(root.path + "/") else { return false }
-        while current.path != root.path {
-            if isSymbolicLink(current) { return false }
-            current.deleteLastPathComponent()
-        }
-        return !isSymbolicLink(root)
+    /// Reject links beneath home. The owned skill directory may be a symlink to one central entity.
+    private func safePath(_ url: URL, allowingLinkAt allowed: URL? = nil) -> Bool {
+        checkoutPathIsContained(home: home, url: url, allowingLinkAt: allowed)
     }
 
     private func isSymbolicLink(_ url: URL) -> Bool {
@@ -242,6 +246,14 @@ public struct LocalSkillCheckoutStore: Sendable {
 
     private func skillMarkdownURL(directory: URL, relativePath: String) -> URL {
         relativePath.split(separator: "/").reduce(directory) { $0.appendingPathComponent(String($1)) }
+    }
+
+    private static func checkoutError(_ error: CentralCheckoutPublishError) -> LocalSkillCheckoutError {
+        switch error {
+        case .occupied: return .occupiedDirectory
+        case .modified: return .externalModification
+        case .io(let message): return .io(message)
+        }
     }
 
     private static func isSlug(_ value: String) -> Bool {
@@ -278,6 +290,7 @@ public struct LocalSkillCheckoutStore: Sendable {
 }
 
 private struct CheckoutIndex: Codable {
+    var serviceURL: String? = nil
     var assets: [String: CheckoutEntry]
 }
 

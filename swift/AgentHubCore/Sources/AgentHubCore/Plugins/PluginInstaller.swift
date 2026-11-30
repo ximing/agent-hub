@@ -7,7 +7,6 @@ public struct PreparedPluginInstall: Sendable {
     public let manifest: PluginManifest
     public let sourceSpec: PluginSourceSpec
     public let resolvedRevision: String?
-    public var commitSha: String? { resolvedRevision }
     public let packageDigest: String
     public let replacesExistingPlugin: Bool
     public let executableChanged: Bool

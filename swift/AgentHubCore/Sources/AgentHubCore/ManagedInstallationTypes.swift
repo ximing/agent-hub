@@ -15,6 +15,8 @@ public struct ManagedInstallationIdentity: Codable, Equatable, Sendable {
 }
 
 public enum ManagedInstallationOrigin: Codable, Equatable, Sendable {
+    /// Explicitly adopted, verified Hub checkout; never claims a server deployment receipt.
+    case hubCheckout
     case hubRevision(assetID: String, revisionID: String, bindingID: String?, planID: String,
                      operationID: String, attemptID: String, ownerSetDigest: String, targetGroupID: String)
     case externalPlugin(pluginID: String, externalID: String, externalName: String, hubAssetID: String?,
@@ -33,7 +35,8 @@ public struct ManagedInstallationAuthorization: Equatable, Sendable {
     public let manifestURL: URL?
 
     public init(home: URL = URL(fileURLWithPath: NSHomeDirectory()), product: LocalAgentProduct,
-                projectDirectory: URL? = nil, configurationRoot: URL? = nil) throws {
+                projectDirectory: URL? = nil, configurationRoot: URL? = nil,
+                useNativeGlobalDirectory: Bool = false) throws {
         guard home.isFileURL, home.path.hasPrefix("/"), home.path != "/", !home.path.contains("\0"),
               projectDirectory == nil || (projectDirectory!.isFileURL && projectDirectory!.path != "/" && !projectDirectory!.path.contains("\0")
                 && managedCanonicalURL(projectDirectory!).path != managedCanonicalURL(home).path),
@@ -61,13 +64,13 @@ public struct ManagedInstallationAuthorization: Equatable, Sendable {
         } else {
             scope = .global
             if let agent = SkillAgentCatalog.additional(product) {
-                rootURL = joinedURL(home, agent.userRelative)
+                rootURL = useNativeGlobalDirectory ? joinedURL(config, "skills") : joinedURL(home, agent.userRelative)
                 logicalRoot = agent.userRoot.rawValue
                 manifestURL = nil
             } else {
                 switch product {
                 case .claude: rootURL = joinedURL(config, "skills"); logicalRoot = "claudeUserSkills"; manifestURL = nil
-                case .codex, .grok: rootURL = joinedURL(home, ".agents/skills"); logicalRoot = "agentsUserSkills"; manifestURL = nil
+                case .codex, .grok: rootURL = useNativeGlobalDirectory ? joinedURL(config, "skills") : joinedURL(home, ".agents/skills"); logicalRoot = "agentsUserSkills"; manifestURL = nil
                 case .antigravity:
                     rootURL = joinedURL(config, "skills"); logicalRoot = "antigravityUserSkills"
                     manifestURL = joinedURL(config, "skills.json")
@@ -77,6 +80,15 @@ public struct ManagedInstallationAuthorization: Equatable, Sendable {
             }
         }
     }
+}
+
+/// Background updates and ordinary installs use `preserveUnmanaged`.
+/// `replaceSelectedDirectory` overwrites one selected real skill directory, including a directory
+/// with no ledger record or one whose bytes no longer match the ledger. It does not follow a symlink,
+/// does not touch any other name, and is never implied by automatic updates.
+public enum ManagedSkillReplacePolicy: Equatable, Sendable {
+    case preserveUnmanaged
+    case replaceSelectedDirectory
 }
 
 public struct ManagedInstallationPreflight: Sendable {
@@ -101,15 +113,16 @@ public struct ManagedInstallationRequest: Sendable {
     public let begin: BeginAdmission
     public let existingInstallationID: String?
     public let access: LocalInstallationAccess?
+    public let replacePolicy: ManagedSkillReplacePolicy
     public init(identity: ManagedInstallationIdentity, assetID: String, assetName: String, slug: String,
                 bindingID: String? = nil, revisionID: String, automaticUpdates: Bool = true,
                 authorization: ManagedInstallationAuthorization, payload: ValidatedArtifactPayload,
                 plan: DeploymentPlan, begin: BeginAdmission, existingInstallationID: String? = nil,
-                access: LocalInstallationAccess? = nil) {
+                access: LocalInstallationAccess? = nil, replacePolicy: ManagedSkillReplacePolicy = .preserveUnmanaged) {
         self.identity = identity; self.assetID = assetID; self.assetName = assetName; self.slug = slug
         self.bindingID = bindingID; self.revisionID = revisionID; self.automaticUpdates = automaticUpdates
         self.authorization = authorization; self.payload = payload; self.plan = plan; self.begin = begin
-        self.existingInstallationID = existingInstallationID; self.access = access
+        self.existingInstallationID = existingInstallationID; self.access = access; self.replacePolicy = replacePolicy
     }
 }
 
@@ -121,7 +134,7 @@ public struct ManagedInstallationRecord: Identifiable, Codable, Equatable, Senda
     public let assetName: String
     public let slug: String
     public let bindingID: String?
-    public let revisionID: String
+    public var revisionID: String
     public var automaticUpdates: Bool
     public let product: LocalAgentProduct
     public let scope: InventoryScope
@@ -132,17 +145,25 @@ public struct ManagedInstallationRecord: Identifiable, Codable, Equatable, Senda
     public let entityURL: URL
     public var installedURL: URL { entityURL }
     public let logicalRoot: String
-    public let outputDigest: String
-    public let fileHashes: [String: String]
-    public let filesystemIdentity: FileIdentity
-    public let fileIdentities: [String: FileIdentity]
-    public let updatedAt: Date
+    public var outputDigest: String
+    public var fileHashes: [String: String]
+    public var filesystemIdentity: FileIdentity
+    public var fileIdentities: [String: FileIdentity]
+    public var updatedAt: Date
     public let planID: String
     public let operationID: String
     public let attemptID: String
     public let ownerSetDigest: String
     public let targetGroupID: String
     public var receiptPending: Bool
+    /// Stable central directory name under `~/.agent-hub/skills`. Absent on schema 1–2 records until migration.
+    public var centralEntityKey: String? = nil
+    public var centralEntityURL: URL? = nil
+    public var entryIdentity: FileIdentity? = nil
+    public var linkTarget: String? = nil
+    /// `follow` or `pin:<revision-or-digest>`. One directory belongs to one channel.
+    public var contentChannel: String? = nil
+    public var migrationSourceID: String? = nil
     // Optional on disk only for lossless schema-1 decoding. All schema-2 writes
     // persist an explicit origin while retaining every legacy field.
     var persistedOrigin: ManagedInstallationOrigin? = nil
@@ -157,6 +178,7 @@ public struct ManagedInstallationRecord: Identifiable, Codable, Equatable, Senda
         case homeDirectory, projectDirectory, configurationRoot, rootURL, entityURL, logicalRoot, outputDigest
         case fileHashes, filesystemIdentity, fileIdentities, updatedAt, planID, operationID, attemptID
         case ownerSetDigest, targetGroupID, receiptPending, persistedOrigin = "origin", manifestReferenceOwned
+        case centralEntityKey, centralEntityURL, entryIdentity, linkTarget, contentChannel, migrationSourceID
     }
 }
 
@@ -165,6 +187,7 @@ public enum ManagedInstallationStatus: String, Codable, Sendable { case intact, 
 public enum ManagedInstallationError: Error, Equatable, Sendable, LocalizedError {
     case invalidAuthorization, invalidIdentity, invalidSlug, invalidPlan, expiredPlan, unsupportedPayload
     case unownedTarget, ownershipMismatch, modifiedTarget, missingTarget, busy, corruptState, recoveryRequired
+    case versionConflict
     case io(String)
     public var errorDescription: String? {
         switch self {
@@ -181,6 +204,7 @@ public enum ManagedInstallationError: Error, Equatable, Sendable, LocalizedError
         case .busy: "其他安装操作正在进行，请稍后重试。"
         case .corruptState: "安装记录损坏，未修改用户文件。"
         case .recoveryRequired: "安装被中断，已保留日志和恢复资料；请重试恢复。"
+        case .versionConflict: "同一技能的固定版本与自动更新不能共用一个实体，未改动已固定的安装。"
         case .io(let operation): "安装文件操作失败（\(operation)）。"
         }
     }

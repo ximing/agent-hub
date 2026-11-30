@@ -1,3 +1,4 @@
+import Darwin
 import Foundation
 import XCTest
 @testable import AgentHubCore
@@ -28,6 +29,11 @@ final class LocalSkillCheckoutTests: XCTestCase, @unchecked Sendable {
         let store = LocalSkillCheckoutStore(home: home)
         let first = try store.apply(accountID: account, assetID: asset, slug: "review", revisionID: revision1, files: files("first"))
         XCTAssertEqual(first.path, home.appendingPathComponent(".agent-hub/skills/\(account)/review/SKILL.md").path)
+        var info = stat()
+        XCTAssertEqual(lstat(first.deletingLastPathComponent().path, &info), 0)
+        XCTAssertEqual(info.st_mode & S_IFMT, S_IFLNK)
+        let target = try FileManager.default.destinationOfSymbolicLink(atPath: first.deletingLastPathComponent().path)
+        XCTAssertFalse(target.contains(account))
         XCTAssertEqual(try String(contentsOf: first, encoding: .utf8), "first")
         let script = first.deletingLastPathComponent().appendingPathComponent("scripts/run.sh")
         let mode = try FileManager.default.attributesOfItem(atPath: script.path)[.posixPermissions] as? NSNumber

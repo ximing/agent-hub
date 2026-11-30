@@ -315,22 +315,6 @@ public struct PutDeviceProjectRequest: Encodable, Equatable, Sendable {
     }
 }
 
-public struct RevisionManifestEntryBody: Encodable, Equatable, Sendable {
-    public var relativePath: String
-    public var byteLength: Int
-    public var digest: String
-    public var mediaType: String
-    public var executable: Bool
-
-    public init(relativePath: String, byteLength: Int, digest: String, mediaType: String, executable: Bool) {
-        self.relativePath = relativePath
-        self.byteLength = byteLength
-        self.digest = digest
-        self.mediaType = mediaType
-        self.executable = executable
-    }
-}
-
 /// `POST /api/v1/assets/{id}/revisions`. The server accepts only these two keys.
 public struct CreateRevisionRequest: Encodable, Equatable, Sendable {
     public var baseRevisionId: String?

@@ -4,6 +4,7 @@ public enum LocalExternalSkillCheckoutError: Error, Equatable, Sendable {
     case invalidLocation
     case missingSkillMarkdown
     case occupiedDirectory
+    case externalModification
     case io(String)
 }
 
@@ -27,8 +28,7 @@ public struct LocalExternalSkillCheckoutRecord: Equatable, Sendable {
     public var markdownURL: URL
 }
 
-/// Read-only checkout of a marketplace Skill under `~/.agent-hub/external`.
-/// This directory is not an Agent install and is not an installation record.
+/// Checkout of a marketplace Skill. The visible path stays `~/.agent-hub/external/<plugin>/<slug>` and points at the central entity.
 public struct LocalExternalSkillCheckoutStore: Sendable {
     public let home: URL
 
@@ -47,7 +47,7 @@ public struct LocalExternalSkillCheckoutStore: Sendable {
               let directory = skillDirectory(pluginID: pluginID, slug: entry.slug),
               owns(pluginID: pluginID, externalID: externalID, slug: entry.slug) else { return nil }
         let markdown = directory.appendingPathComponent("SKILL.md")
-        guard safePath(markdown),
+        guard safePath(markdown, allowingLinkAt: directory),
               (try? markdown.resourceValues(forKeys: [.isRegularFileKey]))?.isRegularFile == true else { return nil }
         if let marker = loadMarker(pluginID: pluginID, slug: entry.slug), marker.digest != entry.digest { return nil }
         return LocalExternalSkillCheckoutRecord(pluginID: pluginID, externalID: externalID, slug: entry.slug,
@@ -62,15 +62,15 @@ public struct LocalExternalSkillCheckoutStore: Sendable {
             throw LocalExternalSkillCheckoutError.invalidLocation
         }
         let prepared = try Self.preparedFiles(files)
-        guard safePath(destination),
+        guard safePath(destination, allowingLinkAt: destination),
               safePath(pluginDirectory.appendingPathComponent(".incoming")),
               safePath(pluginDirectory.appendingPathComponent(".previous")),
               safePath(pluginDirectory.appendingPathComponent("index.json")),
               safePath(pluginDirectory.appendingPathComponent("\(slug).checkout.json")) else {
             throw LocalExternalSkillCheckoutError.occupiedDirectory
         }
-        if isSymbolicLink(destination) || (fileExists(destination) && !owns(pluginID: pluginID, externalID: externalID, slug: slug)) {
-            throw LocalExternalSkillCheckoutError.occupiedDirectory
+        if isSymbolicLink(destination) || fileExists(destination) {
+            guard owns(pluginID: pluginID, externalID: externalID, slug: slug) else { throw LocalExternalSkillCheckoutError.occupiedDirectory }
         }
         let digest = ContentDigest.treeHashes(Dictionary(uniqueKeysWithValues: prepared.map {
             ($0.relativePath, ContentDigest.bytes($0.data))
@@ -91,19 +91,21 @@ public struct LocalExternalSkillCheckoutStore: Sendable {
             try file.data.write(to: url, options: .atomic)
             try fileManager.setAttributes([.posixPermissions: file.executable ? 0o755 : 0o644], ofItemAtPath: url.path)
         }
-        let backup = pluginDirectory.appendingPathComponent(".previous", isDirectory: true)
-            .appendingPathComponent(UUID().uuidString, isDirectory: true)
-        var markerWritten = false
-        if fileExists(destination) {
-            try fileManager.createDirectory(at: backup.deletingLastPathComponent(), withIntermediateDirectories: true)
-            try fileManager.moveItem(at: destination, to: backup)
-        }
+        let address = externalSkillAddress(pluginID: pluginID, externalID: externalID, channel: .follow)
+        let origin = CentralSkillOrigin(kind: "external", serviceURL: nil, accountID: nil, assetID: nil,
+            pluginID: pluginID, externalID: externalID)
+        let publication: CentralCheckoutPublication
         do {
-            try fileManager.moveItem(at: temporary, to: destination)
-        } catch {
-            if fileExists(backup) { try? fileManager.moveItem(at: backup, to: destination) }
-            throw LocalExternalSkillCheckoutError.io("replace")
+            publication = try publishCentralCheckout(home: home, address: address, origin: origin, slug: slug, digest: digest,
+                checkoutRef: "ext:\(pluginID):\(externalID)", compatDirectory: destination, temporary: temporary, ownsCompat: true)
+        } catch let error as CentralCheckoutPublishError {
+            switch error {
+            case .occupied: throw LocalExternalSkillCheckoutError.occupiedDirectory
+            case .modified: throw LocalExternalSkillCheckoutError.externalModification
+            case .io(let message): throw LocalExternalSkillCheckoutError.io(message)
+            }
         }
+        var markerWritten = false
         do {
             try writeMarker(CheckoutMarker(externalID: externalID, digest: digest), pluginID: pluginID, slug: slug)
             markerWritten = true
@@ -111,8 +113,7 @@ public struct LocalExternalSkillCheckoutStore: Sendable {
             index.skills[externalID] = CheckoutEntry(slug: slug, digest: digest, markdownRelativePath: "SKILL.md")
             try writeIndex(index, pluginID: pluginID)
         } catch {
-            try? fileManager.removeItem(at: destination)
-            if fileExists(backup) { try? fileManager.moveItem(at: backup, to: destination) }
+            try? publication.rollback()
             if let oldMarker {
                 try? writeMarker(oldMarker, pluginID: pluginID, slug: slug)
             } else if markerWritten, let url = markerURL(pluginID: pluginID, slug: slug) {
@@ -120,7 +121,6 @@ public struct LocalExternalSkillCheckoutStore: Sendable {
             }
             throw LocalExternalSkillCheckoutError.io("record")
         }
-        try? fileManager.removeItem(at: backup)
         if let previous, previous.slug != slug {
             removeOwnedDirectory(pluginID: pluginID, externalID: externalID, slug: previous.slug)
         }
@@ -132,6 +132,8 @@ public struct LocalExternalSkillCheckoutStore: Sendable {
         for externalID in externalIDs {
             guard let entry = index.skills[externalID] else { continue }
             removeOwnedDirectory(pluginID: pluginID, externalID: externalID, slug: entry.slug)
+            let address = externalSkillAddress(pluginID: pluginID, externalID: externalID, channel: .follow)
+            removeCentralCheckoutRef(home: home, address: address, checkoutRef: "ext:\(pluginID):\(externalID)")
             index.skills.removeValue(forKey: externalID)
         }
         try? writeIndex(index, pluginID: pluginID)
@@ -149,9 +151,9 @@ public struct LocalExternalSkillCheckoutStore: Sendable {
     }
 
     private func removeOwnedDirectory(pluginID: String, externalID: String, slug: String) {
-        guard let directory = skillDirectory(pluginID: pluginID, slug: slug), safePath(directory),
+        guard let directory = skillDirectory(pluginID: pluginID, slug: slug), safePath(directory, allowingLinkAt: directory),
               let marker = loadMarker(pluginID: pluginID, slug: slug), marker.externalID == externalID else { return }
-        try? FileManager.default.removeItem(at: directory)
+        try? parkOwnedCheckoutNode(directory)
         if let markerURL = markerURL(pluginID: pluginID, slug: slug) { try? FileManager.default.removeItem(at: markerURL) }
     }
 
@@ -200,15 +202,8 @@ public struct LocalExternalSkillCheckoutStore: Sendable {
         FileManager.default.fileExists(atPath: url.path)
     }
 
-    private func safePath(_ url: URL) -> Bool {
-        let root = home.standardizedFileURL
-        var current = url.standardizedFileURL
-        guard current.path.hasPrefix(root.path + "/") else { return false }
-        while current.path != root.path {
-            if isSymbolicLink(current) { return false }
-            current.deleteLastPathComponent()
-        }
-        return !isSymbolicLink(root)
+    private func safePath(_ url: URL, allowingLinkAt allowed: URL? = nil) -> Bool {
+        checkoutPathIsContained(home: home, url: url, allowingLinkAt: allowed)
     }
 
     private func isSymbolicLink(_ url: URL) -> Bool {

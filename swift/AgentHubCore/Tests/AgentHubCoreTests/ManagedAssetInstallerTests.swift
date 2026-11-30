@@ -1,4 +1,5 @@
 import AgentHubContract
+import Darwin
 import Foundation
 import XCTest
 @testable import AgentHubCore
@@ -119,7 +120,7 @@ final class ManagedAssetInstallerTests: XCTestCase, @unchecked Sendable {
         XCTAssertNotEqual(next.fileHashes, first.fileHashes)
         assertEqual(try String(contentsOf: next.entityURL.appendingPathComponent("references/note.txt"), encoding: .utf8), "second")
         assertEqual(await installer.status(record: next), .intact)
-        let journals = authorization.rootURL.appendingPathComponent(".filebackend/journal")
+        let journals = authorization.home.appendingPathComponent(".agent-hub/skills/.filebackend/journal")
         assertFalse(try FileManager.default.contentsOfDirectory(atPath: journals.path).isEmpty)
     }
 
@@ -240,7 +241,8 @@ final class ManagedAssetInstallerTests: XCTestCase, @unchecked Sendable {
         do { _ = try await installer.apply(input); XCTFail() } catch is CancellationError {}
         assertTrue(try await ManagedInstallationStore(directory: state).records().isEmpty)
         assertFalse(FileManager.default.fileExists(atPath: authorization.rootURL.appendingPathComponent("review").path))
-        assertTrue(try FileManager.default.contentsOfDirectory(atPath: authorization.rootURL.path).contains { $0.hasPrefix(".agenthub-stage-") })
+        let skills = authorization.home.appendingPathComponent(".agent-hub/skills")
+        assertTrue(try FileManager.default.contentsOfDirectory(atPath: skills.path).contains { $0.hasPrefix(".agenthub-stage-") })
     }
 
     func testPreparedInterruptionCanRetryWithoutDeletingRecoveryEvidence() async throws {
@@ -329,6 +331,154 @@ final class ManagedAssetInstallerTests: XCTestCase, @unchecked Sendable {
         assertEqual(try await store.records().first?.automaticUpdates, false)
         assertEqual(try String(contentsOf: record.entityURL.appendingPathComponent("references/note.txt"), encoding: .utf8), "first")
         XCTAssertThrowsError(try ManagedInstallationAuthorization(home: root, product: .claude, projectDirectory: root))
+    }
+
+    func testTwoAgentsShareOneCentralEntityAndAnUpdateIsVisibleThroughBothLinks() async throws {
+        let root = try temporary(), state = root.appendingPathComponent("state"), home = root.appendingPathComponent("home")
+        let claude = try ManagedInstallationAuthorization(home: home, product: .claude)
+        let codex = try ManagedInstallationAuthorization(home: home, product: .codex)
+        let installer = ManagedAssetInstaller(stateDirectory: state, now: { self.instant })
+        let first = try await installer.apply(request(installer, authorization: claude))
+        let second = try await installer.apply(request(installer, authorization: codex))
+        let firstTarget = try symlinkTarget(first.entityURL)
+        let secondTarget = try symlinkTarget(second.entityURL)
+        assertEqual(firstTarget, secondTarget)
+        assertEqual(first.centralEntityKey, second.centralEntityKey)
+        assertTrue(first.centralEntityKey?.hasPrefix("h") == true)
+        let updated = try await installer.apply(request(installer, authorization: claude, existing: first, body: "second"))
+        assertEqual(try String(contentsOf: first.entityURL.appendingPathComponent("references/note.txt"), encoding: .utf8), "second")
+        assertEqual(try String(contentsOf: second.entityURL.appendingPathComponent("references/note.txt"), encoding: .utf8), "second")
+        assertEqual(updated.centralEntityKey, first.centralEntityKey)
+        let saved = try await ManagedInstallationStore(directory: state).records()
+        assertEqual(Set(saved.map(\.fileHashes)), Set([updated.fileHashes]))
+        let again = try await installer.apply(request(installer, authorization: claude, existing: updated, body: "second"))
+        assertEqual(again.centralEntityKey, updated.centralEntityKey)
+        assertEqual(try symlinkTarget(again.entityURL), firstTarget)
+    }
+
+    func testLegacyRealDirectoryMigratesToACentralSymlink() async throws {
+        let root = try temporary(), state = root.appendingPathComponent("state")
+        let authorization = try ManagedInstallationAuthorization(home: root.appendingPathComponent("home"), product: .claude)
+        let installer = ManagedAssetInstaller(stateDirectory: state, now: { self.instant })
+        let record = try await installer.apply(request(installer, authorization: authorization))
+        let central = try unwrap(record.centralEntityURL)
+        try FileManager.default.removeItem(at: record.entityURL)
+        try FileManager.default.moveItem(at: central, to: record.entityURL)
+        let ledger = state.appendingPathComponent(ManagedRecordFiles.fileName)
+        var object = try JSONSerialization.jsonObject(with: Data(contentsOf: ledger)) as! [String: Any]
+        var records = object["records"] as! [[String: Any]]
+        for index in records.indices {
+            for key in ["centralEntityKey", "centralEntityURL", "entryIdentity", "linkTarget", "contentChannel", "migrationSourceID"] {
+                records[index].removeValue(forKey: key)
+            }
+        }
+        object["records"] = records
+        try JSONSerialization.data(withJSONObject: object).write(to: ledger)
+        try await installer.migrateOwnedEntries()
+        let migrated = try unwrap(try await ManagedInstallationStore(directory: state).records().first)
+        assertEqual(try symlinkTarget(migrated.entityURL), try unwrap(migrated.centralEntityURL).path)
+        assertEqual(try String(contentsOf: migrated.entityURL.appendingPathComponent("references/note.txt"), encoding: .utf8), "first")
+        assertEqual(migrated.migrationSourceID, record.id)
+        try await installer.migrateOwnedEntries()
+        assertEqual(try await ManagedInstallationStore(directory: state).records().count, 1)
+    }
+
+    func testFollowAndPinUseDifferentEntitiesAndAFollowUpdateDoesNotRewriteThePin() async throws {
+        let root = try temporary(), state = root.appendingPathComponent("state"), home = root.appendingPathComponent("home")
+        let claude = try ManagedInstallationAuthorization(home: home, product: .claude)
+        let codex = try ManagedInstallationAuthorization(home: home, product: .codex)
+        let installer = ManagedAssetInstaller(stateDirectory: state, now: { self.instant })
+        let follow = try await installer.apply(request(installer, authorization: claude))
+        let shared = try await installer.apply(request(installer, authorization: codex))
+        let store = ManagedInstallationStore(directory: state)
+        try await store.setAutomaticUpdates(id: follow.id, identity: identity, enabled: false)
+        let pinned = try unwrap(try await store.records().first { $0.id == follow.id })
+        let stillFollowing = try unwrap(try await store.records().first { $0.id == shared.id })
+        assertFalse(pinned.automaticUpdates)
+        assertTrue(stillFollowing.automaticUpdates)
+        XCTAssertNotEqual(pinned.centralEntityKey, stillFollowing.centralEntityKey)
+        let pinnedBytes = try String(contentsOf: pinned.entityURL.appendingPathComponent("references/note.txt"), encoding: .utf8)
+        let updated = try await installer.apply(request(installer, authorization: codex, existing: stillFollowing, body: "second"))
+        assertEqual(try String(contentsOf: pinned.entityURL.appendingPathComponent("references/note.txt"), encoding: .utf8), pinnedBytes)
+        assertEqual(try String(contentsOf: updated.entityURL.appendingPathComponent("references/note.txt"), encoding: .utf8), "second")
+        XCTAssertNotEqual(pinned.centralEntityKey, updated.centralEntityKey)
+    }
+
+    func testCentralExternalEditBlocksUpdateAndAReplacedLinkIsNotFollowed() async throws {
+        let root = try temporary(), state = root.appendingPathComponent("state")
+        let authorization = try ManagedInstallationAuthorization(home: root.appendingPathComponent("home"), product: .grok)
+        let installer = ManagedAssetInstaller(stateDirectory: state, now: { self.instant })
+        let record = try await installer.apply(request(installer, authorization: authorization))
+        let central = try unwrap(record.centralEntityURL).appendingPathComponent("SKILL.md")
+        try Data("edited by hand\n".utf8).write(to: central)
+        assertEqual(await installer.status(record: record), .modified)
+        do { _ = try await installer.apply(request(installer, authorization: authorization, existing: record, body: "second")); XCTFail() }
+        catch let error as ManagedInstallationError { assertEqual(error, .modifiedTarget) }
+        assertEqual(try String(contentsOf: central, encoding: .utf8), "edited by hand\n")
+        let outside = root.appendingPathComponent("outside")
+        try FileManager.default.createDirectory(at: outside, withIntermediateDirectories: true)
+        try Data("secret".utf8).write(to: outside.appendingPathComponent("SKILL.md"))
+        try FileManager.default.removeItem(at: record.entityURL)
+        try FileManager.default.createSymbolicLink(at: record.entityURL, withDestinationURL: outside)
+        do { _ = try await installer.apply(request(installer, authorization: authorization, existing: record, body: "second")); XCTFail() }
+        catch let error as ManagedInstallationError { assertTrue(error == .modifiedTarget || error == .unownedTarget) }
+        assertEqual(try String(contentsOf: outside.appendingPathComponent("SKILL.md"), encoding: .utf8), "secret")
+    }
+
+    func testUninstallRemovesOnlyOneEntryAndKeepsTheSharedEntity() async throws {
+        let root = try temporary(), state = root.appendingPathComponent("state"), home = root.appendingPathComponent("home")
+        let claude = try ManagedInstallationAuthorization(home: home, product: .claude)
+        let grok = try ManagedInstallationAuthorization(home: home, product: .grok)
+        let installer = ManagedAssetInstaller(stateDirectory: state, now: { self.instant })
+        let first = try await installer.apply(request(installer, authorization: claude))
+        let second = try await installer.apply(request(installer, authorization: grok))
+        let canary = try unwrap(second.centralEntityURL).appendingPathComponent("references/note.txt")
+        try await installer.uninstall(id: first.id, identity: identity, authorization: claude)
+        assertFalse(FileManager.default.fileExists(atPath: first.entityURL.path))
+        assertEqual(try String(contentsOf: canary, encoding: .utf8), "first")
+        assertEqual(try String(contentsOf: second.entityURL.appendingPathComponent("references/note.txt"), encoding: .utf8), "first")
+        assertEqual(try await ManagedInstallationStore(directory: state).records().map(\.id), [second.id])
+    }
+
+    func testSameSlugFromHubAndExternalDoesNotShareAnEntity() async throws {
+        let root = try temporary(), state = root.appendingPathComponent("state"), home = root.appendingPathComponent("home")
+        let installer = ManagedAssetInstaller(stateDirectory: state, now: { self.instant })
+        let hub = try await installer.apply(request(installer, authorization: try ManagedInstallationAuthorization(home: home, product: .claude)))
+        let source = root.appendingPathComponent("source-directory-has-another-name")
+        try write("---\nname: review\ndescription: Example external skill\n---\nother\n", to: source.appendingPathComponent("SKILL.md"))
+        let external = try await LocalExternalSkillInstaller(stateDirectory: state).apply(LocalExternalSkillInstallRequest(
+            pluginID: "example-skills", externalID: "external-123", externalName: "review", title: "Review", sourceDirectory: source,
+            authorization: try ManagedInstallationAuthorization(home: home, product: .codex)))
+        XCTAssertNotEqual(hub.centralEntityKey, external.centralEntityKey)
+        assertTrue(hub.centralEntityKey?.hasPrefix("h") == true)
+        assertTrue(external.centralEntityKey?.hasPrefix("e") == true)
+        assertEqual(try String(contentsOf: hub.entityURL.appendingPathComponent("references/note.txt"), encoding: .utf8), "first")
+        assertEqual(try String(contentsOf: external.entityURL.appendingPathComponent("SKILL.md"), encoding: .utf8), "---\nname: review\ndescription: Example external skill\n---\nother\n")
+    }
+
+    func testAnotherProcessHoldingTheInstallationLockIsBusy() async throws {
+        let root = try temporary(), state = root.appendingPathComponent("state")
+        let authorization = try ManagedInstallationAuthorization(home: root.appendingPathComponent("home"), product: .claude)
+        let installer = ManagedAssetInstaller(stateDirectory: state, now: { self.instant })
+        _ = try await installer.apply(request(installer, authorization: authorization))
+        let lock = state.appendingPathComponent(".managed-installation.lock")
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: "/usr/bin/python3")
+        process.arguments = ["-c", "import fcntl,os,sys; fd=os.open(sys.argv[1], os.O_RDWR); fcntl.flock(fd, fcntl.LOCK_EX|fcntl.LOCK_NB); print('locked', flush=True); sys.stdin.readline()", lock.path]
+        let output = Pipe(); let input = Pipe()
+        process.standardOutput = output; process.standardInput = input
+        try process.run()
+        defer { process.terminate() }
+        _ = output.fileHandleForReading.readData(ofLength: 7)
+        do { _ = try await installer.apply(request(installer, authorization: authorization, body: "second")); XCTFail() }
+        catch let error as ManagedInstallationError { assertEqual(error, .busy) }
+    }
+
+    private func symlinkTarget(_ url: URL, file: StaticString = #filePath, line: UInt = #line) throws -> String {
+        var info = stat()
+        XCTAssertEqual(lstat(url.path, &info), 0, file: file, line: line)
+        XCTAssertEqual(info.st_mode & S_IFMT, S_IFLNK, file: file, line: line)
+        return try FileManager.default.destinationOfSymbolicLink(atPath: url.path)
     }
 }
 

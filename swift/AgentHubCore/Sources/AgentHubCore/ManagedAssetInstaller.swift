@@ -15,15 +15,23 @@ public actor ManagedAssetInstaller {
     }
     public func preflight(authorization: ManagedInstallationAuthorization, slug: String,
                           identity: ManagedInstallationIdentity, existingInstallationID: String? = nil,
-                          access: LocalInstallationAccess? = nil) async throws -> ManagedInstallationPreflight {
+                          access: LocalInstallationAccess? = nil,
+                          replacePolicy: ManagedSkillReplacePolicy = .preserveUnmanaged) async throws -> ManagedInstallationPreflight {
         try await engine.preflight(authorization: authorization, slug: slug, identity: identity,
-                                   existingInstallationID: existingInstallationID, access: access)
+                                   existingInstallationID: existingInstallationID, access: access, replacePolicy: replacePolicy)
     }
     public func apply(_ request: ManagedInstallationRequest) async throws -> ManagedInstallationRecord { try await engine.apply(request) }
     public func status(record: ManagedInstallationRecord) async -> ManagedInstallationStatus { await engine.status(record: record) }
     public func recover(identity: ManagedInstallationIdentity, authorization: ManagedInstallationAuthorization,
                         access: LocalInstallationAccess? = nil) async throws -> [ManagedInstallationRecord] {
         try await engine.recover(identity: identity, authorization: authorization, access: access)
+    }
+    public func uninstall(id: String, identity: ManagedInstallationIdentity, authorization: ManagedInstallationAuthorization,
+                          access: LocalInstallationAccess? = nil) async throws {
+        try await engine.uninstall(id: id, identity: identity, authorization: authorization, access: access)
+    }
+    public func migrateOwnedEntries() async throws {
+        try await ManagedInstallationStore(directory: stateDirectory).migrateOwnedEntries()
     }
 }
 extension DeploymentCore {

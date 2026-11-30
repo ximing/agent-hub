@@ -18,7 +18,8 @@ actor ManagedDirectoryCommitEngine {
 
     public func preflight(authorization: ManagedInstallationAuthorization, slug: String,
                           identity: ManagedInstallationIdentity, existingInstallationID: String? = nil,
-                          access: LocalInstallationAccess? = nil) throws -> ManagedInstallationPreflight {
+                          access: LocalInstallationAccess? = nil,
+                          replacePolicy: ManagedSkillReplacePolicy = .preserveUnmanaged) throws -> ManagedInstallationPreflight {
         try checkAccess(access)
         try validateManagedIdentity(identity)
         guard managedSlug(slug) else { throw ManagedInstallationError.invalidSlug }
@@ -29,16 +30,27 @@ actor ManagedDirectoryCommitEngine {
         let backend = try AnchoredRoot.open(url: anchor.url)
         var body = try files.load()
         try recoverRemovals(identity: identity, authorization: authorization, body: &body, files: files, anchor: anchor)
+        if try migrateLegacyInstallations(&body, files: files) { try files.save(body) }
         let recovered = try recoverMatching(identity: identity, authorization: authorization, slug: slug, body: &body, files: files, backend: backend, anchor: anchor, access: access)
         let existing = try ownedRecord(body: body, identity: identity, authorization: authorization, slug: slug, id: existingInstallationID ?? recovered?.id)
         let state: ExpectedExistingStateBody
         if let existing {
-            let snapshot = try requireIntact(existing, anchor: anchor)
-            state = ExpectedExistingStateBody(kind: "directory", digest: ContentDigest.treeHashes(snapshot.hashes),
-                identity: NodeIdentityBody(device: String(snapshot.identity.device), inode: String(snapshot.identity.inode)),
-                mode: String(format: "0%03o", snapshot.identity.mode & 0o777), linkTarget: nil)
+            let selectedIsReal = existing.centralEntityKey == nil ? try selectedRealSkillDirectory(backend, slug) : false
+            let replacingLegacy = replacePolicy == .replaceSelectedDirectory && selectedIsReal
+            if replacingLegacy {
+                state = .absent()
+            } else {
+                let snapshot = try requireIntact(existing, anchor: anchor)
+                state = ExpectedExistingStateBody(kind: "directory", digest: ContentDigest.treeHashes(snapshot.hashes),
+                    identity: NodeIdentityBody(device: String(snapshot.identity.device), inode: String(snapshot.identity.inode)),
+                    mode: String(format: "0%03o", snapshot.identity.mode & 0o777), linkTarget: nil)
+            }
+        } else if try backend.exists(relativePath: slug) {
+            guard replacePolicy == .replaceSelectedDirectory, try selectedRealSkillDirectory(backend, slug) else {
+                throw ManagedInstallationError.unownedTarget
+            }
+            state = .absent()
         } else {
-            guard !(try backend.exists(relativePath: slug)) else { throw ManagedInstallationError.unownedTarget }
             state = .absent()
         }
         _ = try prepareManifest(authorization, requireExisting: existing != nil)
@@ -62,21 +74,30 @@ actor ManagedDirectoryCommitEngine {
         let backend = try AnchoredRoot.open(url: anchor.url)
         guard expectedRootDigest == nil || rootDigest(backend) == expectedRootDigest else { throw ManagedInstallationError.invalidAuthorization }
         var body = try files.load()
+        if try migrateLegacyInstallations(&body, files: files) { try files.save(body) }
         if (body.removals ?? []).contains(where: { sameTarget($0.record, request.authorization, request.slug) }) { throw ManagedInstallationError.recoveryRequired }
         if body.pending.contains(where: { $0.phase != "abandoned" && sameTarget($0.draft, request.authorization, request.slug) }) { throw ManagedInstallationError.recoveryRequired }
         let existing = try ownedRecord(body: body, identity: request.identity, authorization: request.authorization,
             slug: request.slug, id: request.existingInstallationID)
-        let previous: ManagedTreeSnapshot?
+        let (address, origin) = centralInstallAddress(request)
+        var replacingSelected = false
         if let existing {
             guard existing.assetID == request.assetID else { throw ManagedInstallationError.ownershipMismatch }
             guard expectedOperation == nil || existing.automaticUpdates == request.automaticUpdates else { throw ManagedInstallationError.invalidPlan }
-            previous = try requireIntact(existing, anchor: anchor)
-            if let operation = expectedOperation {
-                guard operation.expectedExistingState.kind.raw == "directory",
-                      operation.expectedExistingState.digest?.raw == ContentDigest.treeHashes(previous!.hashes),
-                      operation.expectedExistingState.identity?.device.raw == String(previous!.identity.device),
-                      operation.expectedExistingState.identity?.inode.raw == String(previous!.identity.inode) else {
-                    throw ManagedInstallationError.modifiedTarget
+            if let key = existing.centralEntityKey, key != address.key { throw ManagedInstallationError.versionConflict }
+            let selectedIsReal = existing.centralEntityKey == nil ? try selectedRealSkillDirectory(backend, request.slug) : false
+            let replacingLegacy = request.replacePolicy == .replaceSelectedDirectory && selectedIsReal
+            if replacingLegacy {
+                replacingSelected = true
+            } else {
+                let previous = try requireIntact(existing, anchor: anchor)
+                if let operation = expectedOperation {
+                    guard operation.expectedExistingState.kind.raw == "directory",
+                          operation.expectedExistingState.digest?.raw == ContentDigest.treeHashes(previous.hashes),
+                          operation.expectedExistingState.identity?.device.raw == String(previous.identity.device),
+                          operation.expectedExistingState.identity?.inode.raw == String(previous.identity.inode) else {
+                        throw ManagedInstallationError.modifiedTarget
+                    }
                 }
             }
             if case .externalPlugin(let plugin, let external, _, _, _, _) = request.origin {
@@ -85,92 +106,128 @@ actor ManagedDirectoryCommitEngine {
             }
         } else {
             guard expectedOperation == nil || expectedOperation?.expectedExistingState.kind.raw == "absent" else { throw ManagedInstallationError.unownedTarget }
-            guard !(try backend.exists(relativePath: request.slug)) else {
-                throw ManagedInstallationError.unownedTarget
+            if try backend.exists(relativePath: request.slug) {
+                guard request.replacePolicy == .replaceSelectedDirectory, try selectedRealSkillDirectory(backend, request.slug) else {
+                    throw ManagedInstallationError.unownedTarget
+                }
+                replacingSelected = true
             }
-            previous = nil
         }
-        // Validate and retain the exact user manifest preimage BEFORE installing bytes.
         let manifest = try prepareManifest(request.authorization, requireExisting: existing != nil)
+        let skills = try CentralSkillRoot(home: request.authorization.home)
+        defer { skills.release() }
         let installationID = existing?.id ?? UUID().uuidString
-        var draft = makeRecord(request, id: installationID, hashes: hashes, identity: backend.rootIdentity, identities: [:])
+        var draft = makeRecord(request, id: installationID, hashes: hashes, identity: skills.backend.rootIdentity, identities: [:],
+            address: address, entryIdentity: nil, migrationSourceID: existing?.migrationSourceID)
         draft.manifestReferenceOwned = existing?.manifestReferenceOwned ?? (manifest != nil)
         var pending = ManagedPendingInstallation(draft: draft, initialStage: nil, stagedIdentity: nil,
-            backendAttemptID: nil, phase: "prepared", manifestReferenceWasPresent: request.authorization.manifestURL != nil && manifest == nil)
+            backendAttemptID: nil, phase: "prepared", manifestReferenceWasPresent: request.authorization.manifestURL != nil && manifest == nil,
+            legacyCapturedName: replacingSelected || (existing?.centralEntityKey == nil && existing != nil) ? ".agenthub-removed-" + UUID().uuidString : nil)
         body.pending.append(pending); try files.save(body)
         try hooks.afterPrepared?()
         let pendingIndex = body.pending.count - 1
         do {
-            if let previous {
-                let attempt = try backend.stageDirectorySwitch(relativePath: request.slug, replacementFiles: bytes,
-                    expected: ExpectedDirectory(identity: previous.identity, files: previous.hashes))
-                pending.backendAttemptID = attempt.id
-                let journal = try backend.journal(of: attempt.id)
-                if let device = journal.stagedDevice, let inode = journal.stagedInode {
-                    var staged = previous.identity; staged.device = device; staged.inode = inode
-                    pending.stagedIdentity = staged
+            let catalog = try skills.catalog()
+            if let entry = catalog.entities[address.key], entry.channel != address.channel.recordValue {
+                throw ManagedInstallationError.versionConflict
+            }
+            let entityExists = try skills.backend.exists(relativePath: address.key)
+            if entityExists {
+                let owners = body.records.filter { $0.centralEntityKey == address.key }
+                if owners.isEmpty, catalog.entities[address.key] == nil { throw ManagedInstallationError.unownedTarget }
+                let live = try managedTree(anchor: skills.directory, relative: address.key)
+                if let entry = catalog.entities[address.key], ContentDigest.treeHashes(live.hashes) != entry.digest {
+                    throw ManagedInstallationError.modifiedTarget
+                }
+                if live.hashes != hashes {
+                    let attempt = try runBackend {
+                        try skills.backend.stageDirectorySwitch(relativePath: address.key, replacementFiles: bytes,
+                            expected: ExpectedDirectory(identity: live.identity, files: live.hashes))
+                    }
+                    pending.backendAttemptID = attempt.id
+                    let journal = try skills.backend.journal(of: attempt.id)
+                    if let device = journal.stagedDevice, let inode = journal.stagedInode {
+                        var staged = live.identity; staged.device = device; staged.inode = inode
+                        pending.stagedIdentity = staged
+                    }
+                } else {
+                    pending.stagedIdentity = live.identity
                 }
             } else {
                 let stage = ".agenthub-stage-" + UUID().uuidString
                 pending.initialStage = stage
                 body.pending[pendingIndex] = pending; try files.save(body)
-                for (path, bytes) in bytes.sorted(by: { $0.key < $1.key }) {
+                for (path, fileBytes) in bytes.sorted(by: { $0.key < $1.key }) {
                     try checkAccess(request.access)
-                    _ = try backend.createFile(relativePath: stage + "/" + path, bytes: bytes)
+                    _ = try runBackend { try skills.backend.createFile(relativePath: stage + "/" + path, bytes: fileBytes) }
                 }
-                let staged = try managedTree(anchor: anchor, relative: stage)
+                let staged = try managedTree(anchor: skills.directory, relative: stage)
                 guard staged.hashes == hashes else { throw ManagedInstallationError.modifiedTarget }
                 pending.stagedIdentity = staged.identity
             }
             if !request.executablePaths.isEmpty {
                 let stage: String
-                if let attempt = pending.backendAttemptID, let path = try backend.journal(of: attempt).stagedRelativePath { stage = path }
+                if let attempt = pending.backendAttemptID, let path = try skills.backend.journal(of: attempt).stagedRelativePath { stage = path }
                 else if let path = pending.initialStage { stage = path }
-                else { throw ManagedInstallationError.recoveryRequired }
-                for path in request.executablePaths {
-                    let url = anchor.url.appendingPathComponent(stage).appendingPathComponent(path)
-                    let parent = try ManagedDirectory(url: url.deletingLastPathComponent(), create: false)
-                    let fd = openat(parent.fd, url.lastPathComponent, O_RDONLY | O_NOFOLLOW | O_CLOEXEC)
-                    guard fd >= 0 else { throw ManagedInstallationError.io("open staged executable") }
-                    defer { close(fd) }
-                    guard fchmod(fd, 0o700) == 0, fsync(fd) == 0 else { throw ManagedInstallationError.io("preserve executable mode") }
+                else { stage = "" }
+                if !stage.isEmpty {
+                    for path in request.executablePaths {
+                        let url = skills.directory.url.appendingPathComponent(stage).appendingPathComponent(path)
+                        let parent = try ManagedDirectory(url: url.deletingLastPathComponent(), create: false)
+                        let fd = openat(parent.fd, url.lastPathComponent, O_RDONLY | O_NOFOLLOW | O_CLOEXEC)
+                        guard fd >= 0 else { throw ManagedInstallationError.io("open staged executable") }
+                        defer { close(fd) }
+                        guard fchmod(fd, 0o700) == 0, fsync(fd) == 0 else { throw ManagedInstallationError.io("preserve executable mode") }
+                    }
                 }
             }
             pending.phase = "staged"; body.pending[pendingIndex] = pending; try files.save(body)
             try hooks.afterStaging?()
             try checkAccess(request.access)
-            try anchor.revalidate()
+            try anchor.revalidate(); try skills.directory.revalidate()
             try hooks.beforeCommit?()
             try checkAccess(request.access)
             pending.phase = "commitAdmitted"; body.pending[pendingIndex] = pending; try files.save(body)
             try checkAccess(request.access)
-            // From this point a captured-account commit may finish even after logout.
             if let attempt = pending.backendAttemptID {
-                guard case .committed = try backend.commitDirectorySwitch(attempt) else { throw ManagedInstallationError.recoveryRequired }
-            } else {
-                try publishInitial(pending, anchor: anchor)
+                guard case .committed = try runBackend({ try skills.backend.commitDirectorySwitch(attempt) }) else { throw ManagedInstallationError.recoveryRequired }
+            } else if pending.initialStage != nil {
+                try publishInitial(pending, anchor: skills.directory, name: address.key)
             }
+            if let captured = pending.legacyCapturedName {
+                try parkLegacyDirectory(slug: request.slug, captured: captured, expected: replacingSelected ? nil : existing?.filesystemIdentity, agent: anchor)
+            }
+            let linkTarget = address.directory(home: request.authorization.home).path
+            let entryIdentity = try ensureEntrySymlink(backend: backend, slug: request.slug, target: linkTarget, owned: existing?.entryIdentity)
             try hooks.afterCommit?()
             pending.phase = "filesCommitted"; body.pending[pendingIndex] = pending; try files.save(body)
-            let installed = try managedTree(anchor: anchor, relative: request.slug)
+            let installed = try managedTree(anchor: skills.directory, relative: address.key)
             guard installed.hashes == hashes, installed.identity.device == pending.stagedIdentity?.device,
                   installed.identity.inode == pending.stagedIdentity?.inode else { throw ManagedInstallationError.modifiedTarget }
             try commitManifest(manifest)
             try requireManifestReference(request.authorization)
-            var complete = makeRecord(request, id: installationID, hashes: installed.hashes, identity: installed.identity, identities: installed.identities)
+            var complete = makeRecord(request, id: installationID, hashes: installed.hashes, identity: installed.identity,
+                identities: installed.identities, address: address, entryIdentity: entryIdentity, migrationSourceID: draft.migrationSourceID)
             complete.manifestReferenceOwned = draft.manifestReferenceOwned
+            if pending.legacyCapturedName != nil { complete.migrationSourceID = installationID }
+            refreshSharers(&body, key: address.key, except: installationID, request: request, installed: installed, updatedAt: now())
             body.records.removeAll { $0.id == installationID }; body.records.append(complete)
+            try noteInstalled(skills: skills, address: address, origin: origin, slug: request.slug,
+                digest: ContentDigest.treeHashes(installed.hashes), installationID: installationID, migrationSourceID: complete.migrationSourceID)
             body.pending.remove(at: pendingIndex); try files.save(body)
             return complete
         } catch {
-            // No unlink/overwrite fallback. Staged bytes, native journal/preimage and
-            // the pending ownership intent stay available for explicit recovery.
             if error is CancellationError {
                 let notPublished: Bool
                 if let attempt = pending.backendAttemptID {
-                    let phase = try? backend.phase(of: attempt)
-                    notPublished = phase == .prepared || phase == .staged
-                } else { notPublished = (try? backend.exists(relativePath: request.slug)) == false }
+                    let phase = try? skills.backend.phase(of: attempt)
+                    notPublished = phase == .prepared || phase == .staged || phase == nil
+                } else {
+                    let identity = try? skills.backend.fileIdentity(relativePath: address.key)
+                    let published = identity?.kind == .directory && identity?.device == pending.stagedIdentity?.device
+                        && identity?.inode == pending.stagedIdentity?.inode
+                    notPublished = !published
+                }
                 if notPublished { body.pending[pendingIndex].phase = "abandoned"; try? files.save(body) }
             }
             throw error
@@ -244,9 +301,22 @@ actor ManagedDirectoryCommitEngine {
     }
 
     private func requireIntact(_ record: ManagedInstallationRecord, anchor: ManagedDirectory) throws -> ManagedTreeSnapshot {
-        let authorization = try ManagedInstallationAuthorization(home: record.homeDirectory, product: record.product,
-            projectDirectory: record.projectDirectory, configurationRoot: record.configurationRoot)
+        let authorization = try record.authorization()
         try requireManifestReference(authorization)
+        if let key = record.centralEntityKey {
+            let backend = try AnchoredRoot.open(url: anchor.url)
+            guard try backend.exists(relativePath: record.slug) else { throw ManagedInstallationError.missingTarget }
+            let node: (identity: FileIdentity, target: String)
+            do { node = try backend.symlinkNode(relativePath: record.slug) }
+            catch { throw ManagedInstallationError.modifiedTarget }
+            guard node.identity == record.entryIdentity, node.target == record.linkTarget else { throw ManagedInstallationError.modifiedTarget }
+            guard managedCanonicalURL(record.entityURL.resolvingSymlinksInPath()).path == record.centralEntityURL?.path else { throw ManagedInstallationError.modifiedTarget }
+            let skills = try ManagedDirectory(url: centralSkillsRoot(record.homeDirectory), create: false)
+            let current = try managedTree(anchor: skills, relative: key)
+            guard current.identity == record.filesystemIdentity, current.hashes == record.fileHashes,
+                  current.identities == record.fileIdentities else { throw ManagedInstallationError.modifiedTarget }
+            return current
+        }
         let current = try managedTree(anchor: anchor, relative: record.slug)
         guard current.identity == record.filesystemIdentity, current.hashes == record.fileHashes,
               current.identities == record.fileIdentities else { throw ManagedInstallationError.modifiedTarget }
@@ -265,6 +335,10 @@ actor ManagedDirectoryCommitEngine {
             // orphan stage/native journals stay untouched as recovery evidence.
             body.pending[index].phase = "abandoned"; try files.save(body)
             return nil
+        }
+        if pending.draft.centralEntityKey != nil {
+            return try recoverCentral(pending: &pending, index: index, identity: identity, authorization: authorization,
+                body: &body, files: files, agent: anchor, access: access)
         }
         if body.records.contains(where: { $0.id == pending.draft.id }) || pending.manifestReferenceWasPresent == true {
             try requireManifestReference(authorization)
@@ -305,13 +379,13 @@ actor ManagedDirectoryCommitEngine {
         return complete
     }
 
-    private func publishInitial(_ pending: ManagedPendingInstallation, anchor: ManagedDirectory) throws {
+    private func publishInitial(_ pending: ManagedPendingInstallation, anchor: ManagedDirectory, name: String) throws {
         guard let stage = pending.initialStage, let identity = pending.stagedIdentity else { throw ManagedInstallationError.recoveryRequired }
         let staged = try managedTree(anchor: anchor, relative: stage)
         guard staged.identity.device == identity.device, staged.identity.inode == identity.inode,
               staged.hashes == pending.draft.fileHashes else { throw ManagedInstallationError.modifiedTarget }
         try anchor.revalidate()
-        guard renameatx_np(anchor.fd, stage, anchor.fd, pending.draft.slug, UInt32(RENAME_EXCL | RENAME_NOFOLLOW_ANY)) == 0 else {
+        guard renameatx_np(anchor.fd, stage, anchor.fd, name, UInt32(RENAME_EXCL | RENAME_NOFOLLOW_ANY)) == 0 else {
             if errno == EEXIST { throw ManagedInstallationError.unownedTarget }
             throw ManagedInstallationError.io("publish skill directory")
         }
@@ -358,8 +432,10 @@ actor ManagedDirectoryCommitEngine {
     }
 
     private func makeRecord(_ request: ManagedDirectoryRequest, id: String, hashes: [String: String],
-                            identity: FileIdentity, identities: [String: FileIdentity]) -> ManagedInstallationRecord {
-        return ManagedInstallationRecord(id: id, identity: request.identity, assetID: request.assetID, assetName: request.assetName,
+                            identity: FileIdentity, identities: [String: FileIdentity], address: CentralSkillAddress,
+                            entryIdentity: FileIdentity?, migrationSourceID: String?) -> ManagedInstallationRecord {
+        let entity = address.directory(home: request.authorization.home)
+        var record = ManagedInstallationRecord(id: id, identity: request.identity, assetID: request.assetID, assetName: request.assetName,
             slug: request.slug, bindingID: request.bindingID, revisionID: request.revisionID, automaticUpdates: request.automaticUpdates,
             product: request.authorization.product, scope: request.authorization.scope, homeDirectory: request.authorization.home,
             projectDirectory: request.authorization.projectDirectory, configurationRoot: request.authorization.configurationRoot,
@@ -369,6 +445,13 @@ actor ManagedDirectoryCommitEngine {
             planID: request.planID, operationID: request.operationID, attemptID: request.attemptID,
             ownerSetDigest: request.ownerSetDigest, targetGroupID: request.targetGroupID,
             receiptPending: request.receiptPending, persistedOrigin: request.origin)
+        record.centralEntityKey = address.key
+        record.centralEntityURL = entity
+        record.entryIdentity = entryIdentity
+        record.linkTarget = entity.path
+        record.contentChannel = address.channel.recordValue
+        record.migrationSourceID = migrationSourceID
+        return record
     }
     private func rootDigest(_ backend: AnchoredRoot) -> String {
         ContentDigest.text("managed-root-v1\n\(backend.canonicalPath)\n\(backend.rootIdentity.device):\(backend.rootIdentity.inode)")
@@ -381,8 +464,18 @@ actor ManagedDirectoryCommitEngine {
         if access?.isActive == false { throw CancellationError() }
     }
 
+    func uninstall(id: String, identity: ManagedInstallationIdentity, authorization: ManagedInstallationAuthorization,
+                   access: LocalInstallationAccess? = nil) throws {
+        try removeInstallation(id: id, identity: identity, authorization: authorization, access: access, externalOnly: false)
+    }
+
     func uninstallExternal(id: String, identity: ManagedInstallationIdentity, authorization: ManagedInstallationAuthorization,
                            access: LocalInstallationAccess? = nil) throws {
+        try removeInstallation(id: id, identity: identity, authorization: authorization, access: access, externalOnly: true)
+    }
+
+    private func removeInstallation(id: String, identity: ManagedInstallationIdentity, authorization: ManagedInstallationAuthorization,
+                                    access: LocalInstallationAccess?, externalOnly: Bool) throws {
         try checkAccess(access); try validateManagedIdentity(identity)
         let files = ManagedRecordFiles(directory: stateDirectory), lock = try files.lock(); defer { lock.release() }
         var body = try files.load()
@@ -394,12 +487,13 @@ actor ManagedDirectoryCommitEngine {
             return
         }
         guard let record = body.records.first(where: { $0.id == id }), record.identity == identity,
-              record.product == authorization.product, record.rootURL.path == authorization.rootURL.path,
-              case .externalPlugin = record.origin else { throw ManagedInstallationError.ownershipMismatch }
+              record.product == authorization.product, record.rootURL.path == authorization.rootURL.path else { throw ManagedInstallationError.ownershipMismatch }
+        if externalOnly, case .externalPlugin = record.origin {} else if externalOnly { throw ManagedInstallationError.ownershipMismatch }
         guard !body.pending.contains(where: { $0.phase != "abandoned" && sameTarget($0.draft, authorization, record.slug) }) else { throw ManagedInstallationError.recoveryRequired }
         _ = try requireIntact(record, anchor: anchor)
         try checkAccess(access)
-        let removal = ManagedPendingRemoval(record: record, capturedName: ".agenthub-removed-" + UUID().uuidString)
+        let removal = ManagedPendingRemoval(record: record, capturedName: ".agenthub-removed-" + UUID().uuidString,
+            removesLink: record.centralEntityKey != nil)
         body.removals = (body.removals ?? []) + [removal]; try files.save(body)
         try finishRemoval(removal, body: &body, files: files, anchor: anchor)
     }
@@ -413,6 +507,10 @@ actor ManagedDirectoryCommitEngine {
 
     private func finishRemoval(_ removal: ManagedPendingRemoval, body: inout ManagedRecordBody,
                                files: ManagedRecordFiles, anchor: ManagedDirectory) throws {
+        if removal.removesLink == true || removal.record.centralEntityKey != nil {
+            try finishLinkRemoval(removal, body: &body, files: files, anchor: anchor)
+            return
+        }
         let record = removal.record, backend = try AnchoredRoot.open(url: anchor.url)
         if !(try backend.exists(relativePath: removal.capturedName)) {
             _ = try requireIntact(record, anchor: anchor)
@@ -456,6 +554,125 @@ actor ManagedDirectoryCommitEngine {
         body.records.removeAll { $0.id == record.id }
         body.removals?.removeAll { $0.record.id == record.id }; try files.save(body)
     }
+
+    private func finishLinkRemoval(_ removal: ManagedPendingRemoval, body: inout ManagedRecordBody,
+                                   files: ManagedRecordFiles, anchor: ManagedDirectory) throws {
+        let record = removal.record
+        let backend = try AnchoredRoot.open(url: anchor.url)
+        if try backend.exists(relativePath: record.slug) {
+            _ = try requireIntact(record, anchor: anchor)
+            let node = try backend.symlinkNode(relativePath: record.slug)
+            guard node.identity == record.entryIdentity, node.target == record.linkTarget else { throw ManagedInstallationError.modifiedTarget }
+            try backend.unlinkSymlink(relativePath: record.slug, expected: node.identity)
+        }
+        if let key = record.centralEntityKey {
+            let keep = body.records.contains { $0.id != record.id && $0.centralEntityKey == key }
+            try releaseCentralInstallation(home: record.homeDirectory, key: key, installationID: record.id, keepEntity: keep)
+        }
+        if record.manifestReferenceOwned == true {
+            if let other = body.records.firstIndex(where: { $0.id != record.id && $0.rootURL.path == record.rootURL.path }) {
+                body.records[other].manifestReferenceOwned = true
+            } else {
+                let authorization = try ManagedInstallationAuthorization(home: record.homeDirectory, product: record.product,
+                    projectDirectory: record.projectDirectory, configurationRoot: record.configurationRoot)
+                if let url = authorization.manifestURL {
+                    let manifestAnchor = try ManagedDirectory(url: url.deletingLastPathComponent(), create: false)
+                    let manifestRoot = try AnchoredRoot.open(url: manifestAnchor.url)
+                    let original = try manifestRoot.read(relativePath: url.lastPathComponent)
+                    do {
+                        let bytes = try SkillsManifestEditor.removing(original: original, packagePath: record.rootURL.path)
+                        let attempt = try manifestRoot.stageReplace(relativePath: url.lastPathComponent, newBytes: bytes,
+                            expected: ExpectedFile(sha256: ContentDigest.bytes(original), identity: manifestRoot.fileIdentity(relativePath: url.lastPathComponent)))
+                        guard case .committed = try manifestRoot.commitReplace(attempt.id) else { throw ManagedInstallationError.recoveryRequired }
+                    } catch ManifestEditError.notFound {}
+                    catch { throw ManagedInstallationError.modifiedTarget }
+                }
+            }
+        }
+        body.records.removeAll { $0.id == record.id }
+        body.removals?.removeAll { $0.record.id == record.id }
+        try files.save(body)
+    }
+
+    private func recoverCentral(pending: inout ManagedPendingInstallation, index: Int, identity: ManagedInstallationIdentity,
+                                authorization: ManagedInstallationAuthorization, body: inout ManagedRecordBody, files: ManagedRecordFiles,
+                                agent: ManagedDirectory, access: LocalInstallationAccess?) throws -> ManagedInstallationRecord? {
+        guard let key = pending.draft.centralEntityKey else { throw ManagedInstallationError.recoveryRequired }
+        let skills = try CentralSkillRoot(home: authorization.home)
+        defer { skills.release() }
+        try checkAccess(access)
+        if let attempt = pending.backendAttemptID {
+            let phase = try skills.backend.phase(of: attempt)
+            if phase == .prepared || phase == .staged || phase == .aborted {
+                body.pending[index].phase = "abandoned"; try files.save(body); return nil
+            }
+            guard phase != .conflict else { throw ManagedInstallationError.modifiedTarget }
+            if phase != .committed {
+                guard pending.phase == "commitAdmitted" || pending.phase == "filesCommitted" else { throw ManagedInstallationError.recoveryRequired }
+                guard case .committed = try runBackend({ try skills.backend.commitDirectorySwitch(attempt) }) else { throw ManagedInstallationError.recoveryRequired }
+            }
+        } else if pending.initialStage != nil {
+            let current = try? skills.backend.fileIdentity(relativePath: key)
+            let published = current?.kind == .directory && current?.device == pending.stagedIdentity?.device && current?.inode == pending.stagedIdentity?.inode
+            if published != true {
+                if pending.phase == "commitAdmitted" || pending.phase == "filesCommitted" {
+                    try publishInitial(pending, anchor: skills.directory, name: key)
+                } else {
+                    body.pending[index].phase = "abandoned"; try files.save(body); return nil
+                }
+            }
+        } else if !(try skills.backend.exists(relativePath: key)) {
+            body.pending[index].phase = "abandoned"; try files.save(body); return nil
+        }
+        if let captured = pending.legacyCapturedName {
+            try parkLegacyDirectory(slug: pending.draft.slug, captured: captured, expected: nil, agent: agent)
+        }
+        guard let target = pending.draft.linkTarget ?? pending.draft.centralEntityURL?.path else { throw ManagedInstallationError.recoveryRequired }
+        let entry = try ensureEntrySymlink(backend: try AnchoredRoot.open(url: agent.url), slug: pending.draft.slug, target: target, owned: nil)
+        let installed = try managedTree(anchor: skills.directory, relative: key)
+        guard installed.hashes == pending.draft.fileHashes, installed.identity.device == pending.stagedIdentity?.device,
+              installed.identity.inode == pending.stagedIdentity?.inode else { throw ManagedInstallationError.modifiedTarget }
+        if body.records.contains(where: { $0.id == pending.draft.id }) || pending.manifestReferenceWasPresent == true {
+            try requireManifestReference(authorization)
+        }
+        try commitManifest(prepareManifest(authorization))
+        try requireManifestReference(authorization)
+        var complete = pending.draft
+        complete.fileHashes = installed.hashes
+        complete.fileIdentities = installed.identities
+        complete.filesystemIdentity = installed.identity
+        complete.entryIdentity = entry
+        complete.linkTarget = target
+        complete.updatedAt = now()
+        guard let channel = CentralSkillChannel.parse(complete.contentChannel) else { throw ManagedInstallationError.corruptState }
+        let (address, origin) = centralInstallAddress(complete, channel: channel)
+        for index in body.records.indices where body.records[index].centralEntityKey == key && body.records[index].id != complete.id
+            && body.records[index].contentChannel == complete.contentChannel {
+            guard body.records[index].fileHashes != installed.hashes || body.records[index].filesystemIdentity != installed.identity else { continue }
+            body.records[index].fileHashes = installed.hashes
+            body.records[index].fileIdentities = installed.identities
+            body.records[index].filesystemIdentity = installed.identity
+            body.records[index].outputDigest = complete.outputDigest
+            body.records[index].revisionID = complete.revisionID
+            body.records[index].updatedAt = complete.updatedAt
+            switch body.records[index].origin {
+            case .hubCheckout: break
+            case .hubRevision(let asset, _, let binding, let plan, let operation, let attempt, let owners, let group):
+                body.records[index].origin = .hubRevision(assetID: asset, revisionID: complete.revisionID, bindingID: binding,
+                    planID: plan, operationID: operation, attemptID: attempt, ownerSetDigest: owners, targetGroupID: group)
+            case .externalPlugin(let plugin, let external, let name, let hub, let version, _):
+                body.records[index].origin = .externalPlugin(pluginID: plugin, externalID: external, externalName: name,
+                    hubAssetID: hub, upstreamVersion: version, contentDigest: complete.outputDigest)
+            }
+        }
+        body.records.removeAll { $0.id == complete.id }
+        body.records.append(complete)
+        try noteInstalled(skills: skills, address: address, origin: origin, slug: complete.slug,
+            digest: ContentDigest.treeHashes(installed.hashes), installationID: complete.id, migrationSourceID: complete.migrationSourceID)
+        body.pending.remove(at: index)
+        try files.save(body)
+        return complete
+    }
 }
 
 struct ManagedInstallerHooks: Sendable {
@@ -465,7 +682,7 @@ struct ManagedInstallerHooks: Sendable {
     var afterCommit: (@Sendable () throws -> Void)? = nil
 }
 
-private struct ManagedTreeSnapshot {
+struct ManagedTreeSnapshot {
     let identity: FileIdentity
     let hashes: [String: String]
     let identities: [String: FileIdentity]
@@ -473,7 +690,7 @@ private struct ManagedTreeSnapshot {
 
 /// Bounded, descriptor-relative observation. Empty/extra directories, symlinks,
 /// devices and hardlink/identity changes cannot be silently lost by a whole-tree update.
-private func managedTree(anchor: ManagedDirectory, relative: String) throws -> ManagedTreeSnapshot {
+func managedTree(anchor: ManagedDirectory, relative: String) throws -> ManagedTreeSnapshot {
     guard !unsafeRelative(relative), !relative.contains("/") else { throw ManagedInstallationError.invalidAuthorization }
     try anchor.revalidate()
     let fd = openat(anchor.fd, relative, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)
