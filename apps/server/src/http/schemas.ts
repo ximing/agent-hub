@@ -14,6 +14,7 @@ import {
   uploadSessionSchema,
 } from '@agent-hub/dto';
 import { z } from 'zod';
+import { MAX_BUNDLE_BYTES } from '../uploads/limits.js';
 
 const sourceRequestSchema = z
   .object({
@@ -144,7 +145,7 @@ export const createUploadRequestSchema = z
     assetId: idSchema,
     baseRevisionId: idSchema.nullable(),
     contentDigest: sha256HexSchema,
-    byteLength: z.number().int().positive().max(32 * 1024 * 1024),
+    byteLength: z.number().int().positive().max(MAX_BUNDLE_BYTES),
     fileCount: z.number().int().positive().max(200),
     content: z.unknown(),
   })
