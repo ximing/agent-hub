@@ -26,13 +26,18 @@ final class LocalSkillCheckoutModelTests: XCTestCase {
         }
         let sync = Task { await model.syncAll() }
         await fulfillment(of: [entered], timeout: 2)
+        XCTAssertEqual(model.activity?.stage, .checking)
+        XCTAssertEqual(model.queuedOperationCount, 1)
         let asset = try skillAsset(id: ModelTestIDs.skillAsset, slug: "review", head: ModelTestIDs.revision1)
         let revision = try skillRevision(assetID: asset.id.raw, id: ModelTestIDs.revision1, text: "stale")
         let queued = Task { await model.materialize(asset: asset, revision: revision) }
         // A MainActor barrier lets materialize enqueue behind the suspended list.
         await Task { @MainActor in }.value
+        XCTAssertEqual(model.queuedOperationCount, 2)
         model.cancel()
         XCTAssertFalse(model.isSyncing)
+        XCTAssertNil(model.activity)
+        XCTAssertEqual(model.queuedOperationCount, 0)
         response?.resume(returning: try ModelTestFixtures.assetPage(assets: []))
         await sync.value
         await queued.value
@@ -57,6 +62,27 @@ final class LocalSkillCheckoutModelTests: XCTestCase {
         await sync.value
         XCTAssertNil(model.ownedMarkdownURL(accountID: try XCTUnwrap(app.session.accountID), assetID: asset.id.raw, slug: asset.slug))
         XCTAssertFalse(model.isSyncing)
+    }
+
+    func testMaterializeHeadPublishesExistingCheckoutBeforeNetworkFailure() async throws {
+        let fake = FakeHub()
+        let app = try await makeModelTestApp(fake: fake)
+        let home = try temporaryHome()
+        let account = try XCTUnwrap(app.session.accountID)
+        let writer = LocalSkillCheckoutModel(session: app.session, home: home)
+        let asset = try skillAsset(id: ModelTestIDs.skillAsset, slug: "review", head: ModelTestIDs.revision1)
+        let revision = try skillRevision(assetID: asset.id.raw, id: ModelTestIDs.revision1, text: "cached")
+        await writer.syncListed(accountID: account, assets: [asset], revisions: [asset.id.raw: revision], prune: true)
+        let markdown = try XCTUnwrap(writer.ownedMarkdownURL(accountID: account, assetID: asset.id.raw, slug: asset.slug))
+
+        let reader = LocalSkillCheckoutModel(session: app.session, home: home)
+        XCTAssertNil(reader.ownedMarkdownURL(accountID: account, assetID: asset.id.raw, slug: asset.slug))
+        fake.revisionResults["\(asset.id.raw)/\(ModelTestIDs.revision1)"] = .failure(HubClientError.transport("offline"))
+        await reader.materializeHead(of: asset)
+
+        XCTAssertEqual(reader.ownedMarkdownURL(accountID: account, assetID: asset.id.raw, slug: asset.slug), markdown)
+        XCTAssertEqual(reader.checkoutRevision(accountID: account, assetID: asset.id.raw), ModelTestIDs.revision1)
+        XCTAssertEqual(try String(contentsOf: markdown, encoding: .utf8), "cached")
     }
 
     func testUnchangedHeadRestoresLocalEditsAndNestedPathIsUsedForCopy() async throws {

@@ -116,6 +116,9 @@ func externalFailure(_ error: Error) -> PresentedFailure {
         return .init(code: "INVALID_SKILL_PACKAGE", message: intake.errorDescription ?? String(describing: intake), status: nil)
     }
     if let managed = error as? ManagedInstallationError {
+        if managed == .busy {
+            return .init(code: "INSTALLATION_BUSY", message: "另一个安装任务正在执行，请稍后刷新或重试。", status: nil)
+        }
         return .init(code: "INSTALLATION_ERROR", message: managed.errorDescription ?? String(describing: managed), status: nil)
     }
     if let localized = error as? LocalizedError, let description = localized.errorDescription, !description.isEmpty {

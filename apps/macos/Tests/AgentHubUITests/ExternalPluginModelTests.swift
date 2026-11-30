@@ -19,10 +19,11 @@ private actor PluginCalls {
 }
 
 private struct FakeUpdatesProvider: SkillSourceProvider {
+    var hasUpdate = true
     func healthcheck() async throws -> PluginHealthcheckResult { .init(status: "ok", message: "Connected") }
     func search(_ request: ExternalSkillSearchRequest) async throws -> ExternalSkillSearchResult { .init(page: request.page, pageSize: 20, total: 0, hasMore: false, items: []) }
     func fetch(_ request: ExternalSkillFetchRequest) async throws -> ExternalSkillFetchResult { throw CancellationError() }
-    func checkUpdates(_ items: [ExternalSkillUpdateItem]) async throws -> [ExternalSkillUpdate] { items.map { .init(externalId: $0.externalId, latestVersion: "2", hasUpdate: true) } }
+    func checkUpdates(_ items: [ExternalSkillUpdateItem]) async throws -> [ExternalSkillUpdate] { items.map { .init(externalId: $0.externalId, latestVersion: "2", hasUpdate: hasUpdate) } }
 }
 
 private final class InstallGate: @unchecked Sendable {
@@ -42,13 +43,41 @@ private actor CheckoutFetchGate {
     func release() { releaseContinuation?.resume(); releaseContinuation = nil }
 }
 
+private actor StaleRefreshGate {
+    let record: ManagedInstallationRecord
+    private var calls = 0
+    private var started = false
+    private var continuation: CheckedContinuation<Void, Never>?
+
+    init(record: ManagedInstallationRecord) { self.record = record }
+
+    func records() async -> [ManagedInstallationRecord] {
+        calls += 1
+        if calls == 1 {
+            started = true
+            await withCheckedContinuation { continuation = $0 }
+            return [record]
+        }
+        return []
+    }
+
+    func waitUntilStarted() async {
+        while !started { await Task.yield() }
+    }
+
+    func release() {
+        continuation?.resume()
+        continuation = nil
+    }
+}
+
 private func temporaryPluginHome() throws -> URL {
     let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
     return url
 }
-private func sampleManifest() -> PluginManifest {
-    .init(id: "example-skills", displayName: "Example", version: "1.0.0", executable: "adapter",
+private func sampleManifest(capabilities: [String] = ["search", "fetch"]) -> PluginManifest {
+    .init(id: "example-skills", displayName: "Example", version: "1.0.0", executable: "adapter", capabilities: capabilities,
           configSchema: [.init(key: "environment", label: "Environment", type: "enum", options: ["prod", "test"], defaultValue: .string("prod")),
                          .init(key: "credential", label: "Credential", type: "secret")],
           filters: [.init(key: "verified", label: "Verified", type: "boolean", defaultValue: .bool(false))])
@@ -118,6 +147,163 @@ private func cloudReferenceAsset(_ reference: ExternalReference, slug: String = 
             #expect(checkouts.record(pluginID: "example-skills", externalID: "1") != nil)
             #expect(checkouts.record(pluginID: "example-skills", externalID: "2") != nil)
         }
+    }
+
+    @Test func busyLockIsNeutralAndSuccessfulRefreshRecoversWithoutHidingRealErrors() async throws {
+        let home = try temporaryPluginHome(); defer { try? FileManager.default.removeItem(at: home) }
+        let source = home.appendingPathComponent("source"); let package = try samplePackage(source)
+        let preview = ExternalSkillPreview(summary: .init(externalId: "1", slug: "sample-skill", name: "sample-skill", title: "Sample"),
+            package: package, directory: source)
+        let store = ManagedInstallationStore(directory: home.appendingPathComponent("state"))
+        var busyServices = ExternalInstallationServices(installer: .init(stateDirectory: store.directory), store: store)
+        busyServices.apply = { _ in throw ManagedInstallationError.busy }
+        let busyCoordinator = ExternalInstallationCoordinator(services: busyServices)
+
+        let result = try await busyCoordinator.install(preview: preview, pluginID: "example-skills",
+            authorization: .init(home: home, product: .claude))
+        #expect(result == nil)
+        #expect(busyCoordinator.failure == nil)
+        #expect(busyCoordinator.waitingStatus?.contains("另一个安装任务") == true)
+        #expect(!busyCoordinator.isBusy)
+        #expect(busyCoordinator.activity == nil)
+        #expect(externalFailure(ManagedInstallationError.busy).code == "INSTALLATION_BUSY")
+
+        await busyCoordinator.refresh()
+        #expect(busyCoordinator.waitingStatus == nil)
+
+        var corruptServices = ExternalInstallationServices(installer: .init(stateDirectory: store.directory), store: store)
+        corruptServices.apply = { _ in throw ManagedInstallationError.corruptState }
+        let corruptCoordinator = ExternalInstallationCoordinator(services: corruptServices)
+        _ = try await corruptCoordinator.install(preview: preview, pluginID: "example-skills",
+            authorization: .init(home: home, product: .claude))
+        #expect(corruptCoordinator.failure?.code == "INSTALLATION_ERROR")
+        #expect(corruptCoordinator.failure?.message.contains("损坏") == true)
+        #expect(corruptCoordinator.waitingStatus == nil)
+        await corruptCoordinator.refresh()
+        #expect(corruptCoordinator.failure?.code == "INSTALLATION_ERROR", "A background refresh must not hide a real operation failure")
+    }
+
+    @Test func latestCheckSuccessIsTransientAndOldDismissalCannotClearNewFeedback() async throws {
+        let home = try temporaryPluginHome(); defer { try? FileManager.default.removeItem(at: home) }
+        let source = home.appendingPathComponent("source"); let package = try samplePackage(source)
+        let preview = ExternalSkillPreview(summary: .init(externalId: "1", slug: "sample-skill", name: "sample-skill", title: "Sample"),
+            package: package, directory: source)
+        let store = ManagedInstallationStore(directory: home.appendingPathComponent("state"))
+        let coordinator = ExternalInstallationCoordinator(services: .init(installer: .init(stateDirectory: store.directory), store: store))
+        let record = try #require(await coordinator.install(preview: preview, pluginID: "example-skills",
+            authorization: .init(home: home, product: .claude)))
+        let installFeedbackID = try #require(coordinator.successStatus?.id)
+
+        await coordinator.checkUpdate(record: record, provider: FakeUpdatesProvider(hasUpdate: false), manifest: sampleManifest(capabilities: ["search", "fetch", "checkUpdates"]))
+        let firstCheckID = try #require(coordinator.successStatus?.id)
+        #expect(coordinator.successStatus?.message == "已是最新版本。")
+        #expect(firstCheckID != installFeedbackID)
+        coordinator.dismissSuccess(id: installFeedbackID)
+        #expect(coordinator.successStatus?.id == firstCheckID)
+
+        await coordinator.checkUpdate(record: record, provider: FakeUpdatesProvider(hasUpdate: false), manifest: sampleManifest(capabilities: ["search", "fetch", "checkUpdates"]))
+        let secondCheckID = try #require(coordinator.successStatus?.id)
+        #expect(secondCheckID != firstCheckID)
+        coordinator.dismissSuccess(id: firstCheckID)
+        #expect(coordinator.successStatus?.id == secondCheckID)
+        coordinator.dismissSuccess(id: secondCheckID)
+        #expect(coordinator.successStatus == nil)
+        #expect(coordinator.activity == nil)
+    }
+
+    @Test func sourceBrowserPublishesAndClearsRealSearchAndFetchActivities() async throws {
+        let home = try temporaryPluginHome(); defer { try? FileManager.default.removeItem(at: home) }
+        let source = home.appendingPathComponent("source"); let package = try samplePackage(source)
+        let summary = ExternalSkillSummary(externalId: "1", slug: "sample-skill", name: "sample-skill", title: "Sample")
+        let (searchStarted, searchContinuation) = AsyncStream<Void>.makeStream()
+        let (fetchStarted, fetchStartedContinuation) = AsyncStream<Void>.makeStream()
+        let (fetchRelease, fetchReleaseContinuation) = AsyncStream<Void>.makeStream()
+        var activities: [String: BackgroundActivityItem] = [:]
+        let model = ExternalSourceBrowserModel(manifest: sampleManifest(), services: .init(search: { _ in
+            searchContinuation.yield()
+            return .init(page: 1, pageSize: 20, total: 1, hasMore: false, items: [summary])
+        }, fetch: { summary in
+            fetchStartedContinuation.yield()
+            for await _ in fetchRelease { break }
+            return ExternalSkillPreview(summary: summary, package: package, directory: source)
+        }), activityChange: { id, activity in activities[id] = activity })
+
+        let search = Task { await model.goToPage(1) }
+        for await _ in searchStarted { break }
+        #expect(activities.count == 1)
+        #expect(activities.values.first?.stage == .checking)
+        await search.value
+        #expect(activities.isEmpty)
+
+        let fetch = Task { await model.select(summary) }
+        for await _ in fetchStarted { break }
+        #expect(activities.values.first?.stage == .validating)
+        model.close()
+        fetchReleaseContinuation.yield()
+        await fetch.value
+        #expect(activities.isEmpty)
+    }
+
+    @Test func supersededSearchCompletionCannotClearTheNewActivity() async {
+        let (oldStarted, oldStartedContinuation) = AsyncStream<Void>.makeStream()
+        let (newStarted, newStartedContinuation) = AsyncStream<Void>.makeStream()
+        let (oldRelease, oldReleaseContinuation) = AsyncStream<Void>.makeStream()
+        let (newRelease, newReleaseContinuation) = AsyncStream<Void>.makeStream()
+        var activities: [String: BackgroundActivityItem] = [:]
+        let model = ExternalSourceBrowserModel(manifest: sampleManifest(), services: .init(search: { request in
+            if request.query == "old" {
+                oldStartedContinuation.yield()
+                for await _ in oldRelease { break }
+            } else {
+                newStartedContinuation.yield()
+                for await _ in newRelease { break }
+            }
+            return .init(page: 1, pageSize: 20, total: 1, hasMore: false,
+                         items: [.init(externalId: request.query, slug: "sample-skill", name: "sample-skill", title: request.query)])
+        }, fetch: { _ in throw CancellationError() }), activityChange: { id, activity in activities[id] = activity })
+
+        model.query = "old"
+        let oldSearch = Task { await model.goToPage(1) }
+        for await _ in oldStarted { break }
+        model.query = "new"
+        let newSearch = Task { await model.goToPage(1) }
+        for await _ in newStarted { break }
+        #expect(activities.values.first?.detail == "正在搜索“new”")
+
+        oldReleaseContinuation.yield()
+        await oldSearch.value
+        #expect(activities.values.first?.detail == "正在搜索“new”")
+        #expect(model.isSearching)
+
+        newReleaseContinuation.yield()
+        await newSearch.value
+        #expect(activities.isEmpty)
+        #expect(model.items.map(\.title) == ["new"])
+    }
+
+    @Test func staleExternalRefreshCannotOverwriteNewerRecords() async throws {
+        let home = try temporaryPluginHome(); defer { try? FileManager.default.removeItem(at: home) }
+        let source = home.appendingPathComponent("source"); let package = try samplePackage(source)
+        let preview = ExternalSkillPreview(summary: .init(externalId: "1", slug: "sample-skill", name: "sample-skill", title: "Sample"),
+            package: package, directory: source)
+        let store = ManagedInstallationStore(directory: home.appendingPathComponent("state"))
+        let installer = LocalExternalSkillInstaller(stateDirectory: store.directory)
+        let writer = ExternalInstallationCoordinator(services: .init(installer: installer, store: store))
+        let record = try #require(await writer.install(preview: preview, pluginID: "example-skills",
+            authorization: .init(home: home, product: .claude)))
+        let gate = StaleRefreshGate(record: record)
+        var services = ExternalInstallationServices(installer: installer, store: store)
+        services.records = { await gate.records() }
+        let reader = ExternalInstallationCoordinator(services: services)
+
+        let oldRead = Task { await reader.refresh() }
+        await gate.waitUntilStarted()
+        await reader.refresh()
+        #expect(reader.records.isEmpty)
+        await gate.release()
+        await oldRead.value
+        #expect(reader.records.isEmpty)
+        #expect(reader.integrity.isEmpty)
     }
 
     @Test func trustCancellationDoesNotInstallAndSecretsStaySeparate() async throws {
@@ -242,6 +428,30 @@ private func cloudReferenceAsset(_ reference: ExternalReference, slug: String = 
         #expect(record.installedURL.lastPathComponent == "ee-code")
         #expect(try Data(contentsOf: record.installedURL.appendingPathComponent("SKILL.md")) == Data(markdown.utf8))
         #expect(try Data(contentsOf: record.installedURL.appendingPathComponent("skill.sig")) == signature)
+    }
+
+    @Test func leadingBracketDescriptionInstallsWithSignature() async throws {
+        let home = try temporaryPluginHome(); defer { try? FileManager.default.removeItem(at: home) }
+        let source = home.appendingPathComponent("bracketed")
+        try FileManager.default.createDirectory(at: source, withIntermediateDirectories: true)
+        let markdown = """
+        ---
+        name: mtsso-skills-official
+        description: 【官方权威认证协作体系】美团内部 SSO 统一身份认证 Skill，当调用美团内部技能需要身份认证（例如传参需要 ssoid、应用身份票据）时使用。
+        ---
+        # SSO
+        """
+        try markdown.write(to: source.appendingPathComponent("SKILL.md"), atomically: true, encoding: .utf8)
+        try Data([0x30, 0x80]).write(to: source.appendingPathComponent("skill.sig"))
+        let preview = ExternalSkillPreview(
+            summary: .init(externalId: "6556", slug: "mtsso-skills-official", name: "mtsso-skills-official", title: "美团 SSO 官方技能"),
+            externalPackage: try ExternalSkillPackageReader.read(url: source), directory: source
+        )
+        #expect(preview.canInstall)
+        #expect(preview.installBlockers.isEmpty)
+        #expect(preview.parsedFrontmatter.description?.hasPrefix("【官方权威认证协作体系】") == true)
+        #expect(preview.diagnostics.contains { $0.contains("skill.sig") })
+        #expect(!preview.diagnostics.contains { $0.contains("不能为空") })
     }
 
     @Test func nestedMetadataMapFrontmatterAllowsInstallAndNewSearchSupersedesInFlightSearch() async throws {
@@ -471,6 +681,7 @@ private func cloudReferenceAsset(_ reference: ExternalReference, slug: String = 
         #expect(coordinator.status == "本机有修改，未覆盖。")
         #expect(try String(contentsOf: record.installedURL.appendingPathComponent("README.md"), encoding: .utf8) == "user edit")
         await coordinator.setAutomaticUpdates(try #require(coordinator.records.first), enabled: false)
+        #expect(coordinator.failure == nil)
         #expect(coordinator.records.first?.automaticUpdates == false)
     }
 
@@ -514,7 +725,67 @@ private func cloudReferenceAsset(_ reference: ExternalReference, slug: String = 
         try "user edit".write(to: record.installedURL.appendingPathComponent("README.md"), atomically: true, encoding: .utf8)
         await coordinator.checkAutomaticUpdates(plugins: plugins)
         #expect(try String(contentsOf: record.installedURL.appendingPathComponent("README.md"), encoding: .utf8) == "user edit")
-        #expect(try String(contentsOf: checkoutReadme, encoding: .utf8) == "new version")
+        #expect(try String(contentsOf: checkoutReadme, encoding: .utf8) == "user edit")
         #expect(checkouts.record(pluginID: "example-skills", externalID: "1") != nil)
+    }
+
+    @Test func replaceSelectedFlowsFromTheInstallEntryAndAutomaticUpdateDoesNot() async throws {
+        let home = try temporaryPluginHome(); defer { try? FileManager.default.removeItem(at: home) }
+        let source = home.appendingPathComponent("source"); let package = try samplePackage(source)
+        let summary = ExternalSkillSummary(externalId: "1", slug: "sample-skill", name: "sample-skill", title: "Sample")
+        let preview = ExternalSkillPreview(summary: summary, package: package, directory: source)
+        let store = ManagedInstallationStore(directory: home.appendingPathComponent("state"))
+        let services = ExternalInstallationServices(installer: .init(stateDirectory: store.directory), store: store)
+        let coordinator = ExternalInstallationCoordinator(services: services)
+        let skills = home.appendingPathComponent(".claude/skills")
+        let selected = skills.appendingPathComponent("sample-skill")
+        try FileManager.default.createDirectory(at: selected, withIntermediateDirectories: true)
+        let skillFile = selected.appendingPathComponent("SKILL.md")
+        try "old local skill".write(to: skillFile, atomically: true, encoding: .utf8)
+        let sibling = skills.appendingPathComponent("other")
+        try FileManager.default.createDirectory(at: sibling, withIntermediateDirectories: true)
+        try "keep sibling".write(to: sibling.appendingPathComponent("SKILL.md"), atomically: true, encoding: .utf8)
+        let outside = home.appendingPathComponent("outside-target")
+        try FileManager.default.createDirectory(at: outside, withIntermediateDirectories: true)
+        try "foreign target".write(to: outside.appendingPathComponent("KEEP.md"), atomically: true, encoding: .utf8)
+        let link = skills.appendingPathComponent("linked")
+        try FileManager.default.createSymbolicLink(at: link, withDestinationURL: outside)
+        let project = home.appendingPathComponent("project")
+        let projectLink = project.appendingPathComponent(".claude/skills/sample-skill")
+        let foreign = home.appendingPathComponent("foreign-skill")
+        try FileManager.default.createDirectory(at: foreign, withIntermediateDirectories: true)
+        try "do not follow".write(to: foreign.appendingPathComponent("SKILL.md"), atomically: true, encoding: .utf8)
+        try FileManager.default.createDirectory(at: projectLink.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try FileManager.default.createSymbolicLink(at: projectLink, withDestinationURL: foreign)
+
+        let blockedLink = await coordinator.install(preview: preview, pluginID: "example-skills", products: [.claude],
+            projectDirectory: project, home: home, replacePolicy: .replaceSelectedDirectory)
+        #expect(blockedLink.isEmpty)
+        #expect(coordinator.failure?.code == "INSTALLATION_ERROR")
+        #expect(try String(contentsOf: foreign.appendingPathComponent("SKILL.md"), encoding: .utf8) == "do not follow")
+        #expect((try? FileManager.default.destinationOfSymbolicLink(atPath: projectLink.path)) != nil)
+
+        let refused = await coordinator.install(preview: preview, pluginID: "example-skills",
+            authorization: try .init(home: home, product: .claude))
+        #expect(refused == nil)
+        #expect(coordinator.failure?.code == "INSTALLATION_ERROR")
+        #expect(try String(contentsOf: skillFile, encoding: .utf8) == "old local skill")
+        #expect((try? FileManager.default.destinationOfSymbolicLink(atPath: selected.path)) == nil)
+
+        let installed = await coordinator.install(preview: preview, pluginID: "example-skills", products: [.claude],
+            home: home, replacePolicy: .replaceSelectedDirectory)
+        let record = try #require(installed.first)
+        #expect((try? FileManager.default.destinationOfSymbolicLink(atPath: selected.path)) != nil)
+        #expect(try String(contentsOf: skillFile, encoding: .utf8).contains("# Sample"))
+        #expect(try String(contentsOf: sibling.appendingPathComponent("SKILL.md"), encoding: .utf8) == "keep sibling")
+        #expect((try? FileManager.default.destinationOfSymbolicLink(atPath: link.path)) != nil)
+        #expect(try String(contentsOf: outside.appendingPathComponent("KEEP.md"), encoding: .utf8) == "foreign target")
+        try "user edit".write(to: record.installedURL.appendingPathComponent("SKILL.md"), atomically: true, encoding: .utf8)
+        let registry = PluginRegistryStore(directory: home.appendingPathComponent("registry"), credentials: InMemoryCredentialStore())
+        let plugins = PluginManagementModel(services: PluginManagementServices(registry: registry, installer: PluginInstaller(registry: registry)))
+        await plugins.refresh()
+        await coordinator.checkAutomaticUpdates(plugins: plugins)
+        #expect(coordinator.status == "本机有修改，未覆盖。")
+        #expect(try String(contentsOf: record.installedURL.appendingPathComponent("SKILL.md"), encoding: .utf8) == "user edit")
     }
 }

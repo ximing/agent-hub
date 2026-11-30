@@ -83,6 +83,8 @@ public final class GitHubSkillSyncModel {
     public private(set) var githubTokenPreview: String?
     public private(set) var tokenStatusMessage: String?
     public private(set) var tokenErrorMessage: String?
+    public private(set) var activityStage: BackgroundActivityStage = .checking
+    public private(set) var activityDetail = ""
 
     public var onRevisionPublished: (@MainActor (Asset, Revision) async -> Void)?
 
@@ -160,6 +162,8 @@ public final class GitHubSkillSyncModel {
         generation += 1
         isSyncing = false
         syncingAssetIDs = []
+        activityDetail = ""
+        activityStage = .checking
         lastCheckedAt = nil
         summaryStatus = ""
         lastFailure = nil
@@ -242,10 +246,13 @@ public final class GitHubSkillSyncModel {
         let epoch = session.sessionEpoch
         let gen = generation
         isSyncing = true
+        activityStage = .checking
+        activityDetail = "正在查找关联 GitHub 上游的 Skill"
         lastFailure = nil
         defer {
             if session.sessionEpoch == epoch, generation == gen {
                 isSyncing = false
+                if syncingAssetIDs.isEmpty { activityDetail = "" }
             }
         }
 
@@ -273,6 +280,7 @@ public final class GitHubSkillSyncModel {
             var updatedCount = 0
             var unchangedCount = 0
             var failedCount = 0
+            activityDetail = "已找到 \(tracked.count) 个关联 Skill，准备逐个同步"
 
             for asset in tracked {
                 guard isCurrent(epoch: epoch, gen: gen, api: api) else { return }
@@ -333,9 +341,12 @@ public final class GitHubSkillSyncModel {
 
         syncingAssetIDs.insert(asset.id.raw)
         assetStates[asset.id.raw] = .syncing
+        activityStage = .checking
+        activityDetail = "正在核对 \(asset.title) 的云端 Head"
         defer {
             if session.sessionEpoch == epoch, generation == gen {
                 syncingAssetIDs.remove(asset.id.raw)
+                if syncingAssetIDs.isEmpty, !isSyncing { activityDetail = "" }
             }
         }
 
@@ -354,6 +365,8 @@ public final class GitHubSkillSyncModel {
             }
 
             // 2. Pull latest package from GitHub
+            activityStage = .downloading
+            activityDetail = "正在从 GitHub 拉取 \(currentAsset.title)"
             let draft: SkillPackageDraft
             do {
                 draft = try await importer.importGitHub(urlString: url)
@@ -374,6 +387,8 @@ public final class GitHubSkillSyncModel {
             guard isCurrent(epoch: epoch, gen: gen, api: api) else { return .failed("已取消") }
 
             // 3. Validate skill package constraints before publishing
+            activityStage = .validating
+            activityDetail = "正在校验并比对 \(currentAsset.title)"
             let issues = SkillPackageEditing.issues(files: draft.files, slug: currentAsset.slug)
             if !issues.isEmpty {
                 let msg = issues.joined(separator: "；")
@@ -390,6 +405,8 @@ public final class GitHubSkillSyncModel {
             }
 
             // 5. Publish new immutable Revision to Agent Hub server
+            activityStage = .syncing
+            activityDetail = "正在发布 \(currentAsset.title) 的新版本"
             let contentJSON = try SkillRevisionContent.json(from: draft)
             let created = try await api.createRevision(
                 assetId: currentAsset.id.raw,

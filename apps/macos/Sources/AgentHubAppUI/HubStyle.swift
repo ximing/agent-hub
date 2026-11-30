@@ -269,10 +269,6 @@ struct HubPalette: Equatable {
         }
     }
 
-    func kindSurface(_ kind: AssetKind) -> Color {
-        kindTint(kind).opacity(isDark ? 0.13 : 0.08)
-    }
-
     func localKindTint(_ kind: LocalAssetKind) -> Color {
         switch kind {
         case .skill: kindTint(.skill)
@@ -294,18 +290,6 @@ struct HubPalette: Equatable {
         case .antigravity: isDark ? Color(hubHex: 0x6CA8F8) : Color(hubHex: 0x2E6FD8)
         default: Color(hubHex: 0x5C6B7A)
         }
-    }
-
-    func agentSurface(_ product: LocalAgentProduct) -> Color {
-        agentTint(product).opacity(isDark ? 0.13 : 0.08)
-    }
-
-    var primaryGradient: LinearGradient {
-        LinearGradient(
-            colors: [accent, accentSecondary],
-            startPoint: .topLeading,
-            endPoint: .bottomTrailing
-        )
     }
 }
 

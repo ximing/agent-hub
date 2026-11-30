@@ -34,7 +34,6 @@ func proposeSharedAssetSelection(_ id: String, model: AppModel, shell: HubShellS
     guard id != model.browser.selectedID else { return }
     prepareDraftTransitions(model: model, shell: shell)
     shell.draftTransitions.request(.switchAsset) {
-        shell.editorRequest = nil
         model.editor.select(assetID: id)
         model.browser.selectedID = id
         shell.saveFailure = nil
@@ -43,17 +42,11 @@ func proposeSharedAssetSelection(_ id: String, model: AppModel, shell: HubShellS
 }
 
 @MainActor
-func openAssetEditor(_ id: String, model: AppModel, shell: HubShellState, asSheet: Bool) {
+func openAssetEditor(_ id: String, model: AppModel, shell: HubShellState) {
     prepareDraftTransitions(model: model, shell: shell)
     let open: @MainActor () -> Void = {
         model.browser.selectedID = id
-        if asSheet {
-            shell.destination = .assets(model.browser.kind)
-            shell.editorRequest = .existing(id)
-        } else {
-            shell.editorRequest = nil
-            shell.destination = .editor
-        }
+        shell.destination = .editor
     }
     guard !shell.draftTransitions.isPending, !model.editor.isSaving else { return }
     if model.editor.assetID == id {
@@ -67,17 +60,9 @@ func openAssetEditor(_ id: String, model: AppModel, shell: HubShellState, asShee
 }
 
 @MainActor
-func closeAssetDraftSheet(model: AppModel, shell: HubShellState) {
-    guard shell.editorRequest != nil else { return }
-    prepareDraftTransitions(model: model, shell: shell)
-    shell.draftTransitions.request(.closeSheet) { shell.editorRequest = nil }
-}
-
-@MainActor
 func requestSessionChange(model: AppModel, shell: HubShellState, action: @escaping @MainActor () async -> Void) {
     prepareDraftTransitions(model: model, shell: shell)
     shell.draftTransitions.request(.sessionChange) {
-        shell.editorRequest = nil
         shell.presentsPromptUse = false
         shell.presentsDeployment = false
         shell.saveFailure = nil

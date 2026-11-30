@@ -10,6 +10,11 @@ struct RR10NativeQA {
     @MainActor
     static func main() {
         let application = NSApplication.shared
+        if CommandLine.arguments.count == 3, CommandLine.arguments[1] == "--render-activity" {
+            application.setActivationPolicy(.prohibited)
+            renderActivityFixtures(at: URL(fileURLWithPath: CommandLine.arguments[2], isDirectory: true))
+            return
+        }
         application.setActivationPolicy(.regular)
         let window = NSWindow(
             contentRect: NSRect(x: 0, y: 0, width: 1450, height: 880),
@@ -95,5 +100,73 @@ struct RR10FixtureView: View {
                 model = app
                 NSApplication.shared.activate(ignoringOtherApps: true)
             }
+    }
+}
+
+@MainActor
+private func renderActivityFixtures(at directory: URL) {
+    do {
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        for scheme in [ColorScheme.light, .dark] {
+            let palette = HubPalette.resolve(scheme)
+            let renderer = ImageRenderer(content: ActivityQAGallery()
+                .environment(\.hubPalette, palette)
+                .preferredColorScheme(scheme))
+            renderer.scale = 2
+            guard let image = renderer.nsImage,
+                  let tiff = image.tiffRepresentation,
+                  let bitmap = NSBitmapImageRep(data: tiff),
+                  let png = bitmap.representation(using: .png, properties: [:]) else {
+                throw NSError(domain: "ActivityQAGallery", code: 1)
+            }
+            let name = scheme == .light ? "activity-light.png" : "activity-dark.png"
+            let output = directory.appendingPathComponent(name)
+            try png.write(to: output)
+            print(output.path)
+        }
+    } catch {
+        fputs("Activity fixture rendering failed: \(error)\n", stderr)
+        exit(1)
+    }
+}
+
+private struct ActivityQAGallery: View {
+    @Environment(\.hubPalette) private var palette
+
+    private let multiple = BackgroundActivitySnapshot(items: [
+        .init(id: "cloud", title: "云端安装与更新", detail: "正在下载并校验 Review Helper 安装包", stage: .downloading),
+        .init(id: "github", title: "GitHub 同步", detail: "正在校验并比对 Release Notes", stage: .validating),
+        .init(id: "checkout", title: "Skill 检出", detail: "正在写入 Team Handbook · 队列共 2 项", stage: .syncing),
+    ])
+    private let waiting = BackgroundActivitySnapshot(items: [
+        .init(id: "waiting", title: "外部来源安装", detail: "另一个安装任务正在执行，本次未自动重试；请稍后刷新或重试。", stage: .waiting),
+    ])
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 22) {
+            VStack(alignment: .leading, spacing: 8) {
+                Text("多阶段任务 · 可展开队列")
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(palette.secondaryText)
+                BackgroundActivityCard(snapshot: multiple, initiallyExpanded: true)
+            }
+            .frame(width: 240, alignment: .topLeading)
+
+            VStack(alignment: .leading, spacing: 8) {
+                Text("锁等待与短时成功反馈")
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(palette.secondaryText)
+                BackgroundActivityCard(snapshot: waiting)
+                HubWaitingStatusView(message: "另一个安装任务正在执行，本次未自动重试；请稍后刷新或重试。")
+                HStack {
+                    Spacer()
+                    HubSuccessStatusPill(message: "已是最新版本。")
+                }
+            }
+            .frame(width: 240, alignment: .topLeading)
+        }
+        .padding(22)
+        .frame(width: 570, height: 460, alignment: .topLeading)
+        .background(palette.source)
     }
 }

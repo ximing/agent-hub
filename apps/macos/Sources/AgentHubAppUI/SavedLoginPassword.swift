@@ -100,27 +100,3 @@ enum LoginPasswordKeychain {
         await store.save(password: password, serviceURL: serviceURL, displayName: displayName, authorization: authorization)
     }
 }
-
-/// The account file written for this Mac. Values are not logged.
-enum LocalHubEnv {
-    static func read() -> (url: URL, displayName: String, password: String)? {
-        let file = FileManager.default.homeDirectoryForCurrentUser
-            .appendingPathComponent(".config/agent-hub/hub.env")
-        guard let text = try? String(contentsOf: file, encoding: .utf8) else { return nil }
-        var values: [String: String] = [:]
-        for line in text.split(whereSeparator: \.isNewline) {
-            let raw = line.trimmingCharacters(in: .whitespaces)
-            guard !raw.isEmpty, !raw.hasPrefix("#"), let mark = raw.firstIndex(of: "=") else { continue }
-            let key = String(raw[..<mark])
-            var value = String(raw[raw.index(after: mark)...]).trimmingCharacters(in: .whitespaces)
-            if value.count >= 2, value.first == "\"", value.last == "\"" {
-                value = String(value.dropFirst().dropLast())
-            }
-            values[key] = value
-        }
-        guard let urlText = values["AGENT_HUB_BASE_URL"], let url = URL(string: urlText),
-              let password = values["AGENT_HUB_PASSWORD"], !password.isEmpty else { return nil }
-        let displayName = values["AGENT_HUB_DISPLAY_NAME"]?.trimmingCharacters(in: .whitespacesAndNewlines)
-        return (url, displayName?.isEmpty == false ? displayName! : "agent-hub", password)
-    }
-}

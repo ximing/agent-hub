@@ -161,7 +161,8 @@ extension InstallationModel {
     /// Explicitly saves a corrected immutable revision through source upload/worker CAS,
     /// then installs it. An uncertain finalize is always resumed with the same upload/key.
     public func repairInvocationAndInstall(asset: Asset, product: LocalAgentProduct,
-        projectDirectory: URL? = nil, automaticUpdates: Bool = true) async {
+        projectDirectory: URL? = nil, automaticUpdates: Bool = true,
+        replacePolicy: ManagedSkillReplacePolicy = .preserveUnmanaged) async {
         guard !isBusy, canRepairInvocation, let review = invocationRepairReview,
               review.assetID == asset.id.raw, let api = session.api,
               session.accountID == review.accountID,
@@ -263,7 +264,7 @@ extension InstallationModel {
                 }
             }
             canRepairInvocation = false; invocationRepairReview = nil; phase = .idle
-            await install(asset: updated, product: product, projectDirectory: projectDirectory, automaticUpdates: automaticUpdates)
+            await install(asset: updated, product: product, projectDirectory: projectDirectory, automaticUpdates: automaticUpdates, replacePolicy: replacePolicy)
             await resumePendingAgentInstalls(asset: updated)
         } catch {
             guard session.sessionEpoch == epoch, operationGeneration == generation else { return }

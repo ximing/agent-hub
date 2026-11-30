@@ -33,7 +33,10 @@ struct ExternalSourceView: View {
         self.onToggleSidebar = onToggleSidebar
         let model = ExternalSourceBrowserModel(
             manifest: plugin.manifest,
-            services: .init(pluginID: plugin.id, provider: app.plugins.services.provider)
+            services: .init(pluginID: plugin.id, provider: app.plugins.services.provider),
+            activityChange: { id, activity in
+                app.updateExternalSourceActivity(id: id, activity: activity)
+            }
         )
         _browser = State(initialValue: model)
         var initialTextFilters: [String: String] = [:]
@@ -53,13 +56,17 @@ struct ExternalSourceView: View {
                 HSplitView {
                     listColumn
                         .frame(minWidth: 296, idealWidth: 326, maxWidth: 420)
+                        .modifier(HubIntegratedTitlebarTopEdge())
                     detailColumn
                         .frame(minWidth: 440, maxWidth: .infinity)
                         .layoutPriority(1)
+                        .modifier(HubIntegratedTitlebarTopEdge())
                 }
+                .modifier(HubIntegratedTitlebarTopEdge())
             } else {
                 detailColumn
                     .frame(minWidth: 680, minHeight: 540)
+                    .modifier(HubIntegratedTitlebarTopEdge())
             }
         }
         .background(palette.background)
@@ -664,7 +671,7 @@ struct ExternalSourceView: View {
                     Label("此 Skill 暂不满足安装校验条件", systemImage: "exclamationmark.triangle.fill")
                         .font(.system(size: 12, weight: .semibold))
                         .foregroundStyle(palette.warning)
-                    ForEach(Array(preview.diagnostics.enumerated()), id: \.offset) { _, diagnostic in
+                    ForEach(Array(preview.installBlockers.enumerated()), id: \.offset) { _, diagnostic in
                         Text("• \(diagnostic)")
                             .font(.caption)
                             .foregroundStyle(palette.secondaryText)
@@ -937,6 +944,7 @@ struct ExternalSkillInstallationSheet: View {
     @State private var submitting = false
     @State private var completedRecordIDs: [String] = []
     @State private var automaticUpdates = true
+    @State private var replaceSelectedDirectory = false
 
     private var metadata: ExternalReferenceSyncModel { app.externalInstallations.metadataSync }
     private var orderedProducts: [LocalAgentProduct] {
@@ -953,7 +961,7 @@ struct ExternalSkillInstallationSheet: View {
     }
     private var actionTitle: String {
         if existing != nil { return "更新" }
-        if submitted && app.externalInstallations.failure != nil { return "重试安装" }
+        if submitted && (app.externalInstallations.failure != nil || app.externalInstallations.waitingStatus != nil) { return "重试安装" }
         return products.count > 1 ? "安装到 \(products.count) 个 Agent" : "立即安装"
     }
 
@@ -1040,6 +1048,12 @@ struct ExternalSkillInstallationSheet: View {
                     HubDivider()
 
                     Toggle("自动更新（应用运行期间）", isOn: $automaticUpdates).disabled(finishedSuccessfully)
+                    Toggle("覆盖选定目录中已有的 Skill", isOn: $replaceSelectedDirectory).disabled(finishedSuccessfully)
+                    Text(replaceSelectedDirectory
+                         ? "只用这次已校验的安装包替换所选位置上的同名真实目录。不跟随快捷方式，不影响其他 Skill。自动更新不会这样做。"
+                         : "已有同名目录或外部修改会停止，不会接管。")
+                        .font(.caption)
+                        .foregroundStyle(palette.secondaryText)
                     Toggle("同步引用元数据到云端（不上传内容）", isOn: $syncMetadata)
                         .disabled(!app.session.authenticated || finishedSuccessfully)
                     if syncMetadata {
@@ -1059,11 +1073,26 @@ struct ExternalSkillInstallationSheet: View {
                         Text(selectionError).font(.callout).foregroundStyle(palette.error)
                     }
                     if submitted {
-                        Text(app.externalInstallations.status)
-                            .font(.callout)
-                            .textSelection(.enabled)
-                            .fixedSize(horizontal: false, vertical: true)
-                        if let failure = app.externalInstallations.failure { HubErrorBanner(failure: failure) }
+                        if let waiting = app.externalInstallations.waitingStatus {
+                            HubWaitingStatusView(message: waiting)
+                        } else if let failure = app.externalInstallations.failure {
+                            HubErrorBanner(failure: failure)
+                        } else if app.externalInstallations.isBusy {
+                            HStack(spacing: 8) {
+                                ProgressView().controlSize(.small)
+                                Text(app.externalInstallations.status)
+                                    .font(.callout)
+                                    .foregroundStyle(palette.secondaryText)
+                            }
+                        } else if let success = app.externalInstallations.successStatus {
+                            HubSuccessStatusPill(message: success.message)
+                        } else if !app.externalInstallations.status.isEmpty {
+                            Text(app.externalInstallations.status)
+                                .font(.callout)
+                                .foregroundStyle(palette.secondaryText)
+                                .textSelection(.enabled)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
                         ForEach(completedRecordIDs, id: \.self) { id in
                             if metadata.isPending(id) {
                                 Text(ExternalReferenceSyncModel.pendingMessage)
@@ -1092,7 +1121,7 @@ struct ExternalSkillInstallationSheet: View {
             .padding(16)
             .background(palette.surface)
         }
-        .frame(width: existing == nil ? 560 : 520, height: existing == nil ? 680 : 470)
+        .frame(width: existing == nil ? 560 : 520, height: existing == nil ? 760 : 540)
         .background(palette.background)
         .disabled(app.externalInstallations.isBusy || submitting)
         .interactiveDismissDisabled(app.externalInstallations.isBusy || submitting)
@@ -1124,7 +1153,7 @@ struct ExternalSkillInstallationSheet: View {
         if let existing {
             do {
                 let authorization = try ExternalInstallationCoordinator.authorization(existing)
-                if let record = await app.externalInstallations.install(preview: preview, pluginID: plugin.id, authorization: authorization, existing: existing, hubAssetID: hubAssetID, automaticUpdates: automaticUpdates) {
+                if let record = await app.externalInstallations.install(preview: preview, pluginID: plugin.id, authorization: authorization, existing: existing, hubAssetID: hubAssetID, automaticUpdates: automaticUpdates, replacePolicy: replaceSelectedDirectory ? .replaceSelectedDirectory : .preserveUnmanaged) {
                     records = [record]
                 } else { records = [] }
             } catch {
@@ -1133,7 +1162,8 @@ struct ExternalSkillInstallationSheet: View {
             }
         } else {
             records = await app.externalInstallations.install(preview: preview, pluginID: plugin.id, products: orderedProducts,
-                projectDirectory: selectedProject, home: installHome, hubAssetID: hubAssetID, automaticUpdates: automaticUpdates)
+                projectDirectory: selectedProject, home: installHome, hubAssetID: hubAssetID, automaticUpdates: automaticUpdates,
+                replacePolicy: replaceSelectedDirectory ? .replaceSelectedDirectory : .preserveUnmanaged)
         }
         completedRecordIDs = records.map(\.id)
         if let context {

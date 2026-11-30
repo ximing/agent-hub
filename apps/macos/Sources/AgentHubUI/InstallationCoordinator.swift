@@ -166,7 +166,8 @@ extension InstallationModel {
         try await workflowStore.save(intent); try validate(context)
     }
 
-    func perform(intent: inout InstallationIntent, asset: Asset, context: InstallationContext) async throws {
+    func perform(intent: inout InstallationIntent, asset: Asset, context: InstallationContext,
+                 replacePolicy: ManagedSkillReplacePolicy = .preserveUnmanaged) async throws {
         try validate(context)
         if intent.pendingReceipt != nil {
             try await deliverReceipt(intent: &intent, context: context)
@@ -193,7 +194,8 @@ extension InstallationModel {
         }
         // Reject an external or already-shared target before creating any distribution relationship.
         let early = try await installer.preflight(authorization: authorization, slug: intent.slug,
-            identity: context.identity, existingInstallationID: intent.installationID, access: installationWriteAccess)
+            identity: context.identity, existingInstallationID: intent.installationID, access: installationWriteAccess,
+            replacePolicy: replacePolicy)
         try validate(context)
         if let recoveredID = early.recoveredInstallationID {
             let recovered = try await managedStore.records(identity: context.identity)
@@ -225,7 +227,8 @@ extension InstallationModel {
         try validate(context)
         guard case .known(.succeeded) = job.status else { throw HubClientError.invalidRequest("安装包编译失败；已有文件未改变。") }
         let preflight = try await installer.preflight(authorization: authorization, slug: intent.slug,
-            identity: context.identity, existingInstallationID: intent.installationID, access: installationWriteAccess)
+            identity: context.identity, existingInstallationID: intent.installationID, access: installationWriteAccess,
+            replacePolicy: replacePolicy)
         try validate(context)
         let plan: DeploymentPlan
         do {
@@ -264,7 +267,7 @@ extension InstallationModel {
             revisionID: plan.ownerSet.first(where: { $0.ownerId.raw == intent.bindingID })!.resolvedRevisionId.raw,
             automaticUpdates: intent.automaticUpdates, authorization: authorization, payload: payload,
             plan: plan, begin: .accepted(attemptId: began.attemptId.raw, startBefore: startBefore),
-            existingInstallationID: intent.installationID, access: installationWriteAccess))
+            existingInstallationID: intent.installationID, access: installationWriteAccess, replacePolicy: replacePolicy))
         try validate(context)
         intent.installationID = record.id
         intent.pendingReceipt = InstallationPendingReceipt(id: session.runtime.makeUUID().uuidString, planID: plan.id.raw,

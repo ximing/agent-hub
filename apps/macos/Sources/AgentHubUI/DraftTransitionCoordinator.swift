@@ -7,7 +7,7 @@ import Observation
 @Observable
 public final class DraftTransitionCoordinator {
     public enum Entry: Equatable, Sendable {
-        case newDraft, switchAsset, closeSheet, closeWindow, terminate, sessionChange
+        case newDraft, switchAsset, closeWindow, terminate, sessionChange
     }
 
     public enum Phase: Equatable, Sendable {

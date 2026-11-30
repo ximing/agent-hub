@@ -135,8 +135,15 @@ struct InstalledAssetsView: View {
         }.count
 
         return VStack(alignment: .leading, spacing: 0) {
-            if let failure = model.externalInstallations.failure { HubErrorBanner(failure: failure).padding(12) }
-            if !model.externalInstallations.status.isEmpty { Text(model.externalInstallations.status).font(.callout).padding(12) }
+            if let waiting = model.externalInstallations.waitingStatus {
+                HubWaitingStatusView(message: waiting).padding(.horizontal, 20).padding(.top, 12)
+            } else if let failure = model.externalInstallations.failure, failure.code == "INSTALLATION_BUSY" {
+                HubWaitingStatusView(message: failure.message).padding(.horizontal, 20).padding(.top, 12)
+            }
+            if let failure = model.externalInstallations.failure, failure.code != "INSTALLATION_BUSY" {
+                HubErrorBanner(failure: failure).padding(.horizontal, 20).padding(.top, 12)
+            }
+            transientFeedbackRow
             if !records.isEmpty {
                 // KPI summary strip
                 HStack(spacing: 12) {
@@ -219,7 +226,7 @@ struct InstalledAssetsView: View {
                         role: .secondary,
                         systemImage: "arrow.triangle.2.circlepath"
                     ) {
-                        Task { await model.installations.checkForUpdates() }
+                        Task { await model.installations.checkForUpdates(reportSuccess: true) }
                     }
                 }
                 .padding(.horizontal, 20)
@@ -228,24 +235,17 @@ struct InstalledAssetsView: View {
                 HubDivider()
             }
 
-            if !model.installations.status.isEmpty {
-                HStack(spacing: 8) {
-                    if model.installations.isBusy { ProgressView().controlSize(.small) }
-                    Image(systemName: "info.circle.fill")
-                        .font(.system(size: 12))
-                        .foregroundStyle(palette.info)
-                    Text(model.installations.status)
-                        .font(.system(size: 12))
-                        .foregroundStyle(palette.text)
-                    Spacer()
-                }
-                .padding(.horizontal, 20)
-                .padding(.vertical, 9)
-                .background(palette.infoSurface)
-                .overlay(alignment: .bottom) { HubDivider() }
+            if let waiting = model.installations.waitingStatus {
+                HubWaitingStatusView(message: waiting)
+                    .padding(.horizontal, 20)
+                    .padding(.top, 12)
+            } else if let failure = model.installations.failure, failure.code == "BUSY" {
+                HubWaitingStatusView(message: failure.message)
+                    .padding(.horizontal, 20)
+                    .padding(.top, 12)
             }
 
-            if let failure = model.installations.failure {
+            if let failure = model.installations.failure, failure.code != "BUSY" {
                 HubErrorBanner(failure: failure)
                     .padding(.horizontal, 20)
                     .padding(.top, 12)
@@ -309,6 +309,25 @@ struct InstalledAssetsView: View {
                     .padding(20)
                 }
             }
+        }
+    }
+
+    @ViewBuilder private var transientFeedbackRow: some View {
+        let cloudSuccess = model.installations.successStatus
+        let externalSuccess = model.externalInstallations.successStatus
+        if cloudSuccess != nil || externalSuccess != nil {
+            HStack(spacing: 8) {
+                Spacer(minLength: 0)
+                if let cloudSuccess {
+                    HubSuccessStatusPill(message: cloudSuccess.message)
+                }
+                if let externalSuccess {
+                    HubSuccessStatusPill(message: externalSuccess.message)
+                }
+            }
+            .padding(.horizontal, 20)
+            .padding(.top, 10)
+            .transition(.opacity)
         }
     }
 
@@ -501,13 +520,24 @@ struct ManagedInstallationRow: View {
                 Image(systemName: "folder")
                     .font(.system(size: 11))
                     .foregroundStyle(palette.tertiaryText)
-                Text(abbreviatedHomePath(record.entityURL.appendingPathComponent("SKILL.md").path))
-                    .font(.system(size: 11.5, design: .monospaced))
-                    .foregroundStyle(palette.secondaryText)
-                    .lineLimit(1)
-                    .truncationMode(.middle)
-                    .textSelection(.enabled)
-                    .help(record.entityURL.appendingPathComponent("SKILL.md").path)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(abbreviatedHomePath(record.entityURL.appendingPathComponent("SKILL.md").path))
+                        .font(.system(size: 11.5, design: .monospaced))
+                        .foregroundStyle(palette.secondaryText)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                        .textSelection(.enabled)
+                        .help(record.entityURL.appendingPathComponent("SKILL.md").path)
+                    if let central = record.centralEntityURL {
+                        Text("中央实体 " + abbreviatedHomePath(central.path))
+                            .font(.system(size: 11, design: .monospaced))
+                            .foregroundStyle(palette.tertiaryText)
+                            .lineLimit(1)
+                            .truncationMode(.middle)
+                            .textSelection(.enabled)
+                            .help(central.path)
+                    }
+                }
 
                 Spacer(minLength: 8)
 

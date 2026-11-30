@@ -21,6 +21,7 @@ struct PendingAgentInstallBatch {
     var completed: [LocalAgentProduct]
     let projectDirectory: URL?
     let automaticUpdates: Bool
+    let replacePolicy: ManagedSkillReplacePolicy
     let destinations: [InstallationAgentDestination]
 }
 
@@ -73,7 +74,7 @@ extension InstallationModel {
     /// Installs one native skill copy per distinct directory. Shared directories are written once.
     /// A repair or legacy-subscription confirmation pauses the rest of the batch.
     public func install(asset: Asset, products: [LocalAgentProduct], projectDirectory: URL? = nil,
-                        automaticUpdates: Bool = true) async {
+                        automaticUpdates: Bool = true, replacePolicy: ManagedSkillReplacePolicy = .preserveUnmanaged) async {
         guard !isBusy else { return }
         guard case .known(.skill) = asset.kind else {
             pendingAgentInstall = nil
@@ -101,7 +102,7 @@ extension InstallationModel {
         }
         pendingAgentInstall = PendingAgentInstallBatch(assetID: asset.id.raw,
             remaining: destinations.compactMap(\.installProduct), pausedProduct: nil, completed: [],
-            projectDirectory: projectDirectory, automaticUpdates: automaticUpdates, destinations: destinations)
+            projectDirectory: projectDirectory, automaticUpdates: automaticUpdates, replacePolicy: replacePolicy, destinations: destinations)
         await continuePendingAgentInstalls(asset: asset)
     }
 
@@ -125,7 +126,7 @@ extension InstallationModel {
             let product = batch.remaining.removeFirst()
             pendingAgentInstall = batch
             let attempt = installationAttemptID
-            await install(asset: asset, product: product, projectDirectory: batch.projectDirectory, automaticUpdates: batch.automaticUpdates)
+            await install(asset: asset, product: product, projectDirectory: batch.projectDirectory, automaticUpdates: batch.automaticUpdates, replacePolicy: batch.replacePolicy)
             guard installationAttemptID != attempt else {
                 noteSkippedAgentInstall(batch, failed: product)
                 pendingAgentInstall = nil
@@ -183,7 +184,7 @@ extension InstallationModel {
             text += "联网后确认更新状态"
         }
         phase = .installed
-        status = text
+        showSuccess(text)
         pendingAgentInstall = nil
     }
 }

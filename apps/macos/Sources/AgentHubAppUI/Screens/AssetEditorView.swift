@@ -3,58 +3,20 @@ import AgentHubCore
 import AgentHubUI
 import SwiftUI
 
-enum AssetEditorRequest: Identifiable, Hashable {
-    case new(AssetKind)
-    case existing(String)
-
-    var id: String {
-        switch self {
-        case let .new(kind):
-            return "new-\(kind.rawValue)"
-        case let .existing(assetID):
-            return "existing-\(assetID)"
-        }
-    }
-}
-
 /// Uses the same typed model for new and existing assets. In particular, a new
 /// Skill never falls back to PromptDraftModel or the Prompt variable workflow.
 struct AssetEditorView: View {
-    private let model: AppModel
-    private let shell: HubShellState
-    private let requestedMode: AssetEditorRequest?
-
-    init(model: AppModel, shell: HubShellState, request: AssetEditorRequest? = nil) {
-        self.model = model
-        self.shell = shell
-        self.requestedMode = request
-    }
+    let model: AppModel
+    let shell: HubShellState
 
     var body: some View {
         UnifiedAssetEditorView(
             model: model,
             shell: shell,
-            isSheet: requestedMode != nil,
-            assetID: effectiveAssetID,
-            draftKind: effectiveDraftKind
+            assetID: model.editor.draftKind == nil ? model.browser.selectedID : nil,
+            draftKind: model.editor.draftKind
         )
-        .frame(minWidth: requestedMode == nil ? 390 : 680)
-    }
-
-    private var effectiveAssetID: String? {
-        if let requestedMode {
-            guard case let .existing(assetID) = requestedMode else { return nil }
-            return assetID
-        }
-        return model.editor.draftKind == nil ? model.browser.selectedID : nil
-    }
-
-    private var effectiveDraftKind: AssetKind? {
-        if let requestedMode {
-            guard case let .new(kind) = requestedMode else { return nil }
-            return kind
-        }
-        return model.editor.draftKind
+        .frame(minWidth: 390)
     }
 }
 
@@ -98,7 +60,6 @@ private struct UnifiedAssetEditorView: View {
 
     let model: AppModel
     let shell: HubShellState
-    let isSheet: Bool
     let assetID: String?
     let draftKind: AssetKind?
 
@@ -190,9 +151,8 @@ private struct UnifiedAssetEditorView: View {
             VStack(alignment: .trailing, spacing: 8) {
                 statusBadge
                 HStack {
-                    Button(isSheet ? "关闭" : "返回资产库") {
-                        if isSheet { closeAssetDraftSheet(model: model, shell: shell) }
-                        else { shell.destination = .assets(model.browser.kind) }
+                    Button("返回资产库") {
+                        shell.destination = .assets(model.browser.kind)
                     }
                         .keyboardShortcut(.cancelAction)
                     if draftKind == nil {

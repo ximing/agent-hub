@@ -256,7 +256,8 @@ enum ModelTestFixtures {
         assetID: String = ModelTestIDs.skillAsset,
         id: String = ModelTestIDs.revision1,
         baseRevisionID: String? = nil,
-        body: String
+        body: String,
+        invocation: String = "userOnly"
     ) throws -> Revision {
         let digest = SHA256.hash(data: Data(body.utf8)).map { String(format: "%02x", $0) }.joined()
         return try modelDecode(Revision.self, [
@@ -271,7 +272,7 @@ enum ModelTestFixtures {
                 "kind": "skill",
                 "description": "Debug skill",
                 "requiredSemantics": [
-                    "invocation": "userOnly",
+                    "invocation": invocation,
                     "toolAuthorization": false,
                     "subAgent": false,
                     "dynamicPreprocess": false,

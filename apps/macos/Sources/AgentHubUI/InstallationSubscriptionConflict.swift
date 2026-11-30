@@ -81,7 +81,8 @@ extension InstallationModel {
     /// Called only after explicit confirmation. Global bindings, other devices,
     /// other memberships and every local file remain outside this mutation.
     public func resolveLegacySubscriptionsAndInstall(asset: Asset, product: LocalAgentProduct,
-        projectDirectory: URL? = nil, automaticUpdates: Bool = true) async {
+        projectDirectory: URL? = nil, automaticUpdates: Bool = true,
+        replacePolicy: ManagedSkillReplacePolicy = .preserveUnmanaged) async {
         guard !isBusy, canResolveLegacySubscriptions, let captured = legacySubscriptionReview else { return }
         let intent = captured.intent, context = captured.context
         guard intent.assetID == asset.id.raw, intent.product == product,
@@ -121,7 +122,7 @@ extension InstallationModel {
                 // is reconciled from server state; completed removals are skipped.
             }
             clearLegacySubscriptionConflict(); phase = .idle
-            await install(asset: asset, product: product, projectDirectory: projectDirectory, automaticUpdates: automaticUpdates)
+            await install(asset: asset, product: product, projectDirectory: projectDirectory, automaticUpdates: automaticUpdates, replacePolicy: replacePolicy)
             await resumePendingAgentInstalls(asset: asset)
         } catch {
             guard session.sessionEpoch == context.epoch, operationGeneration == context.generation,

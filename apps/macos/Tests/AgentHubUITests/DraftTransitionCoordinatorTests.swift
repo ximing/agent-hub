@@ -5,9 +5,9 @@ import XCTest
 
 @MainActor
 final class DraftTransitionCoordinatorTests: XCTestCase {
-    private let entries: [DraftTransitionCoordinator.Entry] = [.newDraft, .switchAsset, .closeSheet, .closeWindow]
+    private let entries: [DraftTransitionCoordinator.Entry] = [.newDraft, .switchAsset, .closeWindow]
 
-    func testFourCleanEntriesExecuteImmediately() {
+    func testThreeCleanEntriesExecuteImmediately() {
         for entry in entries {
             let draft = TransitionDraftFixture()
             XCTAssertEqual(draft.coordinator.request(entry, action: { draft.actions += 1 }), .executed)
@@ -17,7 +17,7 @@ final class DraftTransitionCoordinatorTests: XCTestCase {
         }
     }
 
-    func testFourDirtyEntriesCancelWithoutChangingSelectionOrDraft() async {
+    func testThreeDirtyEntriesCancelWithoutChangingSelectionOrDraft() async {
         for entry in entries {
             let draft = TransitionDraftFixture(dirty: true)
             let input = draft.input
@@ -30,7 +30,7 @@ final class DraftTransitionCoordinatorTests: XCTestCase {
         }
     }
 
-    func testFourDirtyEntriesDiscardExplicitlyRestoresBaselineBeforeAction() async {
+    func testThreeDirtyEntriesDiscardExplicitlyRestoresBaselineBeforeAction() async {
         for entry in entries {
             let draft = TransitionDraftFixture(dirty: true)
             draft.coordinator.request(entry, action: {
@@ -44,7 +44,7 @@ final class DraftTransitionCoordinatorTests: XCTestCase {
         }
     }
 
-    func testFourDirtyEntriesWaitForActualAsynchronousCompleteSave() async {
+    func testThreeDirtyEntriesWaitForActualAsynchronousCompleteSave() async {
         for entry in entries {
             let draft = TransitionDraftFixture(dirty: true)
             draft.coordinator.request(entry, action: { draft.actions += 1 })
@@ -102,7 +102,7 @@ final class DraftTransitionCoordinatorTests: XCTestCase {
         XCTAssertEqual(draft.coordinator.request(.newDraft, action: { XCTFail("replaced pending action") }), .busy)
         let saving = Task { await draft.coordinator.resolve(.save) }
         await draft.gate.started()
-        XCTAssertEqual(draft.coordinator.request(.closeSheet, action: { XCTFail("closed while saving") }), .busy)
+        XCTAssertEqual(draft.coordinator.request(.newDraft, action: { XCTFail("started while saving") }), .busy)
         await draft.coordinator.resolve(.discard)
         await draft.coordinator.resolve(.save)
         XCTAssertEqual(draft.saveCalls, 1)
@@ -134,7 +134,7 @@ final class DraftTransitionCoordinatorTests: XCTestCase {
         let coordinator = DraftTransitionCoordinator()
         coordinator.configure(isDirty: { true }, isSaving: { false }, capture: { 1 },
                               save: { _ in false }, isCurrent: { _ in true }, discard: { false })
-        coordinator.request(.closeSheet, action: { XCTFail("discard failed") })
+        coordinator.request(.switchAsset, action: { XCTFail("discard failed") })
         await coordinator.resolve(.discard)
         XCTAssertEqual(coordinator.phase, .idle)
         XCTAssertEqual(coordinator.request(.closeWindow, action: {}), .pending)

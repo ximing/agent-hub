@@ -389,15 +389,10 @@ public final class LiveHubAPI: HubAPI {
 }
 
 public enum HubClientGap {
-    /// History is fetched from the server. `record(_:)` only supplements it with a just-created revision.
-    public static let revisionList =
-        "选择资产后通过 listRevisions 读取真实历史；没有登录或资产 ID 时不可用。"
     public static let revisionCreateBody =
         "createRevision 只发送 baseRevisionId 和 content。"
     public static let deploymentPlanBody =
         "createDeploymentPlan 发送 logicalPath、expectedExistingState 和 discoveredReaders。"
-    public static let deploymentExecution =
-        "界面没有把 DeploymentCore.apply 接到本机 Agent 目录。技能编译门已开放；命令、提示词和规则仍关闭。"
     public static let projectsAndDevices =
         "项目、设备、DeviceProject 与 AgentProfile 只来自真实创建或更新响应；没有项目列表与本机路径发现 API。"
 }

@@ -43,13 +43,15 @@ struct SkillPackageEditorSection: View {
         VStack(alignment: .leading, spacing: 8) {
             Button("从文件夹选择…") { chooseDirectory() }
                 .accessibilityLabel("从文件夹选择技能根")
-            HStack(spacing: 8) {
+            HStack(alignment: .bottom, spacing: 8) {
                 HubInput("GitHub 技能链接", text: Bindable(editor).githubSkillURL)
                     .textFieldStyle(HubInputStyle())
+                    .frame(maxWidth: .infinity)
                     .accessibilityLabel("GitHub 技能链接")
                 Button(isImportingGitHub ? "正在导入…" : "从 GitHub 导入") {
                     Task { await importGitHub() }
                 }
+                .frame(minWidth: 112)
                 .disabled(isImportingGitHub || editor.githubSkillURL.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             }
             if let sourceURL = editor.importedGitHubSourceURL {
@@ -70,7 +72,7 @@ struct SkillPackageEditorSection: View {
                 .font(.caption.weight(.semibold))
                 .foregroundStyle(palette.secondaryText)
             ScrollView {
-                VStack(alignment: .leading, spacing: 2) {
+                LazyVStack(alignment: .leading, spacing: 2) {
                     if editor.skillFiles.isEmpty {
                         Text("没有文件")
                             .foregroundStyle(palette.secondaryText)
@@ -156,10 +158,25 @@ struct SkillPackageEditorSection: View {
     }
 
     private var selectedFile: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Text("选中文件原文 · \(editor.selectedSkillPath)")
-                .font(.caption.weight(.semibold))
-                .foregroundStyle(palette.secondaryText)
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(alignment: .center, spacing: 10) {
+                Text("选中文件原文 · \(editor.selectedSkillPath)")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(palette.secondaryText)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                Spacer(minLength: 8)
+                if !readOnly {
+                    Toggle("可执行", isOn: executableBinding)
+                        .toggleStyle(HubCheckboxStyle())
+                        .fixedSize()
+                        .disabled(!hasSelectedFile)
+                    Button("删除文件", role: .destructive) {
+                        editor.removeSkillFile(relativePath: editor.selectedSkillPath)
+                    }
+                    .disabled(!hasSelectedFile)
+                }
+            }
             if readOnly {
                 Text(selectedFileText.wrappedValue).font(.body.monospaced()).textSelection(.enabled)
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -172,21 +189,23 @@ struct SkillPackageEditorSection: View {
     }
 
     private var fileActions: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Toggle("可执行", isOn: executableBinding)
+        HStack(alignment: .bottom, spacing: 8) {
+            HubInput("新文件相对路径", text: $newRelativePath, prompt: Text("scripts/run.sh"))
+                .textFieldStyle(HubInputStyle())
+                .frame(maxWidth: .infinity)
+                .accessibilityLabel("新文件相对路径")
+            Toggle("可执行", isOn: $newFileExecutable)
                 .toggleStyle(HubCheckboxStyle())
-                .disabled(editor.skillFiles.contains { $0.relativePath == editor.selectedSkillPath } == false)
-            HStack(spacing: 8) {
-                HubInput("相对路径，例如 scripts/run.sh", text: $newRelativePath)
-                    .textFieldStyle(HubInputStyle())
-                    .accessibilityLabel("新文件相对路径")
-                Toggle("可执行", isOn: $newFileExecutable)
-                    .toggleStyle(HubCheckboxStyle())
-                Button("添加文件") { addFile() }
-                    .disabled(newRelativePath.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-                Button("删除文件") { editor.removeSkillFile(relativePath: editor.selectedSkillPath) }
-            }
+                .fixedSize()
+                .padding(.bottom, 7)
+            Button("添加文件") { addFile() }
+                .frame(minWidth: 64)
+                .disabled(newRelativePath.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
         }
+    }
+
+    private var hasSelectedFile: Bool {
+        editor.skillFiles.contains { $0.relativePath == editor.selectedSkillPath }
     }
 
     private func labeled(_ title: String, _ value: String) -> some View {

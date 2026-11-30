@@ -705,35 +705,6 @@ private struct ImportDiscoveredRow: Identifiable {
     let node: DiscoveredNode
 }
 
-private struct ProjectsImportNotice: View {
-    @Environment(\.hubPalette) private var palette
-
-    let systemImage: String
-    let title: String
-    let message: String
-
-    var body: some View {
-        HStack(alignment: .top, spacing: 9) {
-            Image(systemName: systemImage)
-                .foregroundStyle(palette.warning)
-                .accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: 4) {
-                Text(title)
-                    .font(.callout.weight(.semibold))
-                    .foregroundStyle(palette.text)
-                Text(message)
-                    .font(.caption)
-                    .foregroundStyle(palette.secondaryText)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-        }
-        .padding(11)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(palette.warningSurface, in: RoundedRectangle(cornerRadius: 8))
-        .accessibilityElement(children: .combine)
-    }
-}
-
 private extension View {
     func importSupportingText(_ palette: HubPalette) -> some View {
         font(.caption)

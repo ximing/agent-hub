@@ -888,7 +888,6 @@ public final class RevisionListModel {
     public private(set) var phase: BrowserPhase = .idle
     public private(set) var failure: PresentedFailure?
     public private(set) var lastQuery: PageQuery?
-    public let unavailableReason = HubClientGap.revisionList
 
     private let session: SessionModel?
     private let activity: ActivityModel?
@@ -1057,7 +1056,6 @@ public final class BindingModel {
     /// A binding record, subscription or deployment plan is not an install.
     public var installed: Bool { false }
     public var generation: String? { currentBinding?.generation.raw }
-    public var statusDetail: String { "绑定只是管理关系，不代表文件写入、安装或运行验证。" }
 
     private let session: SessionModel
     private let activity: ActivityModel?
@@ -1995,7 +1993,8 @@ public final class AppModel {
     public private(set) var promptUse: PromptUseModel
     public private(set) var projects: ProjectModel
     public private(set) var activity: ActivityModel
-    public var assetEditor: AssetEditorModel { editor }
+    /// Live activities owned by source-browser views, keyed by their operation identity.
+    public internal(set) var externalSourceActivities: [String: BackgroundActivityItem] = [:]
     public var focus: HubFocusTarget?
     public private(set) var focusToken = 0
     private let githubTokenStore: any GitHubTokenStoring
@@ -2108,6 +2107,7 @@ public final class AppModel {
         let kind = browser.kind
         browser.cancelReads(); revisions.cancelReads(); binding.cancelReads(); bindingManagement.invalidateAccountScope(); installations.invalidateAccountScope(); githubSync.invalidateAccountScope(); skillCheckouts.cancel()
         deploy.cancelReads(); editor.cancelReads(); promptUse.cancelReads(); activity.cancelReads()
+        externalSourceActivities = [:]
         let activity = ActivityModel(session: session)
         self.activity = activity
         browser = AssetBrowserModel(session: session, activity: activity)

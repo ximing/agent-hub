@@ -1085,15 +1085,3 @@ func formattedByteCount(_ bytes: Int) -> String {
     if kb < 1024 { return String(format: "%.1f KB", kb) }
     return String(format: "%.2f MB", kb / 1024.0)
 }
-
-/// SwiftUI otherwise inserts a second title alongside the brand toolbar item.
-struct HubCustomToolbarTitle: ViewModifier {
-    @ViewBuilder
-    func body(content: Content) -> some View {
-        if #available(macOS 15.0, *) {
-            content.toolbar(removing: .title)
-        } else {
-            content
-        }
-    }
-}

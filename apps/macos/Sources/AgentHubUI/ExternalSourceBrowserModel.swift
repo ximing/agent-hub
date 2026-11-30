@@ -14,6 +14,9 @@ public final class ExternalSkillPreview: @unchecked Sendable {
     public let digest: String
     public let parsedFrontmatter: SkillFrontmatter
     public let diagnostics: [String]
+    /// Reasons installation is refused. Notes such as a binary signature or the
+    /// resolved directory stay in `diagnostics` and are not shown as failures.
+    public let installBlockers: [String]
     public let canInstall: Bool
     private let lock = NSLock()
     private var cleanupAction: (@Sendable () -> Void)?
@@ -32,29 +35,30 @@ public final class ExternalSkillPreview: @unchecked Sendable {
         let parsed = SkillFrontmatterParser.parse(markdownText ?? "")
         self.parsedFrontmatter = parsed
 
-        var values: [String] = []
+        var notes: [String] = []
+        var blockers: [String] = []
         if externalPackage.files.isEmpty {
-            values.append(SkillIntakeError.emptyPackage.errorDescription ?? "技能包里没有文件。")
+            blockers.append(SkillIntakeError.emptyPackage.errorDescription ?? "技能包里没有文件。")
         }
         if let markdownText {
             let binaryFiles = externalPackage.binaryFiles
             if !binaryFiles.isEmpty {
                 let names = binaryFiles.map(\.relativePath).joined(separator: "、")
-                values.append("包含 \(binaryFiles.count) 个二进制文件（\(names)），不作为文本预览，安装时将原样保留并校验完整性。")
+                notes.append("包含 \(binaryFiles.count) 个二进制文件（\(names)），不作为文本预览，安装时将原样保留并校验完整性。")
             }
             if externalPackage.files.contains(where: { $0.relativePath != "SKILL.md" && ($0.text?.contains("\r") == true) }) {
-                values.append("部分辅助文件含 CR 换行；源文件将原样保留。")
+                notes.append("部分辅助文件含 CR 换行；源文件将原样保留。")
             }
-            values += parsed.issues.map { String(describing: $0) }
+            blockers += parsed.issues.map { String(describing: $0) }
             if let slug = parsed.name {
                 if !PluginManifestValidator.validID(slug) {
-                    values.append("name 必须是小写字母、数字和连字符组成的合法 slug。")
+                    blockers.append("name 必须是小写字母、数字和连字符组成的合法 slug。")
                 } else {
-                    values.append("最终安装目录：\(slug)")
+                    notes.append("最终安装目录：\(slug)")
                 }
             }
             if parsed.description?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ?? true {
-                values.append(SkillIntakeError.emptyDescription.errorDescription ?? "SKILL.md 的 description 不能为空。")
+                blockers.append(SkillIntakeError.emptyDescription.errorDescription ?? "SKILL.md 的 description 不能为空。")
             }
             self.canInstall = !externalPackage.files.isEmpty
                 && externalPackage.files.count <= SkillPackageLimits.maxFiles
@@ -64,10 +68,11 @@ public final class ExternalSkillPreview: @unchecked Sendable {
                 && parsed.name.map(PluginManifestValidator.validID) == true
                 && parsed.description?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false
         } else {
-            values.append(SkillIntakeError.missingSkillMarkdown.errorDescription ?? "根上没有 SKILL.md。")
+            blockers.append(SkillIntakeError.missingSkillMarkdown.errorDescription ?? "根上没有 SKILL.md。")
             self.canInstall = false
         }
-        self.diagnostics = values
+        self.diagnostics = notes + blockers
+        self.installBlockers = blockers
         cleanupAction = cleanup
     }
 
@@ -130,6 +135,9 @@ public final class ExternalSourceBrowserModel {
     private var fetchGeneration = 0
     @ObservationIgnored private var activeSearchTask: Task<ExternalSkillSearchResult, Error>?
     @ObservationIgnored private var activeFetchTask: Task<ExternalSkillPreview, Error>?
+    public typealias ActivityChange = @MainActor (String, BackgroundActivityItem?) -> Void
+    private let activityChange: ActivityChange?
+    private let activityNamespace = UUID().uuidString
 
     public var totalPages: Int {
         guard pageSize > 0 else { return max(page, 1) }
@@ -139,8 +147,8 @@ public final class ExternalSourceBrowserModel {
     public var hasPreviousPage: Bool { page > 1 }
     public var hasNextPage: Bool { hasMore }
 
-    public init(manifest: PluginManifest, services: ExternalSourceServices) {
-        self.manifest = manifest; self.services = services
+    public init(manifest: PluginManifest, services: ExternalSourceServices, activityChange: ActivityChange? = nil) {
+        self.manifest = manifest; self.services = services; self.activityChange = activityChange
         for filter in manifest.filters { filters[filter.key] = filter.defaultValue }
     }
 
@@ -150,10 +158,12 @@ public final class ExternalSourceBrowserModel {
         searchGeneration += 1; let generation = searchGeneration
         let request = ExternalSkillSearchRequest(query: query, filters: filters, page: nextPage ? page + 1 : 1, pageSize: pageSize)
         isSearching = true; failure = nil
+        publishSearchActivity()
         defer {
             if generation == searchGeneration {
                 isSearching = false
                 activeSearchTask = nil
+                activityChange?(activityNamespace + "-search", nil)
             }
         }
         if !nextPage { items = []; page = 0; total = 0; hasMore = false }
@@ -177,10 +187,12 @@ public final class ExternalSourceBrowserModel {
         searchGeneration += 1; let generation = searchGeneration
         let request = ExternalSkillSearchRequest(query: query, filters: filters, page: targetPage, pageSize: pageSize)
         isSearching = true; failure = nil
+        publishSearchActivity()
         defer {
             if generation == searchGeneration {
                 isSearching = false
                 activeSearchTask = nil
+                activityChange?(activityNamespace + "-search", nil)
             }
         }
         let searchService = services.search
@@ -212,6 +224,7 @@ public final class ExternalSourceBrowserModel {
         activeSearchTask?.cancel()
         activeSearchTask = nil
         isSearching = false
+        activityChange?(activityNamespace + "-search", nil)
     }
 
     public func select(_ summary: ExternalSkillSummary) async {
@@ -219,10 +232,12 @@ public final class ExternalSourceBrowserModel {
         activeFetchTask?.cancel()
         fetchGeneration += 1; let generation = fetchGeneration
         preview?.cleanup(); preview = nil; isFetching = true; failure = nil
+        publishFetchActivity(for: summary)
         defer {
             if generation == fetchGeneration {
                 isFetching = false
                 activeFetchTask = nil
+                activityChange?(activityNamespace + "-fetch", nil)
             }
         }
         let fetchService = services.fetch
@@ -242,6 +257,26 @@ public final class ExternalSourceBrowserModel {
         activeFetchTask?.cancel()
         activeFetchTask = nil
         isFetching = false
+        activityChange?(activityNamespace + "-fetch", nil)
+    }
+
+    private func publishSearchActivity() {
+        let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        activityChange?(activityNamespace + "-search", .init(
+            id: activityNamespace + "-search",
+            title: manifest.displayName,
+            detail: trimmed.isEmpty ? "正在搜索 Skill" : "正在搜索“\(trimmed)”",
+            stage: .checking
+        ))
+    }
+
+    private func publishFetchActivity(for summary: ExternalSkillSummary) {
+        activityChange?(activityNamespace + "-fetch", .init(
+            id: activityNamespace + "-fetch",
+            title: summary.title,
+            detail: "正在从 \(manifest.displayName) 获取并校验 Skill",
+            stage: .validating
+        ))
     }
 
     public func close() {
@@ -249,5 +284,7 @@ public final class ExternalSourceBrowserModel {
         activeSearchTask?.cancel(); activeSearchTask = nil
         activeFetchTask = nil
         preview?.cleanup(); preview = nil; isFetching = false; isSearching = false
+        activityChange?(activityNamespace + "-search", nil)
+        activityChange?(activityNamespace + "-fetch", nil)
     }
 }

@@ -11,7 +11,6 @@ import SwiftUI
 /// independently controllable.
 struct DeploymentView: View {
     @Environment(\.hubPalette) private var palette
-    @FocusState private var fieldFocus: HubFieldFocus?
     @State private var showsExecutionReview = false
     @State private var isExecuting = false
     @State private var hasConfirmedExecution = false

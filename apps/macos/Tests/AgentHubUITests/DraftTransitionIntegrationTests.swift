@@ -65,47 +65,43 @@ final class DraftTransitionIntegrationTests: XCTestCase {
         XCTAssertEqual(app.editor.assetID, ModelTestIDs.otherPromptAsset)
     }
 
-    func testRealEditorSheetCloseSharesArbiterAndCancelKeepsSheet() async throws {
+    func testDirectEditorSwitchSharesArbiterAndCancelKeepsDraft() async throws {
         let (app, _) = try await existingDraft()
         let shell = HubShellState()
-        openAssetEditor(ModelTestIDs.promptAsset, model: app, shell: shell, asSheet: true)
-        XCTAssertEqual(shell.editorRequest, .existing(ModelTestIDs.promptAsset))
-        app.editor.body = "sheet draft"
-        closeAssetDraftSheet(model: app, shell: shell)
-        beginNewDraft(model: app, shell: shell)
-        XCTAssertEqual(shell.draftTransitions.phase, .choosing(.closeSheet))
+        openAssetEditor(ModelTestIDs.promptAsset, model: app, shell: shell)
+        XCTAssertEqual(shell.destination, .editor)
+        app.editor.body = "full editor draft"
+        openAssetEditor(ModelTestIDs.otherPromptAsset, model: app, shell: shell)
+        XCTAssertEqual(shell.draftTransitions.phase, .choosing(.switchAsset))
         await shell.draftTransitions.resolve(.cancel)
-        XCTAssertNotNil(shell.editorRequest)
-        XCTAssertEqual(app.editor.body, "sheet draft")
-        closeAssetDraftSheet(model: app, shell: shell)
+        XCTAssertEqual(shell.destination, .editor)
+        XCTAssertEqual(app.editor.assetID, ModelTestIDs.promptAsset)
+        XCTAssertEqual(app.editor.body, "full editor draft")
+        openAssetEditor(ModelTestIDs.otherPromptAsset, model: app, shell: shell)
         await shell.draftTransitions.resolve(.discard)
-        XCTAssertNil(shell.editorRequest)
-        XCTAssertEqual(app.editor.body, "baseline")
+        XCTAssertEqual(shell.destination, .editor)
+        XCTAssertEqual(app.browser.selectedID, ModelTestIDs.otherPromptAsset)
+        XCTAssertEqual(app.editor.assetID, ModelTestIDs.otherPromptAsset)
     }
 
-    func testEditorPresentationTransfersWithoutLosingDraftAndKindChangeClosesIt() async throws {
+    func testEditorPresentationRetainsDraftAndKindChangeKeepsSharedProtection() async throws {
         let (app, _) = try await existingDraft()
         let shell = HubShellState()
-        shell.destination = .editor
+        openAssetEditor(ModelTestIDs.promptAsset, model: app, shell: shell)
         app.editor.body = "shared input"
         let input = app.editor.captureTransitionDraft()
-        openAssetEditor(ModelTestIDs.promptAsset, model: app, shell: shell, asSheet: true)
-        XCTAssertEqual(shell.destination, .assets(.prompt))
-        XCTAssertNotNil(shell.editorRequest)
-        XCTAssertEqual(app.editor.captureTransitionDraft(), input)
-        openAssetEditor(ModelTestIDs.promptAsset, model: app, shell: shell, asSheet: false)
-        XCTAssertNil(shell.editorRequest)
+        openAssetEditor(ModelTestIDs.promptAsset, model: app, shell: shell)
         XCTAssertEqual(shell.destination, .editor)
         XCTAssertEqual(app.editor.captureTransitionDraft(), input)
-        openAssetEditor(ModelTestIDs.promptAsset, model: app, shell: shell, asSheet: true)
         selectAssetKind(.skill, model: app, shell: shell)
         await shell.draftTransitions.resolve(.cancel)
-        XCTAssertNotNil(shell.editorRequest)
+        XCTAssertEqual(shell.destination, .editor)
         XCTAssertEqual(app.browser.kind, .prompt)
+        XCTAssertEqual(app.editor.captureTransitionDraft(), input)
         selectAssetKind(.skill, model: app, shell: shell)
         await shell.draftTransitions.resolve(.discard)
-        XCTAssertNil(shell.editorRequest)
         XCTAssertEqual(app.browser.kind, .skill)
+        XCTAssertEqual(shell.destination, .assets(.skill))
         XCTAssertNil(app.editor.assetID)
     }
 

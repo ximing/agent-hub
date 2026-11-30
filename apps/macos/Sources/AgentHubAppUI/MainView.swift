@@ -32,7 +32,6 @@ func selectAssetKind(_ kind: AssetKind, model: AppModel, shell: HubShellState) {
         return
     }
     shell.draftTransitions.request(.switchAsset) {
-        shell.editorRequest = nil
         model.editor.select(assetID: nil)
         model.browser.selectedID = nil
         model.browser.kind = kind
@@ -55,7 +54,6 @@ func beginNewDraft(model: AppModel, shell: HubShellState) {
     let kind = model.browser.kind
     prepareDraftTransitions(model: model, shell: shell)
     shell.draftTransitions.request(.newDraft) {
-        shell.editorRequest = nil
         model.browser.selectedID = nil
         model.editor.beginNewDraft(kind: kind)
         shell.destination = .editor
@@ -254,6 +252,16 @@ struct MainView: View {
             await model.plugins.refresh()
             await model.externalInstallations.runAutomaticUpdates(plugins: model.plugins)
         }
+        .task(id: model.installations.successStatus?.id) {
+            guard let id = model.installations.successStatus?.id else { return }
+            do { try await Task.sleep(for: .seconds(4)) } catch { return }
+            model.installations.dismissSuccess(id: id)
+        }
+        .task(id: model.externalInstallations.successStatus?.id) {
+            guard let id = model.externalInstallations.successStatus?.id else { return }
+            do { try await Task.sleep(for: .seconds(4)) } catch { return }
+            model.externalInstallations.dismissSuccess(id: id)
+        }
         .onChange(of: model.session.authenticated) { _, authenticated in
             if authenticated {
                 shell.destination = .assets(model.browser.kind)
@@ -405,6 +413,7 @@ struct MainView: View {
                 .padding(.bottom, 16)
             }
 
+            BackgroundActivityCard(snapshot: model.backgroundActivitySnapshot)
             sidebarAccountFooter
         }
         .background(palette.source)
@@ -1118,7 +1127,7 @@ struct MainView: View {
                 systemImage: "square.and.pencil"
             ) {
                 if let id = model.browser.selectedID {
-                    openAssetEditor(id, model: model, shell: shell, asSheet: false)
+                    openAssetEditor(id, model: model, shell: shell)
                 }
             }
         default:
@@ -1247,7 +1256,7 @@ struct MainView: View {
             }
             technicalDetails(asset: asset, revision: selectedRevision)
             HStack(spacing: 8) {
-                Button("编辑") { openAssetEditor(asset.id.raw, model: model, shell: shell, asSheet: false) }
+                Button("编辑") { openAssetEditor(asset.id.raw, model: model, shell: shell) }
                     .frame(maxWidth: .infinity)
                 Button("版本") { openRevisionHistory(model: model, shell: shell) }
                     .frame(maxWidth: .infinity)
@@ -1456,7 +1465,7 @@ struct MainView: View {
                 if destination == .revisions {
                     openRevisionHistory(model: model, shell: shell)
                 } else if destination == .editor, let id = model.browser.selectedID {
-                    openAssetEditor(id, model: model, shell: shell, asSheet: false)
+                    openAssetEditor(id, model: model, shell: shell)
                 } else {
                     shell.destination = destination
                 }
@@ -1528,13 +1537,6 @@ struct MainView: View {
             return "收藏筛选只作用于当前已加载资产；切回全部可查看当前页。"
         }
         return "当前查询没有返回资产。点击右上角新建或通过导入添加。"
-    }
-
-    private var assetFooterTitle: String {
-        if model.browser.phase == .failed {
-            return "读取失败，不能确认是否已加载全部"
-        }
-        return model.browser.nextCursor == nil ? "已加载全部结果" : "向下加载更多服务端结果"
     }
 
     private var skillCheckoutTrigger: String {

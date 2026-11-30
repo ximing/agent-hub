@@ -17,6 +17,7 @@ struct AssetInstallationSheet: View {
     @State private var scope = "global"
     @State private var projectPath = ""
     @State private var automaticUpdates = true
+    @State private var replaceSelectedDirectory = false
     @State private var submitted = false
     private enum Confirmation: Equatable { case invocationRepair, legacySubscriptions }
     @State private var confirmation: Confirmation?
@@ -40,7 +41,7 @@ struct AssetInstallationSheet: View {
     }
 
     private var selectionKey: String {
-        "\(orderedProducts.map(\.rawValue).joined(separator: ","))|\(scope)|\(projectPath)|\(automaticUpdates)"
+        "\(orderedProducts.map(\.rawValue).joined(separator: ","))|\(scope)|\(projectPath)|\(automaticUpdates)|\(replaceSelectedDirectory)"
     }
 
     private var offersInvocationRepair: Bool { submitted && model.installations.canRepairInvocation }
@@ -172,6 +173,31 @@ struct AssetInstallationSheet: View {
                     }
                     .disabled(selectionLocked)
 
+                    HStack(alignment: .center, spacing: 12) {
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text("覆盖选定目录中已有的 Skill")
+                                .font(.system(size: 13, weight: .semibold))
+                                .foregroundStyle(palette.text)
+                            Text(replaceSelectedDirectory
+                                 ? "只用这次已校验的安装包替换所选位置上的同名真实目录。不跟随快捷方式，不影响其他 Skill。自动更新不会这样做。"
+                                 : "已有同名目录或外部修改会停止，不会接管。")
+                                .font(.caption)
+                                .foregroundStyle(palette.secondaryText)
+                        }
+                        Spacer()
+                        Toggle("覆盖选定目录中已有的 Skill", isOn: $replaceSelectedDirectory)
+                            .labelsHidden()
+                            .toggleStyle(.switch)
+                            .controlSize(.small)
+                    }
+                    .padding(13)
+                    .background(palette.surface, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                    .overlay {
+                        RoundedRectangle(cornerRadius: 10, style: .continuous)
+                            .stroke(palette.separator, lineWidth: 1)
+                    }
+                    .disabled(selectionLocked)
+
                     // Target path preview
                     if !destinations.isEmpty {
                         VStack(alignment: .leading, spacing: 10) {
@@ -262,7 +288,8 @@ struct AssetInstallationSheet: View {
                                 asset: asset,
                                 products: selected,
                                 projectDirectory: projectDirectory,
-                                automaticUpdates: automaticUpdates
+                                automaticUpdates: automaticUpdates,
+                                replacePolicy: replaceSelectedDirectory ? .replaceSelectedDirectory : .preserveUnmanaged
                             )
                             finishOperation()
                         }
@@ -274,7 +301,7 @@ struct AssetInstallationSheet: View {
             .padding(.vertical, 14)
             .background(palette.surface)
         }
-        .frame(width: 560, height: 610)
+        .frame(width: 560, height: 680)
         .background(palette.background)
         .interactiveDismissDisabled(model.installations.isBusy)
         .confirmationDialog(
@@ -289,7 +316,8 @@ struct AssetInstallationSheet: View {
                     Task {
                         await model.installations.resolveLegacySubscriptionsAndInstall(
                             asset: asset, product: product,
-                            projectDirectory: projectDirectory, automaticUpdates: automaticUpdates
+                            projectDirectory: projectDirectory, automaticUpdates: automaticUpdates,
+                            replacePolicy: replaceSelectedDirectory ? .replaceSelectedDirectory : .preserveUnmanaged
                         )
                         finishOperation()
                     }
@@ -302,7 +330,8 @@ struct AssetInstallationSheet: View {
                     Task {
                         await model.installations.repairInvocationAndInstall(
                             asset: asset, product: product,
-                            projectDirectory: projectDirectory, automaticUpdates: automaticUpdates
+                            projectDirectory: projectDirectory, automaticUpdates: automaticUpdates,
+                            replacePolicy: replaceSelectedDirectory ? .replaceSelectedDirectory : .preserveUnmanaged
                         )
                         finishOperation()
                     }

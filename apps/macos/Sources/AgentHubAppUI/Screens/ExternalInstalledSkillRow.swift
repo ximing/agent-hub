@@ -42,6 +42,9 @@ struct ExternalInstalledSkillRow: View {
                     })).disabled(app.externalInstallations.isBusy || !app.externalInstallations.mayManage(record))
                 }
                 Text(record.installedURL.appendingPathComponent("SKILL.md").path).font(.caption.monospaced()).textSelection(.enabled)
+                if let central = record.centralEntityURL {
+                    Text("中央实体 " + central.path).font(.caption.monospaced()).foregroundStyle(.secondary).textSelection(.enabled)
+                }
                 checkoutLine
                 if app.externalInstallations.metadataSync.isPending(record.id) {
                     Text(ExternalReferenceSyncModel.pendingMessage).font(.callout)
@@ -127,8 +130,15 @@ struct ExternalInstalledSkillRow: View {
     }
     private func fetchUpdate() async {
         guard let plugin, case .externalPlugin(_, let id, let name, _, _, _) = record.origin else { return }
+        let activityID = "external-update-preview-" + UUID().uuidString
         isFetching = true; failure = nil
-        defer { isFetching = false }
+        app.updateExternalSourceActivity(id: activityID, activity: .init(
+            id: activityID, title: record.assetName, detail: "正在获取外部来源更新包", stage: .downloading
+        ))
+        defer {
+            isFetching = false
+            app.updateExternalSourceActivity(id: activityID, activity: nil)
+        }
         do {
             preview = try await ExternalSourceServices(pluginID: plugin.id, provider: app.plugins.services.provider)
                 .fetch(.init(externalId: id, slug: record.slug, name: name, title: record.assetName))

@@ -130,6 +130,41 @@ final class GitHubSkillSyncTests: XCTestCase {
         XCTAssertTrue(sync.summaryStatus.contains("全部已是最新"))
     }
 
+    func testActivityReportsRealGitHubStageAndClearsAfterCompletion() async throws {
+        let fake = FakeHub()
+        let session = try await makeSignedInSession(fake: fake)
+        let draft = makeDraft(body: "Original instructions\n")
+        let asset = try makeSkillAsset(
+            headRevisionId: headRevID,
+            source: ["name": "github", "externalId": upstreamURL]
+        )
+        let headRev = try makeSkillRevision(id: headRevID, assetId: assetID, baseRevisionId: nil, draft: draft)
+        fake.assetResults[assetID] = .success(asset)
+        fake.revisionResults["\(assetID)/\(headRevID)"] = .success(headRev)
+
+        let entered = expectation(description: "GitHub import suspended")
+        var response: CheckedContinuation<SkillPackageDraft, Error>?
+        let importer = StubSkillImporter()
+        importer.handler = { _ in
+            try await withCheckedThrowingContinuation { continuation in
+                response = continuation
+                entered.fulfill()
+            }
+        }
+        let suite = UserDefaults(suiteName: "GitHubSkillSyncTests-\(UUID().uuidString)")!
+        let sync = GitHubSkillSyncModel(session: session, importer: importer, defaults: suite)
+        let operation = Task { await sync.syncSkill(asset) }
+        await fulfillment(of: [entered], timeout: 2)
+        XCTAssertEqual(sync.activityStage, .downloading)
+        XCTAssertTrue(sync.activityDetail.contains("GitHub"))
+        XCTAssertEqual(sync.syncingAssetIDs, [assetID])
+
+        response?.resume(returning: draft)
+        _ = await operation.value
+        XCTAssertTrue(sync.syncingAssetIDs.isEmpty)
+        XCTAssertEqual(sync.activityDetail, "")
+    }
+
     func testSyncPublishesNewRevisionWhenGitHubFilesChangeAndNotifiesCallback() async throws {
         let fake = FakeHub()
         let session = try await makeSignedInSession(fake: fake)

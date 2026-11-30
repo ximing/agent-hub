@@ -17,6 +17,10 @@ public final class InstallationModel {
     public internal(set) var records: [ManagedInstallationRecord] = []
     public internal(set) var phase: InstallationPhase = .idle
     public internal(set) var status = ""
+    public internal(set) var waitingStatus: String? {
+        didSet { waitingRevision &+= 1 }
+    }
+    public internal(set) var successStatus: TransientOperationStatus?
     public internal(set) var failure: PresentedFailure?
     public internal(set) var semanticGapDiagnostics: [SemanticGapDiagnostic] = []
     public internal(set) var legacySubscriptionConflicts: [InstallationLegacySubscriptionConflict] = []
@@ -44,7 +48,9 @@ public final class InstallationModel {
     let installer: ManagedAssetInstaller
     let artifactTransport: any BoundedHTTPTransport
     private var recordReadID = 0
-    private var isChecking = false
+    var isChecking = false
+    private var successSequence = 0
+    private var waitingRevision = 0
     @ObservationIgnored var installationWriteAccess = LocalInstallationAccess()
     var resolvedDeviceID: String?
     private var generation = 0
@@ -80,18 +86,34 @@ public final class InstallationModel {
     }
     public func invalidateAccountScope() {
         cancelReadsOrOperations(); records = []; recordStatuses = [:]; localStates = [:]
-        phase = .idle; status = ""; failure = nil; resolvedDeviceID = nil
+        phase = .idle; status = ""; failure = nil; waitingStatus = nil; successStatus = nil; resolvedDeviceID = nil
+    }
+
+    public func dismissSuccess(id: Int) {
+        guard successStatus?.id == id else { return }
+        successStatus = nil
+    }
+
+    func showSuccess(_ message: String) {
+        successSequence += 1
+        successStatus = .init(id: successSequence, message: message)
+        status = message
     }
 
     public func refreshRecords() async {
         recordReadID += 1
         let readID = recordReadID
+        let waitingReadRevision = waitingRevision
         let epoch = session.sessionEpoch, revision = generation
         do {
+            try await installer.migrateOwnedEntries()
             let values = try await managedStore.records().filter { $0.externalPluginID == nil }
             guard session.sessionEpoch == epoch, generation == revision, recordReadID == readID else { return }
             records = values
             await verifyLocalRecords(values, epoch: epoch, revision: revision, readID: readID)
+            guard session.sessionEpoch == epoch, generation == revision, recordReadID == readID else { return }
+            if failure?.code == "LOCAL_RECORD_UNAVAILABLE" { failure = nil }
+            if waitingRevision == waitingReadRevision { waitingStatus = nil }
         } catch {
             guard session.sessionEpoch == epoch, generation == revision, recordReadID == readID else { return }
             localStates = Dictionary(uniqueKeysWithValues: records.map { ($0.id, .unknown) })
@@ -100,7 +122,7 @@ public final class InstallationModel {
     }
 
     public func install(asset: Asset, product: LocalAgentProduct, projectDirectory: URL? = nil,
-                        automaticUpdates: Bool = true) async {
+                        automaticUpdates: Bool = true, replacePolicy: ManagedSkillReplacePolicy = .preserveUnmanaged) async {
         guard !isBusy else { return }
         guard case .known(.skill) = asset.kind else {
             phase = .failed
@@ -115,6 +137,7 @@ public final class InstallationModel {
         installationAttemptID = UUID()
         let attempt = installationAttemptID
         clearLegacySubscriptionConflict()
+        successSequence += 1; successStatus = nil; waitingStatus = nil
         phase = .preparing; status = "正在准备安装"; failure = nil
         canRepairInvocation = false; invocationRepairReview = nil; semanticGapDiagnostics = []
         do {
@@ -133,7 +156,8 @@ public final class InstallationModel {
                 automaticUpdates: automaticUpdates, context: context)
             try validate(context)
             attemptedInstallationRevisionID = intent.automaticUpdates ? currentAsset.headRevisionId?.raw : intent.pinnedRevisionID
-            try await perform(intent: &intent, asset: currentAsset, context: context)
+            try await perform(intent: &intent, asset: currentAsset, context: context, replacePolicy: replacePolicy)
+            if pendingAgentInstall == nil, phase == .installed { showSuccess(status) }
         } catch {
             guard session.sessionEpoch == epoch, generation == revision else { return }
             presentInstallationFailure(error)
@@ -141,20 +165,51 @@ public final class InstallationModel {
         }
     }
 
-    public func checkForUpdates() async {
+    public func checkForUpdates(reportSuccess: Bool = false) async {
         guard !isBusy, session.phase == .ready, let api = session.api,
               let accountID = session.accountID, let service = session.rememberedServiceURL else { return }
         let epoch = session.sessionEpoch, revision = generation
+        var updatedCount = 0
+        var skippedCount = 0
+        var failedCount = 0
+        var completedCheck = false
         isChecking = true
-        defer { if generation == revision { isChecking = false } }
+        status = "正在检查本机安装记录和云端更新"
+        if reportSuccess { successSequence += 1; successStatus = nil; waitingStatus = nil; failure = nil }
+        defer {
+            if generation == revision {
+                isChecking = false
+                if reportSuccess, session.sessionEpoch == epoch, completedCheck, failure == nil, waitingStatus == nil {
+                    if skippedCount > 0 || failedCount > 0 {
+                        var summary: [String] = []
+                        if updatedCount > 0 { summary.append("已更新 \(updatedCount) 项") }
+                        if skippedCount > 0 { summary.append("\(skippedCount) 项因本机文件状态未更新") }
+                        if failedCount > 0 { summary.append("\(failedCount) 项更新失败") }
+                        showSuccess("检查完成：" + summary.joined(separator: "，") + "。")
+                    } else {
+                        showSuccess(updatedCount > 0 ? "已更新 \(updatedCount) 项安装。" : "已是最新版本。")
+                    }
+                }
+            }
+        }
         await refreshRecords()
         guard session.sessionEpoch == epoch, generation == revision else { return }
-        guard let deviceID = session.thisDeviceID ?? resolvedDeviceID else { return }
+        guard failure?.code != "LOCAL_RECORD_UNAVAILABLE" else {
+            status = "安装记录读取失败，更新检查未完成。"
+            return
+        }
+        guard let deviceID = session.thisDeviceID ?? resolvedDeviceID else {
+            status = "无法确认此 Mac 的安装身份，更新检查未完成。"
+            return
+        }
         let identity = ManagedInstallationIdentity(serviceURL: service, accountID: accountID, deviceID: deviceID)
         do {
             let needsRecovery = try await managedStore.hasPendingRecovery(identity: identity)
             guard session.sessionEpoch == epoch, generation == revision else { return }
-            guard needsRecovery || records.contains(where: { $0.identity == identity }) else { return }
+            guard needsRecovery || records.contains(where: { $0.identity == identity }) else {
+                completedCheck = true
+                return
+            }
             let context = try await installationContext(api: api, service: service, accountID: accountID, epoch: epoch, generation: revision)
             try validate(context)
             var pending = try await workflowStore.intents(service: context.identity.serviceURL, accountID: accountID, deviceID: context.identity.deviceID)
@@ -188,14 +243,32 @@ public final class InstallationModel {
                 do { try await deliverReceipt(intent: &intent, context: context) }
                 catch { try validate(context); recordStatuses[intent.installationID ?? intent.id] = "安装已保存，等待确认结果" }
             }
+            var seenCentralEntities = Set<String>()
             for record in records where record.automaticUpdates && record.identity == context.identity {
+                if let key = record.centralEntityKey, !seenCentralEntities.insert(key).inserted { continue }
                 try validate(context)
-                guard localStates[record.id] == .present else { continue }
+                guard localStates[record.id] == .present else {
+                    skippedCount += 1
+                    continue
+                }
                 do {
                     let asset = try await api.asset(id: record.assetID)
                     try validate(context)
                     guard let head = asset.headRevisionId?.raw, head != record.revisionID else { continue }
                     phase = .preparing; status = "正在更新 \(record.assetName)"
+                    if record.origin == .hubCheckout {
+                        let revision = try await api.revision(assetId: asset.id.raw, revisionId: head)
+                        try validate(context)
+                        _ = try await HubCheckoutInstaller(stateDirectory: stateDirectory).update(record: record, asset: asset,
+                            revision: revision, access: installationWriteAccess)
+                        try validate(context)
+                        recordStatuses[record.id] = "已更新"
+                        updatedCount += 1
+                        await refreshRecords()
+                        onInstallationChanged?()
+                        phase = .idle
+                        continue
+                    }
                     var intent = try await intentFor(asset: asset, product: record.product,
                         projectDirectory: record.projectDirectory, automaticUpdates: true, context: context)
                     intent.installationID = record.id
@@ -204,7 +277,9 @@ public final class InstallationModel {
                     try await perform(intent: &intent, asset: asset, context: context)
                     try validate(context)
                     recordStatuses[record.id] = "已更新"
+                    updatedCount += 1
                 } catch {
+                    failedCount += 1
                     try validate(context)
                     let presented = installationFailure(error)
                     recordStatuses[record.id] = presented.code == "EXTERNAL_WRITE_CONFLICT" || presented.code == "CONFLICT"
@@ -212,9 +287,16 @@ public final class InstallationModel {
                     phase = .idle
                 }
             }
+            completedCheck = true
         } catch {
             guard session.sessionEpoch == epoch, generation == revision else { return }
-            if !HubFailureMap.isCancellation(error) { status = "自动更新等待连接恢复" }
+            if HubFailureMap.isCancellation(error) { return }
+            let presented = installationFailure(error)
+            if presented.code == "BUSY" || reportSuccess || presented.code != "TRANSPORT" {
+                presentInstallationFailure(error)
+            } else {
+                status = "自动更新等待连接恢复"
+            }
         }
     }
 
@@ -230,10 +312,18 @@ public final class InstallationModel {
         guard !isBusy, let record = records.first(where: { $0.id == recordID }), canManage(record: record),
               let api = session.api, let accountID = session.accountID, let service = session.rememberedServiceURL else { return }
         let epoch = session.sessionEpoch, revision = generation
+        successSequence += 1; successStatus = nil; waitingStatus = nil
         phase = .preparing; failure = nil
         do {
             let context = try await installationContext(api: api, service: service, accountID: accountID, epoch: epoch, generation: revision)
             try validate(context)
+            if record.origin == .hubCheckout {
+                try await managedStore.setAutomaticUpdates(id: recordID, identity: context.identity, enabled: enabled)
+                try validate(context)
+                phase = .idle; await refreshRecords()
+                showSuccess(enabled ? "已开启自动更新。" : "已固定当前版本。")
+                return
+            }
             guard let bindingID = record.bindingID else { throw HubClientError.invalidRequest("安装记录缺少更新关系，请重新选择安装目标。") }
             let binding = try await api.binding(id: bindingID)
             try validate(context)
@@ -252,6 +342,7 @@ public final class InstallationModel {
                 try await workflowStore.save(intent); try validate(context)
             }
             phase = .idle; await refreshRecords()
+            showSuccess(enabled ? "已开启自动更新。" : "已固定当前版本。")
         } catch {
             guard session.sessionEpoch == epoch, generation == revision else { return }
             presentInstallationFailure(error)
@@ -278,6 +369,16 @@ public final class InstallationModel {
 
     func presentInstallationFailure(_ error: Error) {
         if HubFailureMap.isCancellation(error) { phase = .idle; return }
+        if error as? ManagedInstallationError == .busy {
+            phase = .idle
+            if failure?.code == "BUSY" { failure = nil }
+            successStatus = nil
+            waitingStatus = "另一个安装任务正在执行，本次未自动重试；请稍后刷新或重试。"
+            status = waitingStatus ?? "其他安装任务正在执行"
+            return
+        }
+        waitingStatus = nil
+        successStatus = nil
         let presented = installationFailure(error)
         semanticGapDiagnostics = Self.semanticDiagnostics(error)
         if ["EXTERNAL_WRITE_CONFLICT", "TARGET_EXISTS", "CONFLICT", "LOCAL_MODIFICATION"].contains(presented.code) { phase = .conflict }
@@ -297,6 +398,7 @@ public final class InstallationModel {
         case .missingTarget: code = "LOCAL_FILE_MISSING"
         case .busy: code = "BUSY"
         case .recoveryRequired: code = "RECOVERY_REQUIRED"
+        case .versionConflict: code = "CONFLICT"
         default: code = "PRECONDITION_FAILED"
         }
         return PresentedFailure(code: code, message: local.localizedDescription, status: nil)

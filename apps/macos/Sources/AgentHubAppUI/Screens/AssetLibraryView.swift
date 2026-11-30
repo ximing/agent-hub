@@ -219,7 +219,7 @@ struct AssetLibraryView: View {
                     .accessibilityLabel(asset.favorite ? "取消收藏当前资产" : "收藏当前资产")
 
                     HubAction(title: "编辑", label: "编辑 \(asset.title)", role: .secondary, systemImage: "square.and.pencil") {
-                        openAssetEditor(asset.id.raw, model: model, shell: shell, asSheet: true)
+                        openAssetEditor(asset.id.raw, model: model, shell: shell)
                     }
 
                     if case .known(.skill) = asset.kind {

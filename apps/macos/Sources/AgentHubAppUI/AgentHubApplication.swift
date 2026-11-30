@@ -39,7 +39,6 @@ final class HubShellState {
     let draftTransitions = DraftTransitionCoordinator()
     @ObservationIgnored var didConfigureDraftTransitions = false
     @ObservationIgnored private(set) lazy var closeLifecycle = DraftCloseLifecycle(transitions: draftTransitions)
-    var editorRequest: AssetEditorRequest?
     let inventory = LocalInventoryModel()
     var destination: HubDestination = .assets(.skill)
     var showsInspector = UserDefaults.standard.object(forKey: HubLocalPreferences.showsInspector) as? Bool ?? false {
@@ -240,15 +239,6 @@ struct RootView: View {
         .background(HubWindowSize(authenticated: true, compactHeight: authPanelHeight))
         .background(DraftMainWindowAdapter(lifecycle: shell.closeLifecycle))
         .modifier(DraftTransitionPrompt(transitions: shell.draftTransitions))
-        .sheet(item: SwiftUI.Binding(
-            get: { shell.editorRequest },
-            set: { request in
-                if request == nil { closeAssetDraftSheet(model: model, shell: shell) }
-            }
-        )) { request in
-            AssetEditorView(model: model, shell: shell, request: request)
-                .interactiveDismissDisabled()
-        }
         .modifier(HubAppearanceModifier())
         .onChange(of: model.session.displayName) { _, value in
             UserDefaults.standard.set(value, forKey: HubLocalPreferences.displayName)
