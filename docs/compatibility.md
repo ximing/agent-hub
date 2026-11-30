@@ -38,7 +38,7 @@ Claude/Grok 内部共用 Skill 解析模块是厂商实现细节；Hub 仍只写
 
 ## 4. Skill 与 Rules 输出
 
-下表列原生直接读取目录。通用 Skill 的开发默认布局采用 `.agents/skills` 单份实体包、Claude 逐包软链接与 Antigravity 全局 manifest，详见 [共享 Skill 布局](archive/research/shared-skills.md)；具体版本通过运行验收后才开放，不能将 Rules 的软链接限制套用到 Skill。共享解绑与语义校验按 [部署协议](deployment-protocol.md) 执行。
+下表列原生直接读取目录。受管 Skill 的正文在 `~/.agent-hub/skills/<稳定资产键>/`，各 Agent 入口是指向该实体的目录软链，详见 [技术方案](architecture.md)。下表是客户端自己的发现目录，不是实体存放位置。具体版本通过运行验收后才开放，不能将 Rules 的软链接限制套用到 Skill。共享解绑与语义校验按 [部署协议](deployment-protocol.md) 执行。
 
 | CLI | Skill 项目 / 全局 | 本项目 Rules |
 |---|---|---|

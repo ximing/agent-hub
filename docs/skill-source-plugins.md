@@ -327,7 +327,7 @@ CREATE INDEX "assets_user_storage_mode_idx" ON "assets" ("user_id", "storage_mod
 
 | 来源类型 | 支持输入形式 | 拉取机制 |
 | --- | --- | --- |
-| **通用 Git URL** | `ssh://git@host/group/repo.git#path=sub/dir&ref=main`<br>`git@host:group/repo.git#path=sub/dir`<br>`https://host/group/repo.git#path=sub/dir`<br>`https://github.com/org/repo/tree/<ref>/<subdir>`<br>`https://host/group/repo/-/tree/<ref>/<subdir>`（GitLab 风格） | 调用本机 `/usr/bin/git`（`GIT_TERMINAL_PROMPT=0`）在临时目录执行浅克隆 + sparse-checkout；强制参数前加 `--` 防注入；仅允许 `https://`、`ssh://`、`git@host:path`（拒绝 `ext::` / `file://`）；记录 `commitSha` 并剥离 `.git` 目录后校验文件树 |
+| **通用 Git URL** | `ssh://git@host/group/repo.git#path=sub/dir&ref=main`<br>`git@host:group/repo.git#path=sub/dir`<br>`https://host/group/repo.git#path=sub/dir`<br>`https://github.com/org/repo/tree/<ref>/<subdir>`<br>`https://host/group/repo/-/tree/<ref>/<subdir>`（GitLab 风格） | 调用本机 `/usr/bin/git`（`GIT_TERMINAL_PROMPT=0`）在临时目录执行浅克隆 + sparse-checkout；强制参数前加 `--` 防注入；仅允许 `https://`、`ssh://`、`git@host:path`（拒绝 `ext::` / `file://`）；记录 `resolvedRevision`（Git commit SHA）并剥离 `.git` 目录后校验文件树 |
 | **HTTPS 归档 / 清单** | `https://.../plugin.tar.gz`（`.tgz`/`.zip`）<br>`https://.../provider.json`（含 `downloadUrl` + `sha256`） | 使用 `NetworkSessionFactory` ephemeral `URLSession` 下载；有 `sha256` 时强制核验；安全解包（拒绝绝对路径、`..`、符号链接、超限） |
 | **本机目录** | 系统目录选择器选取的本地文件夹 | 默认**复制到托管目录**（脱敏拷贝，跳过 `.git` / `.DS_Store` / `node_modules` 中的危险软链，保留可执行位）；或用户显式勾选**开发模式链接**（记录原路径，仅本机有效） |
 
@@ -338,7 +338,7 @@ CREATE INDEX "assets_user_storage_mode_idx" ON "assets" ("user_id", "storage_mod
 1. **`prepareInstall(source:)`**：
    - 拉取到临时隔离目录，严格校验目录结构与限额（≤ 500 文件，单文件 ≤ 2 MiB，总计 ≤ 20 MiB，无符号链接逃逸），解析并校验 `provider.json`。
    - 计算整个插件目录的确定性 `packageDigest`（SHA-256）。
-   - 返回 `PreparedPluginInstall`（包含 `manifest`、来源规范、`resolvedRevision`/`commitSha`、`packageDigest`、是否覆盖已有插件、权限/可执行入口变更摘要）。
+   - 返回 `PreparedPluginInstall`（包含 `manifest`、来源规范、`resolvedRevision`（Git commit SHA）、`packageDigest`、是否覆盖已有插件、权限/可执行入口变更摘要）。
    - **此时未写入托管目录，也未执行插件代码。**
 2. **Trust Gate（用户显式审查）**：
    - 展示完整来源、插件 `id`/`version`、可执行入口、能力集、`contentPolicy`、声明的配置项与安全提示。
@@ -351,7 +351,7 @@ CREATE INDEX "assets_user_storage_mode_idx" ON "assets" ("user_id", "storage_mod
 ### 5.3 更新与卸载
 
 - **更新（`checkPluginUpdate` / `applyPluginUpdate`）**：
-  - URL / Git 来源插件记录原始 `sourceSpec`、`commitSha` 与 `packageDigest`。
+  - URL / Git 来源插件记录原始 `sourceSpec`、`resolvedRevision`（Git commit SHA）与 `packageDigest`。
   - 点击「检查更新」重新走 `prepareInstall` 对比 `packageDigest`；若有变更则展示差异，若 `executable` 变更或 `contentPolicy` 放宽则强制走 Trust Gate 二次确认。
 - **卸载（`removePlugin`）**：
   - 删除托管目录 `<plugin-id>/`、从 `registry.json` 移除条目、删除 Keychain 中该插件的全部 `secret`。
@@ -368,12 +368,17 @@ CREATE INDEX "assets_user_storage_mode_idx" ON "assets" ("user_id", "storage_mod
 - **路径 1（既有）**：`ManagedAssetInstaller.apply(ManagedInstallationRequest)` — 校验服务端 `DeploymentPlan` + `ValidatedArtifactPayload` → 调用 `ManagedDirectoryCommitEngine`。
 - **路径 2（新增）**：`LocalExternalSkillInstaller.apply(LocalExternalSkillInstallRequest)` — 校验插件 `fetch` 产物经过 `SkillPackage.readLocalDirectory` 生成的 `SkillPackageDraft` + 本机 `ManagedInstallationAuthorization` → 调用同一套 `ManagedDirectoryCommitEngine`。
 
+两条路径把 Skill 正文写入同一中央库 `~/.agent-hub/skills/<稳定资产键>/`。键是来源身份加版本通道的摘要，不是文件内容摘要，所以同一次更新不改变目录名。Hub 材料含服务、账户和资产；外部材料含 plugin 与 externalId。跟随最新和固定版本是不同的键，同一可更新组只有一份实体。Agent 全局和项目入口（`.claude/skills/<slug>`、`.agents/skills/<slug>`，以及 Antigravity 的 `skills.json`）只放指向该实体的目录软链。`~/.agent-hub/skills/<account>/<slug>` 与 `~/.agent-hub/external/<plugin>/<slug>` 也是指向同一实体的兼容链接，不再另存一份正文。服务端计划不携带任意绝对路径或 shell。
+
 两条路径享有完全一致的安全保证：
-- 仅写入 `ManagedInstallationAuthorization` 定义的四端原生技能根（`.claude/skills/<slug>`、`.agents/skills/<slug>`、Antigravity `skills.json`），绝不接受任意绝对路径。
-- OS 跨进程文件锁 + `AnchoredRoot` 锚定校验。
-- 首次安装拒绝覆盖同名无归属目录（`unownedTarget`）。
-- 更新前核对 `filesystemIdentity` + `fileHashes` + `fileIdentities`，遇本机手工修改立即停止（`modifiedTarget`）并保留恢复资料。
-- 中断后按 `pending` 日志恢复。
+- 入口路径只来自 `ManagedInstallationAuthorization` 的本机映射，绝不接受任意绝对路径。
+- OS 跨进程文件锁 + `AnchoredRoot` 锚定校验。暂存、原子目录替换和软链替换都走这套后端，不用裸递归删除绕过它。
+- 首次安装和后台更新拒绝覆盖同名无归属目录（`unownedTarget`），也不跟随用户已有软链去写外部目标。
+- 默认迁移只把台账已归属、且身份与摘要仍一致的旧真实目录移入中央库，再把该目标换成软链。多个旧副本按来源和通道分组，选用仍完整且更新时间最新的一条，时间相同则取字典序最小的记录 id，并记下 `migrationSourceID`。
+- 用户在这次安装中明确选择覆盖时，CLI 的 `sources install --replace-selected` 和应用安装表单的「覆盖选定目录中已有的 Skill」只替换所选位置上的一个真实目录。已修改或没有旧台账也可以替换成中央实体软链，正文用本次已校验的包。软链不跟随、不删除其目标，其他 Skill 不动。自动更新不带这个选择。
+- 更新前核对中央实体的 `filesystemIdentity` + `fileHashes` + `fileIdentities`，遇本机手工修改立即停止（`modifiedTarget`）并保留恢复资料。固定版本与自动更新不能共用一个实体（`versionConflict`），不能为了跟随最新去改写已固定的目录。
+- 中断后按 `pending` 日志恢复。中央替换完成后，既有软链不用重建就能读到新字节。
+- 卸载一个 Agent 只移除该受管入口。其他入口或检出仍引用时保留实体；最后一个引用移除后，实体改名留在中央库内，不删到库外。
 
 ### 6.2 `ManagedInstallationRecord` 兼容演进
 
@@ -402,8 +407,8 @@ public enum ManagedInstallationOrigin: Codable, Equatable, Sendable {
 }
 ```
 
-- `ManagedRecordBody` 升级支持 `schemaVersion` 1 → 2 无损读取迁移（旧版本记录解码为 `.hubRevision(...)`）。
-- 外部插件安装的记录同样支持状态核验（`intact` / `modified` / `missing` / `unreadable`）、更新与安全卸载（卸载前核对未外部修改，回收目录并清理 Antigravity `skills.json` 受管条目，不删未纳管内容）。
+- `ManagedRecordBody` 读取 `schemaVersion` 1、2 和 3，保存时写 3。旧记录在补上中央字段之前仍然有效。schema 3 增加可选的 `centralEntityKey`、`centralEntityURL`、`entryIdentity`、`linkTarget`、`contentChannel` 和 `migrationSourceID`。`entityURL` 仍是 Agent 入口，不是中央实体。
+- 外部插件安装的记录同样支持状态核验（`intact` / `modified` / `missing` / `unreadable`）、更新与安全卸载（卸载前核对中央实体和入口软链未被外部修改，只移除受管入口并清理 Antigravity `skills.json` 受管条目，不删未纳管内容）。
 - **本机身份解耦**：未登录 Hub 账号时，纯本机外部插件安装使用专用本地身份 `ManagedInstallationIdentity.localOnly`（或登录态下的 `(serviceURL, accountID, deviceID)`），确保离线/未登录也能查看与管理已安装的外部 Skill。
 
 ### 6.3 外部 Skill 包校验与 `slug` 规范处理
@@ -514,4 +519,4 @@ python3 -m unittest discover -s tools/macos-release -p 'test_*.py' -v
 - **合规硬守卫**：对 `externalReference` 资产调用 `POST /revisions` 或 `POST /uploads` 返回 `400 EXTERNAL_REFERENCE_NO_CONTENT`；数据库 `revisions` 与 S3 桶零新增；`description` 默认不自动上传。
 - **插件安装安全**：Git URL 参数注入与 `ext::` 协议被拒；符号链接与路径逃逸被拒；Trust Gate 取消后零落盘；`secret` 仅存 Keychain 且在日志/报错中脱敏。
 - **Finder 环境可靠性**：在最小 `PATH=/usr/bin:/bin` 环境下，通过 `StableBinaryResolver` 与配置路径正常调用外部 Node 插件，不依赖终端 shell profile，不误用临时会话路径。
-- **文件保全红线**：首次安装不覆盖同名无归属目录；本机修改已安装外部 Skill 后更新被拒绝并保留原文件；卸载不误删非受管文件；GUI 与 CLI 并发操作受同一 OS 文件锁互斥。
+- **文件保全红线**：首次安装不覆盖同名无归属目录，除非用户在这次安装中打开上述覆盖选项，且只替换那一处真实目录；本机修改已安装外部 Skill 后更新被拒绝并保留原文件；卸载不误删非受管文件；GUI 与 CLI 并发操作受同一 OS 文件锁互斥。

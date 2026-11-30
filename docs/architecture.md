@@ -107,7 +107,7 @@ Command 模型：模板正文、参数 schema、`invocation: userOnly`、`native
 
 Codex preset 绑定保存 slot（0–9）、label、input 与配置作用域；槽位总数和 8,000 UTF-8 字节等限制在编译前检查。不能默认占据槽 0，也不自动把已有命名 Command 改成编号入口。Skill 的调用策略只影响 Skill 自身，不是 Command 适配选项。
 
-Skill 包统一管理，额外记录 requiredSemantics 与 optionalExtensions。通用 Skill 默认采用 [单份实体包布局](archive/research/shared-skills.md)。runtimeVerified 的原生 Skill 已按这条布局安装；未知或不支持的语义仍然阻止共享部署，不能把厂商字段的“可解析”当成跨端等价。
+Skill 包统一管理，额外记录 requiredSemantics 与 optionalExtensions。受管 Skill 的正文只放在本机 `~/.agent-hub/skills/<稳定资产键>/`。资产键是来源身份和版本通道的摘要，不是文件内容摘要：Hub 材料为服务、账户、资产，外部材料为 plugin 与 externalId，再加 `follow` 或 `pin`。内容更新后目录名不变。同一可更新组只有一份实体。各 Agent 的全局和项目入口是指向该实体的目录软链，中央原子替换后既有软链不用重建就能读到新内容。固定版本与自动更新不能共用一个实体：需要两种通道时分成两个目录，不能改写已固定的那一份。runtimeVerified 仍只放行已在该客户端验证过的原生 Skill；未知或不支持的语义继续阻止安装，不能把厂商字段的“可解析”当成跨端等价。旧的“`.agents/skills` 里放一份共享实体”不再是产品安装路径。
 
 ## 4. S3 内容发布与下载
 
@@ -133,7 +133,7 @@ Skill 包统一管理，额外记录 requiredSemantics 与 optionalExtensions。
 2. URLSession 下载到临时 staging；过期后重新请求 URL，不能悄悄转公共访问。
 3. 校验整个包及每个文件摘要；S3 ETag 不作为通用 SHA-256。
 4. 解包禁止绝对路径、`..` 逃逸、越界 symlink/hardlink、同名大小写碰撞、特殊设备文件。首版导入软链转为包内普通文件或报错，不盲目保留外链。
-5. 把已校验文件部署到 Agent 的真实读取目录；只保留这些安装产物。
+5. 把已校验文件原子替换进 `~/.agent-hub/skills/<稳定资产键>/`，再把本机授权映射得到的 Agent 入口做成指向该目录的软链。入口路径只来自本机授权；服务端计划不携带任意绝对路径或 shell。同一资产的多个 Agent 入口复用同一实体。下载成功或计划生成都不是安装成功，本机台账记下实体和链接之后才算安装完成。默认迁移只搬台账已归属且内容仍与记录一致的旧真实目录。用户也可以在这一次安装里明确要求覆盖：CLI 在 `sources install` 加上 `--replace-selected`，macOS 安装表单打开「覆盖选定目录中已有的 Skill」。它只替换所选位置上的一个真实 Skill 目录，包括已修改或没有旧记录的目录，并把它换成指向中央实体的软链，正文使用这次已校验的包。不跟随软链，不碰其他 Skill，后台自动更新也不会这样做。后台更新仍拒绝无归属同名目录，也不跟随用户已有软链去改外部目标。中央实体被手工修改后，自动更新停止并保留恢复资料。
 6. filesApplied 且本地 manifest/receipt 持久化后删除下载压缩包/解包临时副本，不等待服务器 ACK；ACK 失败只保留小收据。回滚材料按事务状态独立保留。单文件包无需为了缓存再复制到长期 library。
 
 “用的时候下载”定义为预览/编辑取正文、安装/更新取文件包。原生 `/命令` 和自动技能发现依赖磁盘文件，所以不是等模型调用技能时才下载首个 SKILL.md；否则菜单和发现阶段就没有资产。大附件按使用时下载可作为未来显式远程资源能力，首版完整安装已绑定包。
@@ -181,7 +181,7 @@ Rulesync 的 Codex 旧 prompts 输出不适用于已查当前 CLI，Antigravity 
 
 `effectiveReaders` 与 `requestedTargets` 分开：`.agents/skills` 可能被 Codex/Antigravity/Grok 读取，部分 `.claude` 资产也被 Grok 读取。按真实扫描深度判断；Rule 条件、Command 人工调用，以及 Skill 的 requiredSemantics 均须在全部实际读取者上保持。任一要求无法表达或证据未知，返回 `CROSS_READER_SEMANTIC_GAP` 并阻止共享应用。Skill 共享不能用于建立 Command 支持。
 
-共享实体仍被其他 owner 使用时，撤销直接扫描者只解除管理关系；显示“已解绑，仍通过共享目录可见”。独立入口可以撤销，但还需列出剩余来源。严格不可见无法满足时返回 `TARGET_ISOLATION_UNSUPPORTED`，不修改兼容开关。管理状态、预计发现状态与实机验证状态分开保存。
+卸载一个 Agent 只移除该受管入口软链。同一中央实体仍被其他入口或检出引用时，实体保留。最后一个引用移除后，实体改名移到中央库里的恢复目录，不跟随链接删除外部目标。独立入口可以撤销，但还需列出剩余来源。严格不可见无法满足时返回 `TARGET_ISOLATION_UNSUPPORTED`，不修改兼容开关。管理状态、预计发现状态与实机验证状态分开保存。
 
 规则重复加载按会话可能读取的路径检查；只能在触发语义一致时复用同一输出，否则阻止。不能关闭 Grok compatibility 或新建 CLAUDE.md 改变加载来掩盖问题。既有启动指令只读观察，本产品不接管。
 
@@ -272,3 +272,7 @@ Swift 原生客户端不承载 Node 转换器；中心编译减少 Mac 依赖，
 生产三个进程共用一个固定 SHA/digest 的 GHCR 镜像：migrate 成功后启动 API 与 worker，发布前停止旧 worker；采用兼容迁移，避免旧 API 被新 schema 破坏。Compose 连接已有外部 PG/S3，通过独立反代域名/端口访问；具体资源在实施时分配。镜像仅打包 DTO、compiler、server 与迁移 SQL，Swift 单独发行。
 
 CI 在构建镜像前运行类型检查、DTO/编译器构建、Vitest 与专用 PG 集成测试。纯单测不启动数据库；集成测试缺 PG 应失败。API 存活与 readiness、worker 心跳分别验证；PG 备份和不可变源包备份共同构成恢复基础。实现映射、与 Inwit 的差异和发布细节见 [基建参考](archive/research/inwit-server-baseline.md)。
+
+### 已有云端 Skill 检出的纳管
+
+`HubCheckoutInstaller` 是 GUI/CLI 共用的正式纳管能力：校验已认证云端版本与本机完整包、迁移到中央实体、原子替换已选软链并写入 `hubCheckout` 安装记录。该来源没有服务端部署回执；更新复用 `ManagedDirectoryCommitEngine`，按实体刷新所有入口记录。CLI `installations adopt/check/update/uninstall` 提供入口；GUI 的安装轮询识别此来源。`ManagedInstallationRecord.authorization()` 重建显式选择的原生配置目录，普通安装仍使用原有默认目录映射。

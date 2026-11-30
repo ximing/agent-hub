@@ -53,7 +53,7 @@ Every CLI has different native capabilities. Agent Hub only deploys an asset whe
 Your assets and version history live in your own cloud hub, so signing in on another Mac gives you immediate access to everything. Your local machines don't carry a bloated offline library—only the files your CLIs actually read in the folders you choose. And if you go offline, everything already installed keeps working normally.
 
 ### 3. Hands Off What Isn't Managed
-Your handwritten guidelines and manual tweaks always come first. Agent Hub never silently overwrites files you edited, and never hijacks existing project instruction files. If something changed locally, it stops and lets you decide. When you unbind an asset, it cleans up only what it placed and restores your original setup.
+Your handwritten guidelines and manual tweaks always come first. Background updates never silently overwrite files you edited, and never hijack existing project instruction files. If something changed locally, an automatic update stops and lets you decide. Only `sources install --replace-selected`, or the macOS install sheet switch “覆盖选定目录中已有的 Skill”, overwrites that one selected real skill directory. When you unbind an asset, it cleans up only what it placed and restores your original setup.
 
 ### 4. Click When You Want, Delegate to Your Agent When You Prefer
 Use the native macOS app whenever you want to browse, edit, fill prompt variables, or map projects visually. When you're already in a terminal or chat session, hand the built-in management Skill to your AI agent so it can search, create, and organize assets through the CLI—both share the exact same live data.
@@ -65,7 +65,7 @@ Use the native macOS app whenever you want to browse, edit, fill prompt variable
 > [!NOTE]
 > **Current Availability**:
 > - Asset management, version history, Prompt variable filling/copying, project bindings, and deployment plan previews are ready to use.
-> - The macOS app can install a runtime-verified native Skill onto a chosen agent, globally or in a project, and can update installations it owns. It does not take over an unowned file of the same name, and it does not overwrite a target you edited outside the app.
+> - The macOS app can install a runtime-verified native Skill onto a chosen agent, globally or in a project, and can update installations it owns while the app is running. Skill bytes live in `~/.agent-hub/skills/<stable-asset-key>/`; agent entries are directory symlinks to that entity. By default it does not take over an unowned file of the same name, and it does not overwrite a target you edited outside the app. The install sheet switch “覆盖选定目录中已有的 Skill” is off by default; turning it on replaces only that one real skill directory and is not used by automatic updates. The CLI equivalent is `sources install --replace-selected`.
 > - The compiler gate stays closed for commands, prompts, and rules. `agent-hub deploy apply` has no verified payload and returns `PRECONDITION_FAILED` without writing agent directories.
 > - Local macOS builds are currently **unnotarized**. On first launch, Control-click the app in Finder and select **Open**, or allow it in **System Settings → Privacy & Security → Open Anyway**.
 

@@ -52,7 +52,7 @@ baseline 使用私有本地状态持久化，作为最小安装状态的一部�
 
 ## 4. 共享布局与解绑状态（R4）
 
-旧分发协议采用 [共享 Skill 布局](archive/research/shared-skills.md)；既有 entry 标签继续保留下述共享、链接和 manifest 语义。2026-11-25 新正式安装使用第 9 节的明确原生目录标签，不将独立副本默认为共享目录 owner。项目实体包放 `.agents/skills/<slug>`，Claude 使用逐包链接；全局实体包放 `~/.agents/skills/<slug>`，Claude 逐包链接、Antigravity 全局 manifest entry。客户端专用、语义不兼容或未经验证的布局不能静默共享或自动改成实体副本。
+旧分发协议采用 [共享 Skill 布局](archive/research/shared-skills.md)。该布局已被现行安装取代：受管正文只在 `~/.agent-hub/skills/<稳定资产键>/`，键是来源身份和 follow／pin 通道的摘要，不是文件内容摘要。第 9 节的原生目录是指向该实体的入口软链，不是各自一份实体。既有 entry 标签继续保留共享、链接和 manifest 的读取语义。2026-11-25 的正式安装使用第 9 节的逻辑目录标签，不将独立副本默认为共享目录 owner。客户端专用、语义不兼容或未经验证的布局不能静默共享。
 
 同一实体包可有多个管理 owner，但不是每个客户端都有独立可删除入口。状态分开表示：
 
@@ -129,9 +129,9 @@ POC 必须注入“最终检查后修改”“父目录换链/移动”“同名
 | Codex、Grok、Antigravity 项目 | agentsProjectSkills | 已选项目的 .agents/skills/slug |
 | Antigravity 全局 | antigravityUserSkills | 已授权配置根的 skills/slug，并安全维护同一配置根的 skills.json 父目录引用 |
 
-上述新逻辑根的 payload 操作为 replaceManagedDirectory。Antigravity 全局不能只写目录便声称会默认扫描；Core 正式授权和事务必须同时保护其 manifest 引用及既有无关内容。
+上述新逻辑根的 payload 操作为 replaceManagedDirectory。这些路径是入口，实体仍在 `~/.agent-hub/skills/<稳定资产键>/`。同一来源、同一 follow 或同一 pin 通道的多个入口共用一份中央实体，更新一次后这些入口读到同一份新字节；卸载只移除被选中的入口。Antigravity 全局不能只写目录便声称会默认扫描；Core 正式授权和事务必须同时保护其 manifest 引用及既有无关内容。
 
-Claude 原生独立副本与 Antigravity 全局原生目录的绑定，**不作为 Codex／Grok 的共享目录 owner**。同一资产、同一设备的不同原生物理位置可以固定不同版本，不应因此产生共享组冲突。真实共用 agentsUserSkills／agentsProjectSkills 的 owner 仍需统一内容和 requiredSemantics；不允许借标签绕过跨读取者门禁。
+Claude 原生入口与 Antigravity 全局 manifest 的绑定，**不作为 Codex／Grok 的共享目录 owner**。固定版本与跟随最新使用不同的中央目录，不能把两种要求写进同一实体，也不改写另一通道。真实共用同一通道的 owner 仍需统一内容和 requiredSemantics；不允许借标签绕过跨读取者门禁。
 
 其他旧 nativeEntry 值完整保留第 4 节的 shared/link/manifest 关系语义，旧 binding 不被静默改标或合并。新客户端只复用相同明确标签、产品、范围及设备实例的关系。标签仅表示分发意图，不能证明本机所有权；同名或同摘要的外部文件仍不接管。原 claude*SkillLink／antigravityUserSkillsManifest 根继续表示旧入口操作，不作为目录包下载的替代根。
 
