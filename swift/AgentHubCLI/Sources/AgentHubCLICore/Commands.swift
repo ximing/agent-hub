@@ -30,7 +30,7 @@ struct RootCommand: ParsableCommand {
         commandName: "agent-hub",
         abstract: "AgentHub 资产、绑定与部署计划。",
         discussion: cliDiscussion,
-        subcommands: [AssetsCommand.self, BindingsCommand.self, DeployCommand.self, ImportCommand.self, AuthCommand.self, PluginsCommand.self, SourcesCommand.self]
+        subcommands: [AssetsCommand.self, BindingsCommand.self, DeployCommand.self, ImportCommand.self, AuthCommand.self, PluginsCommand.self, SourcesCommand.self, InstallationsCommand.self]
     )
     @OptionGroup var globals: GlobalOptions
 }

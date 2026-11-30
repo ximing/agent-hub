@@ -158,6 +158,51 @@ final class PluginCommandTests: XCTestCase, @unchecked Sendable {
         XCTAssertEqual(try String(contentsOf: path, encoding: .utf8), "User changed content")
     }
 
+    func testReplaceSelectedOverwritesOnlyTheChosenRealDirectory() async throws {
+        let f = try fixture(); _ = await installPlugin(f)
+        let project = f.root.appendingPathComponent("replace-project")
+        let projectSkills = project.appendingPathComponent(".claude/skills")
+        let foreign = f.root.appendingPathComponent("foreign-skill")
+        try FileManager.default.createDirectory(at: foreign, withIntermediateDirectories: true)
+        try Data("do not follow".utf8).write(to: foreign.appendingPathComponent("SKILL.md"))
+        try FileManager.default.createDirectory(at: projectSkills, withIntermediateDirectories: true)
+        let projectLink = projectSkills.appendingPathComponent("sample")
+        try FileManager.default.createSymbolicLink(at: projectLink, withDestinationURL: foreign)
+        let projectArgs = ["sources", "install", "example-skills", "123", "--agent", "claude", "--scope", "project", "--project", project.path, "--local-only", "--replace-selected", "--json"]
+        let followed = await run(projectArgs, f)
+        XCTAssertEqual(followed.code, 5, followed.stdout)
+        XCTAssertTrue(followed.stdout.contains("EXTERNAL_WRITE_CONFLICT"))
+        XCTAssertEqual(try String(contentsOf: foreign.appendingPathComponent("SKILL.md"), encoding: .utf8), "do not follow")
+        XCTAssertNotNil(try? FileManager.default.destinationOfSymbolicLink(atPath: projectLink.path))
+
+        let skills = f.context.home.appendingPathComponent(".claude/skills")
+        let sample = skills.appendingPathComponent("sample")
+        try FileManager.default.createDirectory(at: sample, withIntermediateDirectories: true)
+        let skillFile = sample.appendingPathComponent("SKILL.md")
+        try Data("old local skill".utf8).write(to: skillFile)
+        let sibling = skills.appendingPathComponent("other")
+        try FileManager.default.createDirectory(at: sibling, withIntermediateDirectories: true)
+        try Data("keep sibling".utf8).write(to: sibling.appendingPathComponent("SKILL.md"))
+        let outside = f.root.appendingPathComponent("outside-target")
+        try FileManager.default.createDirectory(at: outside, withIntermediateDirectories: true)
+        try Data("foreign target".utf8).write(to: outside.appendingPathComponent("KEEP.md"))
+        let link = skills.appendingPathComponent("linked")
+        try FileManager.default.createSymbolicLink(at: link, withDestinationURL: outside)
+        let args = ["sources", "install", "example-skills", "123", "--agent", "claude", "--scope", "global", "--local-only", "--json"]
+        let refused = await run(args, f)
+        XCTAssertEqual(refused.code, 5, refused.stdout)
+        XCTAssertTrue(refused.stdout.contains("EXTERNAL_WRITE_CONFLICT"))
+        XCTAssertEqual(try String(contentsOf: skillFile, encoding: .utf8), "old local skill")
+        XCTAssertNil(try? FileManager.default.destinationOfSymbolicLink(atPath: sample.path))
+        let replaced = await run(args + ["--replace-selected"], f)
+        XCTAssertEqual(replaced.code, 0, replaced.stdout)
+        XCTAssertNotNil(try? FileManager.default.destinationOfSymbolicLink(atPath: sample.path))
+        XCTAssertTrue(try String(contentsOf: skillFile, encoding: .utf8).contains("Private skill body."))
+        XCTAssertEqual(try String(contentsOf: sibling.appendingPathComponent("SKILL.md"), encoding: .utf8), "keep sibling")
+        XCTAssertNotNil(try? FileManager.default.destinationOfSymbolicLink(atPath: link.path))
+        XCTAssertEqual(try String(contentsOf: outside.appendingPathComponent("KEEP.md"), encoding: .utf8), "foreign target")
+    }
+
     func testSyncUsesOnlyMetadataAndNoteIsExplicit() async throws {
         let f = try fixture(); _ = await installPlugin(f)
         let capture = MetadataCapture()

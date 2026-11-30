@@ -38,7 +38,7 @@ enum CLICompatibilityAdapter {
                 words.append(contentsOf: arguments.dropFirst(index + 1))
                 break
             }
-            if ["--json", "--favorite", "--yes", "--link", "--sync-metadata", "--local-only"].contains(argument) {
+            if ["--json", "--favorite", "--yes", "--link", "--sync-metadata", "--local-only", "--replace-selected"].contains(argument) {
                 options.append(argument)
             } else if argument == "--password" || argument.hasPrefix("--password=") {
                 throw CLIFailure.usage("do not pass a password flag; set AGENT_HUB_PASSWORD in the environment")

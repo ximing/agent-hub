@@ -189,6 +189,7 @@ struct SourceInstallCommand: CLICommand {
     @Option(help: "项目目录，项目范围时必填。") var project: String?
     @Flag(help: "落盘成功后同步引用元数据，需要 PAT。") var syncMetadata = false
     @Flag(help: "仅本机安装（默认）。") var localOnly = false
+    @Flag(name: .customLong("replace-selected"), help: "覆盖本次选定位置上已有的同名真实 Skill 目录。不跟随软链，不影响其他 Skill。省略时已有目录或外部修改会停止。") var replaceSelected = false
     @Option(help: "用户主动填写的非敏感备注；绝不复制上游描述。") var note: String?
     var values: [String: String] { [:] }
     func execute(_ invocation: Invocation, session: URLSession) async throws -> CLIResult {

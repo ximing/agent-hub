@@ -194,7 +194,8 @@ func installExternalSource(_ invocation: Invocation, command: SourceInstallComma
     let installer = LocalExternalSkillInstaller(stateDirectory: context.installationDirectory)
     let installed = try await installer.apply(LocalExternalSkillInstallRequest(pluginID: command.pluginID, externalID: command.externalID,
         externalName: fetched.externalName, upstreamVersion: fetched.upstreamVersion, title: fetched.title,
-        sourceDirectory: fetched.skillDirectory, authorization: authorization, existingInstallationID: existing?.id))
+        sourceDirectory: fetched.skillDirectory, authorization: authorization, existingInstallationID: existing?.id,
+        replacePolicy: command.replaceSelected ? .replaceSelectedDirectory : .preserveUnmanaged))
     var metadataSync = "localOnly"
     var hubID: String?
     var syncError: String?
@@ -214,7 +215,8 @@ func installExternalSource(_ invocation: Invocation, command: SourceInstallComma
     let result = SourceInstallationResult(installed: true, installation: record, metadataSync: metadataSync, hubAssetId: hubID, syncErrorCode: syncError)
     let status = metadataSync == "pending" ? "Installed on this Mac; cloud metadata pending. Retry with the same sources install command."
         : "Installed on this Mac; metadata: \(metadataSync)."
-    return try pluginResult(invocation, value: result, text: "\(status)\n\(record.product.rawValue) \(command.scope): \(record.entityURL.path)")
+    let central = record.centralEntityURL.map { "\ncentral: \($0.path)" } ?? ""
+    return try pluginResult(invocation, value: result, text: "\(status)\n\(record.product.rawValue) \(command.scope): \(record.entityURL.path)\(central)")
 }
 
 private func syncExternalMetadata(_ invocation: Invocation, client: HubAPIClient, registration: PluginRegistration,
@@ -269,14 +271,17 @@ func mapPluginCommandFailure(_ error: any Error) -> CLIFailure? {
         return CLIFailure(exitCode: code, errorCode: error.code, message: error.message, details: .null)
     }
     if let error = error as? ManagedInstallationError {
-        let code: Int32 = switch error {
-        case .unownedTarget, .ownershipMismatch, .modifiedTarget, .missingTarget, .busy, .corruptState, .recoveryRequired: 5
-        case .io: 8
-        case .unsupportedPayload: 7
-        default: 2
+        let code: Int32
+        let errorCode: String
+        switch error {
+        case .versionConflict: code = 4; errorCode = "CONFLICT"
+        case .unownedTarget, .ownershipMismatch, .modifiedTarget, .missingTarget, .busy, .corruptState, .recoveryRequired:
+            code = 5; errorCode = "EXTERNAL_WRITE_CONFLICT"
+        case .io: code = 8; errorCode = "FORBIDDEN"
+        case .unsupportedPayload: code = 7; errorCode = "VALIDATION"
+        default: code = 2; errorCode = "VALIDATION"
         }
-        return CLIFailure(exitCode: code, errorCode: code == 5 ? "EXTERNAL_WRITE_CONFLICT" : code == 8 ? "FORBIDDEN" : "VALIDATION",
-            message: error.localizedDescription, details: .null)
+        return CLIFailure(exitCode: code, errorCode: errorCode, message: error.localizedDescription, details: .null)
     }
     if let error = error as? SkillIntakeError { return .usage(error.localizedDescription) }
     if let error = error as? HubClientError { return mapClientError(error, deploy: false) }

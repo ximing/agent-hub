@@ -18,11 +18,17 @@ plugins list|config|check|update|remove 管理本机插件。
 plugins config <id> --set key=value 保存普通配置；--secret key 的值仅从 stdin 读取。
 sources search <plugin-id> [keyword] [--filter key=value] [--page n] 搜索外部来源。
 sources preview <plugin-id> <external-id> 拉取、校验并预览本机文件。
-sources install <plugin-id> <external-id> --agent <product> --scope global|project [--project dir]
+sources install <plugin-id> <external-id> --agent <product> --scope global|project [--project dir] [--replace-selected]
   product 可以是 claude、codex、grok、antigravity，以及 cursor、opencode、gemini_cli、github_copilot、openclaw、trae、cline、kimi、pi、qoder、trae_cn、zcode、hermes、workbuddy、deepseek_harness、catpaw。
   默认 --local-only；--sync-metadata 需要 PAT，安装成功后仅同步非敏感引用元数据。
   描述默认留空；--note 明确填写非敏感备注。云端失败时保留本机安装，显示元数据待同步。
-  重复 sources install 安全更新同一来源；外部修改会阻止更新。插件移除保留已安装 Skill。
+  重复 sources install 安全更新同一来源。外部修改或已有同名目录会停止。只有这次命令带上 --replace-selected，才会覆盖该选定位置上的一个真实 Skill 目录；不跟随软链，不影响其他 Skill，后台自动更新也不会使用它。插件移除保留已安装 Skill。
+
+installations adopt --asset-id <id> --agent <product> --configuration-root <dir>
+  仅纳管已存在、内容与当前云端 Skill 完全一致的中央软链，保留选定 Agent 原生位置；需要 PAT 和已注册的本机身份。
+installations check 核验台账、中央文件和链接；异常项退出 5。
+installations update 按中央实体去重更新本账户的已纳管云端检出；本机修改会阻止覆盖。
+installations uninstall --id <installation-id> 仅移除一个完整的受管云端检出入口。
 
 退出码:
   0 成功
