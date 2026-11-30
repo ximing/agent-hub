@@ -7,7 +7,10 @@
     "说明包含表情 🙂 和补充平面文字 𠮷。",
     "Review code  ",
     "ALWAYS use this skill for ANY PR operations in Meituan code repositories like creating/merging/closing PR, fixing comments by reviewers, checking CI status, etc.. Talking anything about \"PR\" or \"pull request\", this skill comes first, especially before attempting `gh` liked commands.",
-    "Read docs at https://example.com/guide#usage, then check [PR] {CI} & review *changes*! Progress 100% | status > pending @team."
+    "Read docs at https://example.com/guide#usage, then check [PR] {CI} & review *changes*! Progress 100% | status > pending @team.",
+    "【官方权威认证协作体系】美团内部 SSO 统一身份认证 Skill，当调用美团内部技能需要身份认证（例如传参需要 ssoid、应用身份票据）时使用。",
+    "(可选) 先检查缓存。",
+    "🙂 先看状态再继续。"
   ],
   "rejected": [
     "[中文]",
@@ -28,6 +31,11 @@
     "中文\u2028",
     "中文\u2029",
     "yes",
-    "null"
+    "null",
+    "# 这不是正文",
+    "- 不是纯标量",
+    "? 不是键",
+    ": 不是值",
+    ", 不是列表"
   ]
 }

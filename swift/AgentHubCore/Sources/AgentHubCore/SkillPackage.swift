@@ -1212,13 +1212,18 @@ private func parseScalar(_ raw: String) -> SkillParse<SkillYAMLScalar> {
     if let first = raw.first, "[]{}&*!|>%@`".contains(first) {
         return .failure("YAML flow or tagged scalar is rejected")
     }
+    // Leading "-", "?", ":", "," and "#" are YAML structure, not description text.
+    // Other punctuation, including 「【」, is an ordinary plain-scalar character.
+    if let first = raw.first, "-?:,#".contains(first) {
+        return .failure("YAML plain scalar is rejected")
+    }
     if raw.range(of: #":(?:[ \t]|\z)|[ \t]#"#, options: .regularExpression) != nil {
         return .failure("YAML plain scalar contains a mapping or comment indicator")
     }
     // Keep in sync with compiler/src/yaml.ts: Unicode text without controls or
-    // line separators. Inside a block plain scalar, punctuation is ordinary text
+    // line separators. Inside a plain scalar, punctuation is ordinary text
     // except for a mapping separator (`: `) or a comment (` #`).
-    if raw.range(of: #"\A[\p{L}\p{N}][\p{L}\p{M}\p{N}\p{P}\p{S} ]*\z"#, options: .regularExpression) == nil {
+    if raw.range(of: #"\A[\p{L}\p{M}\p{N}\p{P}\p{S} ]+\z"#, options: .regularExpression) == nil {
         return .failure("YAML plain scalar is rejected")
     }
     return .success(.string(raw))
