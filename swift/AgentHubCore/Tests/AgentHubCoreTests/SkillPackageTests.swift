@@ -3,6 +3,30 @@ import Foundation
 import XCTest
 
 final class SkillPackageTests: XCTestCase {
+    func testSharedSkillIntakeParity() throws {
+        struct Fixture: Decodable {
+            let name: String
+            let markdown: String
+            let ok: Bool
+            let expectedName: String?
+            let description: String?
+            let disable: Bool?
+        }
+        var root = URL(fileURLWithPath: #filePath)
+        for _ in 0..<5 { root.deleteLastPathComponent() }
+        let data = try Data(contentsOf: root.appendingPathComponent("tests/fixtures/skill-frontmatter/intake-parity.json"))
+        for fixture in try JSONDecoder().decode([Fixture].self, from: data) {
+            let parsed = SkillFrontmatterParser.parse(fixture.markdown)
+            XCTAssertEqual(parsed.issues.isEmpty, fixture.ok, fixture.name)
+            if fixture.ok {
+                XCTAssertEqual(parsed.name, fixture.expectedName, fixture.name)
+                XCTAssertEqual(parsed.description, fixture.description, fixture.name)
+                XCTAssertEqual(parsed.disableModelInvocation, fixture.disable, fixture.name)
+                XCTAssertEqual(parsed.body, "Body\n", fixture.name)
+            }
+        }
+    }
+
     private var directories: [URL] = []
 
     override func tearDown() async throws {

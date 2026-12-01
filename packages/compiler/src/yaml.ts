@@ -220,6 +220,7 @@ function parseDouble(raw: string): YamlResult<string> {
     const char = raw[index];
     if (char === undefined) return { ok: false, error: 'YAML double-quoted string is truncated' };
     if (char === '\\') {
+      if (index + 1 >= raw.length - 1) return { ok: false, error: 'YAML double-quoted escape is rejected' };
       const next = raw[index + 1];
       if (next === '\\') out += '\\';
       else if (next === '"') out += '"';
@@ -244,7 +245,7 @@ function parseSingle(raw: string): YamlResult<string> {
     const char = raw[index];
     if (char === undefined) return { ok: false, error: 'YAML single-quoted string is truncated' };
     if (char === "'") {
-      if (raw[index + 1] !== "'") return { ok: false, error: 'YAML single-quoted string is not closed' };
+      if (index + 1 >= raw.length - 1 || raw[index + 1] !== "'") return { ok: false, error: 'YAML single-quoted string is not closed' };
       out += "'";
       index += 1;
       continue;
@@ -252,4 +253,68 @@ function parseSingle(raw: string): YamlResult<string> {
     out += char;
   }
   return { ok: true, value: out };
+}
+
+/**
+ * Skill intake extracts only installation semantics. Extensions remain opaque in
+ * the original SKILL.md, matching Core SkillFrontmatterParser; this is not a
+ * general YAML decoder. Command/rule callers retain parseFrontmatterDocument.
+ */
+export function parseSkillFrontmatterDocument(text: string): YamlResult<ParsedFrontmatter> {
+  if (text.includes('\r') || text.includes('\0')) return { ok: false, error: 'YAML frontmatter contains CR or NUL' };
+  if (!text.startsWith('---\n')) return { ok: false, error: 'YAML frontmatter must open with ---' };
+  const end = text.indexOf('\n---\n', 4);
+  if (end < 0) return { ok: false, error: 'YAML frontmatter is not closed' };
+  const lines = text.slice(4, end).split('\n');
+  const seen = new Set<string>();
+  const core: string[] = [];
+  for (let index = 0; index < lines.length; index += 1) {
+    const line = lines[index] ?? '';
+    if (line.includes('\t')) return { ok: false, error: 'YAML frontmatter contains a tab' };
+    if (!line.trim() || line.trim().startsWith('#')) continue;
+    const match = KEY_LINE.exec(line);
+    const key = match?.[1];
+    if (key === undefined) return { ok: false, error: 'YAML key is not accepted' };
+    if (seen.has(key)) return { ok: false, error: 'YAML frontmatter repeats a key' };
+    seen.add(key);
+    const raw = match?.[2];
+    if (!['name', 'description', 'disable-model-invocation'].includes(key)) {
+      while (index + 1 < lines.length) {
+        const nested = lines[index + 1] ?? '';
+        if (nested.includes('\t')) return { ok: false, error: 'YAML frontmatter contains a tab' };
+        if (!nested.trim() || nested.trim().startsWith('#') || nested.startsWith(' ') || nested.startsWith('- ')) index += 1;
+        else break;
+      }
+      continue;
+    }
+    if (raw === undefined) return { ok: false, error: 'Installation fields must be scalars' };
+    const header = parseBlockHeader(raw.trim());
+    core.push(header === null ? line : `${key}: ${raw.trim()}`);
+    if (header !== null) {
+      let indent: number | undefined;
+      while (index + 1 < lines.length) {
+        const nested = lines[index + 1] ?? '';
+        if (nested.includes('\t')) return { ok: false, error: 'YAML frontmatter contains a tab' };
+        if (nested.length && !nested.startsWith(' ')) break;
+        if (nested.trim()) {
+          const spaces = leadingSpaces(nested);
+          indent ??= spaces;
+          if (spaces < indent) return { ok: false, error: 'YAML block scalar is not indented deeply enough' };
+        }
+        core.push(nested);
+        index += 1;
+      }
+    }
+  }
+  const parsed = parseFrontmatterBody(core.join('\n'));
+  if (!parsed.ok) return parsed;
+  const values = parsed.value;
+  for (const key of ['name', 'description']) {
+    if (values[key] !== undefined && typeof values[key] !== 'string') return { ok: false, error: 'YAML scalar is not a string' };
+  }
+  if (typeof values.description === 'string' && !values.description.trim()) return { ok: false, error: 'description is empty' };
+  if (values['disable-model-invocation'] !== undefined && typeof values['disable-model-invocation'] !== 'boolean') {
+    return { ok: false, error: 'SKILL.md disable-model-invocation must be a YAML boolean when present' };
+  }
+  return { ok: true, value: { values, body: text.slice(end + 5) } };
 }

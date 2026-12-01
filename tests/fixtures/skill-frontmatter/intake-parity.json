@@ -1,0 +1,143 @@
+[
+  {
+    "name": "comments",
+    "markdown": "---\nname: demo\ndescription: Demo\n# note\n\n\n---\nBody\n",
+    "ok": true,
+    "expectedName": "demo",
+    "description": "Demo"
+  },
+  {
+    "name": "tags",
+    "markdown": "---\nname: demo\ndescription: Demo\ntag: [PR, CI]\n---\nBody\n",
+    "ok": true,
+    "expectedName": "demo",
+    "description": "Demo"
+  },
+  {
+    "name": "inline",
+    "markdown": "---\nname: demo\ndescription: Demo\nmetadata: {version: \"1.0\"}\n---\nBody\n",
+    "ok": true,
+    "expectedName": "demo",
+    "description": "Demo"
+  },
+  {
+    "name": "nested",
+    "markdown": "---\nname: demo\ndescription: Demo\nrelated-skills:\n  - name: other\n    triggers:\n      - map\n      - console\n---\nBody\n",
+    "ok": true,
+    "expectedName": "demo",
+    "description": "Demo"
+  },
+  {
+    "name": "metadata",
+    "markdown": "---\nname: demo\ndescription: Demo\nmetadata:\n    version: \"1.0\"\n---\nBody\n",
+    "ok": true,
+    "expectedName": "demo",
+    "description": "Demo"
+  },
+  {
+    "name": "indentless",
+    "markdown": "---\nname: demo\ndescription: Demo\ntools:\n- read\n- write\n---\nBody\n",
+    "ok": true,
+    "expectedName": "demo",
+    "description": "Demo"
+  },
+  {
+    "name": "opaque",
+    "markdown": "---\nname: demo\ndescription: Demo\nextension: [unterminated\n---\nBody\n",
+    "ok": true,
+    "expectedName": "demo",
+    "description": "Demo"
+  },
+  {
+    "name": "literal",
+    "markdown": "---\nname: demo\ndescription: |\n  Demo\n---\nBody\n",
+    "ok": true,
+    "expectedName": "demo",
+    "description": "Demo\n"
+  },
+  {
+    "name": "folded",
+    "markdown": "---\nname: demo\ndescription: >-  \n  Hello\n  world\n---\nBody\n",
+    "ok": true,
+    "expectedName": "demo",
+    "description": "Hello world"
+  },
+  {
+    "name": "invocation",
+    "markdown": "---\nname: demo\ndescription: Demo\ndisable-model-invocation: true\n---\nBody\n",
+    "ok": true,
+    "expectedName": "demo",
+    "description": "Demo",
+    "disable": true
+  },
+  {
+    "name": "duplicate",
+    "markdown": "---\nname: demo\ndescription: Demo\nname: other\n---\nBody\n",
+    "ok": false
+  },
+  {
+    "name": "duplicate-extension",
+    "markdown": "---\nname: demo\ndescription: Demo\ntag: A\ntag: B\n---\nBody\n",
+    "ok": false
+  },
+  {
+    "name": "tab",
+    "markdown": "---\nname: demo\ndescription: Demo\nmetadata:\n\tversion: 1\n---\nBody\n",
+    "ok": false
+  },
+  {
+    "name": "bad-description",
+    "markdown": "---\nname: demo\ndescription: [unterminated\n---\nBody\n",
+    "ok": false
+  },
+  {
+    "name": "bool-description",
+    "markdown": "---\nname: demo\ndescription: true\n---\nBody\n",
+    "ok": false
+  },
+  {
+    "name": "string-invocation",
+    "markdown": "---\nname: demo\ndescription: Demo\ndisable-model-invocation: \"false\"\n---\nBody\n",
+    "ok": false
+  },
+  {
+    "name": "list-core",
+    "markdown": "---\nname:\n  - demo\ndescription: Demo\n---\nBody\n",
+    "ok": false
+  },
+  {
+    "name": "dedent",
+    "markdown": "---\nname: demo\ndescription: |\n    One\n  Two\n---\nBody\n",
+    "ok": false
+  },
+  {
+    "name": "empty",
+    "markdown": "---\nname: demo\ndescription: \"\"\n---\nBody\n",
+    "ok": false
+  },
+  {
+    "name": "escaped-closing-quote",
+    "markdown": "---\nname: demo\ndescription: \"bad\\\"\n---\nBody\n",
+    "ok": false
+  },
+  {
+    "name": "single-closing-quote",
+    "markdown": "---\nname: demo\ndescription: 'bad''\n---\nBody\n",
+    "ok": false
+  },
+  {
+    "name": "unclosed",
+    "markdown": "---\nname: demo\ndescription: \"bad\n---\nBody\n",
+    "ok": false
+  },
+  {
+    "name": "null",
+    "markdown": "---\nname: demo\ndescription: null\n---\nBody\n",
+    "ok": false
+  },
+  {
+    "name": "comment-scalar",
+    "markdown": "---\nname: demo\ndescription: Demo # comment\n---\nBody\n",
+    "ok": false
+  }
+]

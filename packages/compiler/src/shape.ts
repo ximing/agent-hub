@@ -8,7 +8,7 @@ import {
 import { deploymentEnabled } from './gate.js';
 import { sha256Utf8 } from './hash.js';
 import type { CompiledFile, CompileRequest, CompileResult, Diagnostic } from './types.js';
-import { parseFrontmatterDocument, quoteYamlString, type YamlValue } from './yaml.js';
+import { parseFrontmatterDocument, parseSkillFrontmatterDocument, quoteYamlString, type YamlValue } from './yaml.js';
 
 const ADAPTER_VERSION = '2026-11-22' as const;
 const SLUG = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
@@ -299,7 +299,7 @@ function compileSkill(
   pending.sort((left, right) => (left.relativePath < right.relativePath ? -1 : left.relativePath > right.relativePath ? 1 : 0));
   const skill = pending.find((file) => file.relativePath === 'SKILL.md');
   if (skill === undefined) return fail(support, 'VALIDATION', 'Skill package requires SKILL.md. No file is emitted.');
-  const frontmatter = parseFrontmatterDocument(skill.text);
+  const frontmatter = parseSkillFrontmatterDocument(skill.text);
   if (!frontmatter.ok) {
     return fail(support, 'VALIDATION', 'SKILL.md YAML is not legal. Broken YAML is not emitted. C-08 listing it is not deployment.');
   }

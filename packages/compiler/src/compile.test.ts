@@ -678,6 +678,24 @@ describe('compileFixture skills', () => {
     expect(twice(skillRequest('claude', mismatched)).files).toEqual([]);
   });
 
+  it('uses shared intake fixtures and preserves every accepted SKILL.md byte', () => {
+    const fixtures = JSON.parse(readFileSync(
+      fileURLToPath(new URL('../../../tests/fixtures/skill-frontmatter/intake-parity.json', import.meta.url).href), 'utf8',
+    )) as { markdown: string; ok: boolean }[];
+    for (const fixture of fixtures) {
+      const text = fixture.markdown;
+      for (const product of products) {
+        const base = skillRequest(product, [{
+          relativePath: 'SKILL.md', mediaType: 'text/markdown', executable: false,
+          text, byteLength: utf8ByteLength(text), digest: sha256Utf8(text),
+        }]);
+        const result = compileForDeployment({ ...base, slug: 'demo' });
+        expect(result.deployable).toBe(fixture.ok);
+        expect(result.files.map((file) => file.text)).toEqual(fixture.ok ? [text] : []);
+      }
+    }
+  });
+
   it('deploys CSI metadata without rewriting package bytes', () => {
     const text = '---\nname: csi\ndescription: |\n  Browser automation.\nmetadata:\n  version: "0.9.0"\n---\n\n# CSI\n';
     for (const product of products) {

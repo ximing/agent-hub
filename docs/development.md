@@ -211,3 +211,17 @@ tools/macos-release/release.py verify --stage local \
 | [归档：macOS 复用交付](archive/implementation/macos-reuse-result.md) | 组件复用工程的交付记录 |
 | [归档：验收计划](archive/plans/acceptance.md) | 2026-11-22 用例定义 |
 | [running.md](running.md) | 本地 API、生产 Compose 与 macOS 运行细节 |
+
+### Skill frontmatter 的两端一致性
+
+Swift Core 的 `SkillFrontmatterParser` 与 compiler 的
+`parseSkillFrontmatterDocument` 共同遵循
+`tests/fixtures/skill-frontmatter/intake-parity.json`。修改任一端必须运行两端夹具测试及 compiler 的原文保留测试。
+
+安装只解释 `name`、`description`、`disable-model-invocation`：
+前两项为字符串，调用开关为 YAML 布尔值。顶层重复键、非法缩进、
+控制字符和核心字段类型错误仍拒绝。扩展字段（例如 metadata、tag、
+related-skills）沿用客户端的 opaque 保留规则，不解码、不据此授予能力，
+也不声称验证其完整 YAML 语法；原始 SKILL.md 字节不变。
+注释和空行可出现在字段之间。Command 与 Rule 继续使用独立的严格解析入口，
+不能以 Skill 扩展规则放宽其能力门禁。
