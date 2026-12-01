@@ -678,6 +678,23 @@ describe('compileFixture skills', () => {
     expect(twice(skillRequest('claude', mismatched)).files).toEqual([]);
   });
 
+  it('deploys CSI metadata without rewriting package bytes', () => {
+    const text = '---\nname: csi\ndescription: |\n  Browser automation.\nmetadata:\n  version: "0.9.0"\n---\n\n# CSI\n';
+    for (const product of products) {
+      const base = skillRequest(product, [{
+        relativePath: 'SKILL.md', mediaType: 'text/markdown', executable: false,
+        text, byteLength: utf8ByteLength(text), digest: sha256Utf8(text),
+      }, {
+        relativePath: 'AGENTS.md', mediaType: 'text/markdown', executable: false,
+        text: 'Package notes', byteLength: utf8ByteLength('Package notes'), digest: sha256Utf8('Package notes'),
+      }]);
+      const result = compileForDeployment({ ...base, slug: 'csi' });
+      expect(result.deployable).toBe(true);
+      expect(result.diagnostics).toEqual([]);
+      expect(result.files.map((file) => file.text)).toEqual(['Package notes', text]);
+    }
+  });
+
   it('deploys a Chinese plain description without rewriting the skill', () => {
     const fixtures = JSON.parse(readFileSync(
       fileURLToPath(new URL('../../../tests/fixtures/skill-frontmatter/plain-scalars.json', import.meta.url).href), 'utf8',

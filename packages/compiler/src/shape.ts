@@ -465,7 +465,7 @@ export function guardFiles(
       };
     }
     const base = path.slice(path.lastIndexOf('/') + 1);
-    if (INSTRUCTION_BASENAMES.has(base)) {
+    if (assetKind !== 'skill' && INSTRUCTION_BASENAMES.has(base)) {
       return { ok: false, diagnostic: diagnostic('unsupported', 'UNSUPPORTED', 'Refusing a startup-instruction substitute.') };
     }
     if (assetKind !== 'skill' && (base === 'SKILL.md' || path.includes('/skills/'))) {

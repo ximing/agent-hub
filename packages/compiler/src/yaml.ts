@@ -1,4 +1,4 @@
-export type YamlValue = string | boolean | readonly string[];
+export type YamlValue = string | boolean | readonly string[] | Readonly<Record<string, string>>;
 
 export interface ParsedFrontmatter {
   readonly values: Readonly<Record<string, YamlValue>>;
@@ -73,6 +73,24 @@ function parseFrontmatterBody(head: string): YamlResult<Readonly<Record<string, 
     }
     listKey = null;
     const raw = matched[2];
+    if (key === 'metadata' && raw === undefined) {
+      const metadata: Record<string, string> = Object.create(null) as Record<string, string>;
+      while (index + 1 < lines.length && lines[index + 1]?.startsWith(' ')) {
+        const entry = lines[++index] ?? '';
+        const match = /^  ([A-Za-z][A-Za-z0-9_-]*): (.+)$/.exec(entry);
+        const name = match?.[1];
+        const value = match?.[2];
+        if (name === undefined || value === undefined || Object.prototype.hasOwnProperty.call(metadata, name)) {
+          return { ok: false, error: 'YAML metadata requires unique string keys with two-space indentation' };
+        }
+        const scalar = parseScalar(value);
+        if (!scalar.ok) return scalar;
+        if (typeof scalar.value !== 'string') return { ok: false, error: 'YAML metadata values must be strings' };
+        metadata[name] = scalar.value;
+      }
+      values[key] = metadata;
+      continue;
+    }
     if (raw === undefined) {
       values[key] = [];
       listKey = key;
