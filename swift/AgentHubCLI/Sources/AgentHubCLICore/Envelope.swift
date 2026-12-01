@@ -69,6 +69,17 @@ func renderFailure(json: Bool, requestId: String, failure: CLIFailure) -> CLIRes
     )
 }
 
+/// Keeps `data` when a batch is only partly finished. `ok` is false when `failure` is set.
+/// T6 wiring: the historical failure renderer still nulls `data`; this path is for hosted batches.
+func renderOutcome(json: Bool, requestId: String, code: Int32, data: JSONValue, failure: CLIFailure?, text: String) -> CLIResult {
+    if json {
+        let error = failure.map { ErrorBody(code: $0.errorCode, message: $0.message, details: $0.details) }
+        return CLIResult(code: code, stdout: encodeEnvelope(ok: code == 0 && failure == nil, data: data, error: error, requestId: requestId), stderr: "")
+    }
+    let stderr = failure.map { "\($0.errorCode): \($0.message)\n" } ?? ""
+    return CLIResult(code: code, stdout: text + "\nrequestId: \(requestId)\n", stderr: stderr)
+}
+
 func renderHelp(code: Int32) -> CLIResult {
     CLIResult(code: code, stdout: cliHelp + "\n", stderr: "")
 }

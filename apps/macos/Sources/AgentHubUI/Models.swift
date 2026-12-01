@@ -14,18 +14,11 @@ public enum HubFocusTarget: Equatable, Sendable {
     case deploy
 }
 
-public enum SessionPhase: Equatable, Sendable {
-    case signedOut
-    case loading
-    case readingCredential
-    case validatingMe
-    case ready
-    case failed
-}
+public typealias SessionPhase = AuthenticationPhase
 
 @MainActor
 @Observable
-public final class SessionModel {
+public final class SessionModel: AuthenticationHooks {
     public var displayName = "agent-hub"
     public private(set) var oidcEnabled = false
     public private(set) var phase: SessionPhase = .signedOut
@@ -45,25 +38,16 @@ public final class SessionModel {
     /// obtains draft transition admission; no credential is exposed here.
     public var onSessionChange: (@MainActor () -> Void)?
 
-    private let makeClient: @MainActor (String?) -> any HubAPI
-    public let runtime: RuntimeDependencies
-    private let profileRead = ReadTaskSlot()
     private let credentials: SessionCredentialConfiguration?
-    let installationRepository: LocalInstallationRepository?
-    @ObservationIgnored private(set) var installationAccess = LocalInstallationAccess()
-    private var currentCredential: (key: CredentialKey, version: ExpectedCredentialVersion)?
-    private var didAttemptRestore = false
+    private let apiBridge: SessionAPIBridge
+    private let engine: AuthenticationEngine
+    public let runtime: RuntimeDependencies
+    private var pendingSaveMatches = false
     public private(set) var credentialFailureDetail: CredentialFailureDetail?
     public private(set) var isSavingCredential = false
-    @ObservationIgnored private var pendingPersistence: PendingCredentialPersistence?
-    private struct PendingCredentialPersistence {
-        let key: CredentialKey
-        let credential: StoredCredential
-        let epoch: UInt64
-        var expectedVersion: ExpectedCredentialVersion?
-    }
+
     public var canRetryCredentialSave: Bool {
-        authenticated && persistence == .notPersisted && pendingPersistence?.epoch == sessionEpoch && !isSavingCredential
+        authenticated && persistence == .notPersisted && pendingSaveMatches && !isSavingCredential
     }
 
     public init(
@@ -72,455 +56,76 @@ public final class SessionModel {
         installationStore: LocalInstallationStore? = nil,
         makeClient: @escaping @MainActor (String?) -> any HubAPI
     ) {
-        self.runtime = runtime
-        self.makeClient = makeClient
+        let dependencies = runtime
+        let bridge = SessionAPIBridge(makeClient)
+        self.runtime = dependencies
         self.credentials = credentials
-        self.installationRepository = installationStore.map { LocalInstallationRepository(store: $0) }
+        self.apiBridge = bridge
+        let context = credentials.map {
+            AuthenticationCredentialContext(service: $0.service, serviceURL: $0.serviceURL, store: $0.store, preferences: $0.preferences)
+        }
+        let engine = AuthenticationEngine(
+            context: context,
+            installationStore: installationStore,
+            accessTokenLabel: AuthenticationTokenLabel.app,
+            idempotencyKey: { dependencies.idempotencyKey() },
+            makeAPI: { token in bridge.make(token) }
+        )
+        self.engine = engine
+        engine.hooks = self
     }
 
-    public var presentsSuccess: Bool {
-        phase == .ready && authenticated
-    }
-
+    public var presentsSuccess: Bool { phase == .ready && authenticated }
     public var isBusy: Bool { phase == .loading || phase == .readingCredential || phase == .validatingMe }
-
     public var rememberedServiceURL: String? { credentials?.serviceURL.absoluteString }
+    var installationRepository: LocalInstallationRepository? { engine.installationRepository }
+    var installationAccess: LocalInstallationAccess { engine.installationAccess }
 
-    public func restoreIfNeeded() async {
-        guard !didAttemptRestore else { return }
-        await restore()
-    }
-
-    /// A retry uses the same chosen account, never enumeration or PAT issuance.
-    public func restore() async {
-        didAttemptRestore = true
-        let epoch = beginSessionChange()
-        guard let credentials,
-              let id = credentials.preferences.lastAccountID(service: credentials.service),
-              let key = try? CredentialKey(serviceURL: credentials.serviceURL, accountID: id),
-              !credentials.preferences.isAutomaticRestoreDisabled(key) else { return }
-        phase = .readingCredential
-        await credentials.store.activateEpoch(epoch)
-        guard isCurrent(epoch) else { settleCancellation(epoch); return }
-        var readVersion: UUID?
-        do {
-            let stored = try await credentials.store.read(key)
-            try checkCurrent(epoch)
-            guard let stored else {
-                phase = .signedOut
-                if credentials.preferences.needsCredentialBackendLogin(service: credentials.service) {
-                    failure = PresentedFailure(code: "KEYCHAIN_BACKEND_LOGIN_REQUIRED", message: "此发行方式未找到已保存登录。请显式登录以保存到系统钥匙串；旧版凭据已原样保留。", status: nil)
-                }
-                return
-            }
-            readVersion = stored.credentialVersion
-            currentCredential = (key, .equals(stored.credentialVersion))
-            phase = .validatingMe
-            let client = makeClient(stored.token)
-            let profile = try await readProfile(client, epoch: epoch)
-            try checkCurrent(epoch)
-            guard profile.account.id.raw == key.accountID else {
-                credentials.preferences.disableAutomaticRestore(key)
-                fail(code: "ACCOUNT_MISMATCH", message: "凭据所属账户与选择不符，已停止自动恢复。请显式登录。")
-                return
-            }
-            if let installationRepository {
-                let deviceID = try await installationRepository.deviceID(serviceURL: credentials.serviceURL.absoluteString,
-                    accountID: key.accountID, access: installationAccess)
-                try checkCurrent(epoch)
-                thisDeviceID = deviceID
-            }
-            persistence = .persisted
-            publish(profile, client: client)
-        } catch {
-            guard sessionEpoch == epoch else { return }
-            if HubFailureMap.isCancellation(error) || Task.isCancelled { settleCancellation(epoch); return }
-            let presented = sessionFailure(error)
-            if presented.status == 401, let readVersion {
-                // Store repeats both guards inside its serial mutation boundary.
-                do {
-                    let result = try await credentials.store.remove(key, epoch: epoch, expectedVersion: .equals(readVersion))
-                    try checkCurrent(epoch)
-                    if result == .superseded { phase = .signedOut; return }
-                } catch {
-                    guard isCurrent(epoch) else { settleCancellation(epoch); return }
-                    persistence = .cleanupIncomplete
-                }
-                guard isCurrent(epoch) else { settleCancellation(epoch); return }
-                credentials.preferences.disableAutomaticRestore(key)
-            }
-            failure = presented
-            phase = .failed
-        }
-    }
-
-    /// Password is a parameter only. It is not stored on the model.
-    public func signIn(displayName: String, password: String) async {
-        await openSession(displayName: displayName, password: password, minimumPasswordLength: 1) { client, request in
-            try await client.login(request)
-        }
-    }
-
-    /// Creates the account, then continues with the same session and device credential as login.
-    public func register(displayName: String, password: String) async {
-        await openSession(displayName: displayName, password: password, minimumPasswordLength: 8) { client, request in
-            try await client.register(request)
-        }
-    }
-
-    /// Completes a unified-login handoff. The code is not a password and is not stored.
-    public func signInWithOidc(code: String) async {
-        didAttemptRestore = true
-        let epoch = beginSessionChange()
-        phase = .loading
-        failure = nil
-        authenticated = false
-        api = nil
-        accountName = nil
-        devices = []
-        let trimmed = code.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else {
-            phase = .failed
-            failure = PresentedFailure(code: "INVALID_REQUEST", message: "统一登录没有返回授权码。", status: nil)
-            return
-        }
-        if let credentials { await credentials.store.activateEpoch(epoch) }
-        guard isCurrent(epoch) else { settleCancellation(epoch); return }
-        do {
-            let loggedIn = try await makeClient(nil).exchangeOidc(code: trimmed)
-            try await adoptLogin(loggedIn, epoch: epoch)
-        } catch {
-            guard self.sessionEpoch == epoch else { return }
-            api = nil
-            authenticated = false
-            failure = (HubFailureMap.isCancellation(error) || Task.isCancelled) ? nil : sessionFailure(error)
-            phase = failure == nil ? .signedOut : .failed
-        }
-    }
-
-    /// Asks the server whether the unified login center is enabled. A missing route stays off.
-    public func refreshOidcStatus() async {
-        do {
-            oidcEnabled = try await makeClient(nil).oidcStatus().enabled
-        } catch {
-            oidcEnabled = false
-        }
-    }
-
-    private func openSession(
-        displayName: String,
-        password: String,
-        minimumPasswordLength: Int,
-        authenticate: (any HubAPI, LoginRequest) async throws -> LoginResponse
-    ) async {
-        didAttemptRestore = true
-        let epoch = beginSessionChange()
-        phase = .loading
-        failure = nil
-        authenticated = false
-        api = nil
-        accountName = nil
-        devices = []
-        let trimmedName = displayName.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmedName.isEmpty, password.count >= minimumPasswordLength else {
-            phase = .failed
-            failure = PresentedFailure(
-                code: "INVALID_REQUEST",
-                message: sessionInputMessage(displayName: trimmedName, password: password, minimumPasswordLength: minimumPasswordLength),
-                status: nil
-            )
-            return
-        }
-        if let credentials { await credentials.store.activateEpoch(epoch) }
-        guard isCurrent(epoch) else { settleCancellation(epoch); return }
-        let request = LoginRequest(displayName: trimmedName, password: password)
-        recordLoginFields(request)
-        do {
-            let anonymous = makeClient(nil)
-            let loggedIn = try await authenticate(anonymous, request)
-            try await adoptLogin(loggedIn, epoch: epoch)
-        } catch {
-            guard self.sessionEpoch == epoch else { return }
-            api = nil
-            authenticated = false
-            failure = (HubFailureMap.isCancellation(error) || Task.isCancelled) ? nil : sessionFailure(error)
-            phase = failure == nil ? .signedOut : .failed
-        }
-    }
-
-    private func adoptLogin(_ loggedIn: LoginResponse, epoch: UInt64) async throws {
-        try checkCurrent(epoch)
-        let session = makeClient(loggedIn.token)
-        let key = runtime.idempotencyKey()
-        let deviceID = try await resolveThisDevice(sessionClient: session, epoch: epoch)
-        try checkCurrent(epoch)
-        let issued = try await session.issueAccessToken(
-            IssueAccessTokenBody(deviceId: deviceID, label: "agent-hub-macos"),
-            idempotencyKey: key
-        )
-        try checkCurrent(epoch)
-        let pat = makeClient(issued.token)
-        let profile = try await readProfile(pat, epoch: epoch)
-        try checkCurrent(epoch)
-        if let credentials {
-            let key = try CredentialKey(serviceURL: credentials.serviceURL, accountID: profile.account.id.raw)
-            pendingPersistence = PendingCredentialPersistence(key: key, credential: StoredCredential(token: issued.token), epoch: epoch)
-            await savePendingCredential(epoch: epoch)
-            try checkCurrent(epoch)
-            credentials.preferences.didSignIn(key)
-        }
-        try checkCurrent(epoch)
-        if let name = profile.account.displayName?.trimmingCharacters(in: .whitespacesAndNewlines), !name.isEmpty {
-            displayName = name
-        }
-        publish(profile, client: pat)
-    }
-
-    /// Reuses the verified PAT. Never logs in, issues a token, or registers a device.
-    public func retryCredentialSave() async {
-        guard canRetryCredentialSave, let intent = pendingPersistence, let api else { return }
-        let epoch = sessionEpoch
-        isSavingCredential = true
-        defer { if sessionEpoch == epoch { isSavingCredential = false } }
-        do {
-            let profile = try await api.me()
-            try checkCurrent(epoch)
-            guard profile.account.id.raw == intent.key.accountID else {
-                credentials?.preferences.disableAutomaticRestore(intent.key)
-                _ = beginSessionChange()
-                failure = PresentedFailure(code: "ACCOUNT_MISMATCH", message: "账户已经变化，请显式登录。", status: nil)
-                phase = .failed
-                return
-            }
-            await savePendingCredential(epoch: epoch)
-        } catch {
-            guard isCurrent(epoch) else { return }
-            if HubFailureMap.isCancellation(error) { return }
-            let presented = sessionFailure(error)
-            if presented.status == 401 {
-                credentials?.preferences.disableAutomaticRestore(intent.key)
-                _ = beginSessionChange()
-                phase = .failed
-            }
-            failure = presented
-        }
-    }
-
-    private func savePendingCredential(epoch: UInt64) async {
-        guard let credentials, var intent = pendingPersistence, intent.epoch == epoch, isCurrent(epoch) else { return }
-        do {
-            if intent.expectedVersion == nil {
-                let existing = try await credentials.store.read(intent.key)
-                try checkCurrent(epoch)
-                intent.expectedVersion = existing.map { .equals($0.credentialVersion) } ?? .absent
-                pendingPersistence = intent
-                currentCredential = (intent.key, intent.expectedVersion!)
-            }
-            let result = try await credentials.store.save(intent.credential, for: intent.key, epoch: epoch,
-                expectedVersion: intent.expectedVersion!)
-            try checkCurrent(epoch)
-            guard result == .applied else {
-                pendingPersistence = nil
-                persistence = .notPersisted
-                failure = PresentedFailure(code: "CREDENTIAL_SUPERSEDED", message: "钥匙串凭据已被更新，已停止保存。请显式登录以确认账户。", status: nil)
-                return
-            }
-            currentCredential = (intent.key, .equals(intent.credential.credentialVersion))
-            persistence = .persisted
-            pendingPersistence = nil
-            credentialFailureDetail = nil
-            failure = nil
-        } catch {
-            guard isCurrent(epoch) else { return }
-            persistence = .notPersisted
-            credentialFailureDetail = Self.credentialDetail(error)
-            let recovery = credentialFailureDetail?.recoveryMessage ?? "请检查钥匙串访问权限后点击重试保存。"
-            failure = PresentedFailure(code: "CREDENTIAL_NOT_SAVED", message: "本次登录可用，尚未保存登录状态。" + recovery, status: nil)
-        }
-    }
-
-    private static func credentialDetail(_ error: Error) -> CredentialFailureDetail? {
-        if case let CredentialStoreError.system(detail) = error { return detail }
-        return nil
-    }
-
-    /// Invalidates in-flight session publication; credential lifecycle belongs to the session coordinator.
-    public func cancelReads() {
-        installationAccess.invalidate()
-        installationAccess = LocalInstallationAccess()
-        sessionEpoch += 1
-        pendingPersistence = nil
-        isSavingCredential = false
-        profileRead.cancel()
-        if isBusy { phase = .signedOut }
-        if let credentials {
-            let epoch = sessionEpoch
-            Task { await credentials.store.activateEpoch(epoch) }
-        }
-    }
-
-    /// Local sign-out. This does not revoke the PAT on the server.
-    public func logout() async {
-        let old = currentCredential
-        let selected = credentials.flatMap { config in
-            config.preferences.lastAccountID(service: config.service).flatMap {
-                try? CredentialKey(serviceURL: config.serviceURL, accountID: $0)
-            }
-        }
-        let epoch = beginSessionChange()
-        didAttemptRestore = true
-        guard let credentials, let key = old?.key ?? selected else { return }
-        credentials.preferences.disableAutomaticRestore(key)
-        await credentials.store.activateEpoch(epoch)
-        guard isCurrent(epoch) else { settleCancellation(epoch); return }
-        do {
-            let expected: ExpectedCredentialVersion
-            if let old { expected = old.version }
-            else {
-                let stored = try await credentials.store.read(key)
-                try checkCurrent(epoch)
-                expected = stored.map { .equals($0.credentialVersion) } ?? .absent
-            }
-            let result = try await credentials.store.remove(key, epoch: epoch, expectedVersion: expected)
-            try checkCurrent(epoch)
-            if result == .superseded { cleanupFailed(); return }
-        } catch {
-            guard isCurrent(epoch) else { settleCancellation(epoch); return }
-            credentialFailureDetail = Self.credentialDetail(error)
-            cleanupFailed()
-        }
-    }
-
-    private func beginSessionChange() -> UInt64 {
-        cancelReads()
-        onSessionChange?()
-        api = nil; authenticated = false; accountName = nil; accountID = nil
-        devices = []; thisDeviceID = nil; failure = nil; currentCredential = nil
-        persistence = .memoryOnly
-        credentialFailureDetail = nil
-        phase = .signedOut
-        return sessionEpoch
-    }
-
-    private func isCurrent(_ epoch: UInt64) -> Bool { sessionEpoch == epoch && !Task.isCancelled }
-    private func checkCurrent(_ epoch: UInt64) throws {
-        guard isCurrent(epoch) else { throw CancellationError() }
-    }
-    private func settleCancellation(_ epoch: UInt64) {
-        guard sessionEpoch == epoch else { return }
-        pendingPersistence = nil
-        isSavingCredential = false
-        phase = .signedOut; failure = nil
-    }
-    /// Reuses the device id stored for this Mac. Creates one server device when the record is missing.
-    private func resolveThisDevice(sessionClient: any HubAPI, epoch: UInt64) async throws -> String? {
-        guard let installationRepository, let credentials else { return nil }
-        let access = installationAccess
-        let profile = try await readProfile(sessionClient, epoch: epoch)
-        try checkCurrent(epoch)
-        let accountID = profile.account.id.raw
-        let serviceURL = credentials.serviceURL.absoluteString
-        let existing = try await installationRepository.deviceID(serviceURL: serviceURL, accountID: accountID, access: access)
-        try checkCurrent(epoch)
-        if let existing, profile.devices.contains(where: { $0.id.raw == existing }) {
-            thisDeviceID = existing
-            return existing
-        }
-        let created = try await sessionClient.createDevice(
-            CreateDeviceRequest(name: Self.machineDeviceName()),
-            idempotencyKey: runtime.idempotencyKey()
-        )
-        try checkCurrent(epoch)
-        try await installationRepository.record(serviceURL: serviceURL, accountID: accountID, deviceID: created.id.raw, access: access)
-        try checkCurrent(epoch)
-        thisDeviceID = created.id.raw
-        return created.id.raw
-    }
-
-    public func revokeThisDeviceCredential() async {
-        guard phase == .ready, let deviceID = thisDeviceID, let api else { return }
-        do {
-            _ = try await api.revokeDeviceCredential(deviceId: deviceID)
-            await logout()
-        } catch {
-            guard !HubFailureMap.isCancellation(error), !Task.isCancelled else { return }
-            failure = sessionFailure(error)
-        }
-    }
-
-    private static func machineDeviceName() -> String {
-        let host = ProcessInfo.processInfo.hostName.trimmingCharacters(in: .whitespacesAndNewlines)
-        let name = host.isEmpty ? "Mac" : host
-        return String(name.prefix(200))
-    }
-
-    private func publish(_ profile: Me, client: any HubAPI) {
-        api = client; accountID = profile.account.id.raw
-        accountName = profile.account.displayName; devices = profile.devices
-        authenticated = true; phase = .ready
-    }
-    private func readProfile(_ client: any HubAPI, epoch: UInt64) async throws -> Me {
-        let read = profileRead.start { try await client.me() }
-        defer { profileRead.finish(read.id) }
-        return try await read.value { [weak self] in
-            guard let self, self.sessionEpoch == epoch, self.profileRead.isCurrent(read.id) else { return }
-            self.cancelReads()
-        }
-    }
-    private func fail(code: String, message: String) {
-        failure = PresentedFailure(code: code, message: message, status: nil)
-        phase = .failed
-    }
-    private func cleanupFailed() {
-        persistence = .cleanupIncomplete
-        failure = PresentedFailure(code: "CREDENTIAL_CLEANUP_INCOMPLETE", message: "已本地退出，但钥匙串清理未完成。残留凭据不会自动恢复；这不是远端吊销。", status: nil)
-    }
-    private func sessionFailure(_ error: Error) -> PresentedFailure {
-        if let error = error as? CredentialStoreError {
-            credentialFailureDetail = Self.credentialDetail(error)
-            switch error {
-            case let .system(detail):
-                return PresentedFailure(code: "KEYCHAIN_" + detail.category.rawValue.uppercased(), message: detail.recoveryMessage.replacingOccurrences(of: "重试保存", with: "重试恢复"), status: nil)
-            case .locked: return PresentedFailure(code: "KEYCHAIN_LOCKED", message: "钥匙串暂不可用。解锁后重试恢复。", status: nil)
-            case .denied: return PresentedFailure(code: "KEYCHAIN_DENIED", message: "钥匙串访问被拒绝。允许访问后重试恢复。", status: nil)
-            default: return PresentedFailure(code: "KEYCHAIN_UNAVAILABLE", message: "无法读取已保存的凭据。可重试或显式登录。", status: nil)
-            }
-        }
-        // Do not surface arbitrary server/transport descriptions that may echo a secret.
-        let mapped = HubFailureMap.present(error)
-        if mapped.status == 409 {
-            return PresentedFailure(code: mapped.code, message: "这个显示名已经注册。", status: 409)
-        }
-        return PresentedFailure(code: mapped.code, message: mapped.status == 401 ? "凭据已失效，请重新登录。" : "无法验证会话，请检查服务连接后重试。", status: mapped.status)
-    }
-
-    func registerCreatedDevice(_ device: Device) {
-        devices.removeAll { $0.id == device.id }
-        devices.append(device)
-    }
-
-    private func sessionInputMessage(displayName: String, password: String, minimumPasswordLength: Int) -> String {
-        if displayName.isEmpty { return "显示名不能为空。" }
-        if password.isEmpty { return "请输入密码。" }
-        if password.count < minimumPasswordLength { return "密码至少 8 位。" }
-        return "显示名或密码不符合要求。"
-    }
-
-    private func recordLoginFields(_ request: LoginRequest) {
-        lastLoginDisplayName = request.displayName
-        let encoder = JSONEncoder()
-        encoder.outputFormatting = [.sortedKeys]
-        guard let data = try? encoder.encode(request),
-              let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
-        else {
-            lastLoginFieldNames = []
-            return
-        }
-        lastLoginFieldNames = object.keys.sorted()
-    }
+    public func restoreIfNeeded() async { await engine.restoreIfNeeded() }
+    public func restore() async { await engine.restore() }
+    public func signIn(displayName: String, password: String) async { await engine.signIn(displayName: displayName, password: password) }
+    public func register(displayName: String, password: String) async { await engine.register(displayName: displayName, password: password) }
+    public func signInWithOidc(code: String) async { await engine.signInWithOidc(code: code) }
+    public func refreshOidcStatus() async { await engine.refreshOidcStatus() }
+    public func retryCredentialSave() async { await engine.retryCredentialSave() }
+    public func cancelReads() { engine.cancelReads() }
+    public func logout() async { await engine.logout() }
+    public func revokeThisDeviceCredential() async { await engine.revokeThisDeviceCredential() }
+    func registerCreatedDevice(_ device: Device) { engine.registerCreatedDevice(device) }
 
     public static func idempotencyKey() -> String {
         RuntimeDependencies.live.idempotencyKey()
+    }
+
+    public func apply(_ snapshot: AuthenticationSnapshot) {
+        phase = snapshot.phase
+        oidcEnabled = snapshot.oidcEnabled
+        authenticated = snapshot.authenticated
+        failure = snapshot.failure
+        accountName = snapshot.accountName
+        devices = snapshot.devices
+        lastLoginDisplayName = snapshot.lastLoginDisplayName
+        lastLoginFieldNames = snapshot.lastLoginFieldNames
+        accountID = snapshot.accountID
+        thisDeviceID = snapshot.thisDeviceID
+        sessionEpoch = snapshot.sessionEpoch
+        persistence = snapshot.persistence
+        credentialFailureDetail = snapshot.credentialFailureDetail
+        isSavingCredential = snapshot.isSavingCredential
+        pendingSaveMatches = snapshot.pendingSaveMatches
+        if let name = snapshot.displayNameUpdate { displayName = name }
+        switch snapshot.clientBinding {
+        case .unchanged:
+            break
+        case .clear:
+            api = nil
+        case .latest:
+            api = apiBridge.latest
+        }
+    }
+
+    public func sessionWillChange() {
+        onSessionChange?()
     }
 }
 
@@ -2020,6 +1625,9 @@ public final class AppModel {
             metadataSync: .persistent(store: managedStore),
             checkouts: LocalExternalSkillCheckoutStore(home: URL(fileURLWithPath: NSHomeDirectory(), isDirectory: true)),
             checkSettings: checkSettings)
+        externalInstallations.installationAccess = { [weak session] in
+            session?.installationAccess ?? LocalInstallationAccess()
+        }
         externalInstallations.metadataSync.contextProvider = { [weak session] in
             guard let session, session.authenticated, let api = session.api,
                   let account = session.accountID, let service = session.rememberedServiceURL else { return nil }
@@ -2031,6 +1639,11 @@ public final class AppModel {
             record.identity == .localOnly || (session?.authenticated == true &&
                 record.identity.accountID == session?.accountID && record.identity.deviceID == session?.thisDeviceID &&
                 record.identity.serviceURL == session?.rememberedServiceURL.map(LocalInstallationStore.normalizeServiceURL))
+        }
+        externalInstallations.trustedIdentity = { [weak session] in
+            guard let session, session.authenticated, let account = session.accountID,
+                  let service = session.rememberedServiceURL, let device = session.thisDeviceID else { return nil }
+            return TrustedSessionIdentity(serviceURL: service, accountID: account, deviceID: device)
         }
         let activity = ActivityModel(session: session)
         self.activity = activity

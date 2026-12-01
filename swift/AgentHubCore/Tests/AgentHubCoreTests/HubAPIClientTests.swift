@@ -804,6 +804,26 @@ final class HubAPIClientTests: XCTestCase {
         }
     }
 
+    func testRevokeAccessTokenTargetsTheIssuedIDNotTheDevice() async throws {
+        let issued = "12121212-1212-4121-8121-121212121212"
+        let transport = ScriptTransport([{ request in
+            self.expect(request, method: "DELETE", path: "/api/v1/auth/access-tokens/\(issued)")
+            XCTAssertEqual(request.value(forHTTPHeaderField: "Authorization"), "Bearer device-pat-value-1234")
+            XCTAssertNil(request.httpBody)
+            XCTAssertFalse(request.url?.path.contains("/devices/") ?? true)
+            return self.json(request, status: 200, body: #"{"id":"\#(issued)","revokedAt":"2026-11-22T12:00:00.000Z"}"#)
+        }])
+        let client = HubAPIClient(baseURL: base, bearerToken: "device-pat-value-1234", transport: transport)
+        let revoked = try await client.revokeAccessToken(id: issued)
+        XCTAssertEqual(revoked.id.raw, issued)
+        do {
+            _ = try await client.revokeAccessToken(id: "../devices")
+            XCTFail("a path segment must be rejected before any request")
+        } catch let error as HubClientError {
+            XCTAssertEqual(error, .invalidRequest("invalid resource id"))
+        }
+    }
+
     private func fixtureValue(_ name: String) throws -> Data {
         let url = URL(fileURLWithPath: #filePath)
             .deletingLastPathComponent()

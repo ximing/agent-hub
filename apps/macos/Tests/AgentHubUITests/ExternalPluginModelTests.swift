@@ -114,6 +114,11 @@ private func samplePackage(_ directory: URL) throws -> SkillPackageDraft {
     return try LiveSkillPackageImporter().readLocalDirectory(url: directory)
 }
 
+private final class ConsentRaceGate: @unchecked Sendable {
+    var revoke = false
+    var creates = 0
+}
+
 private func cloudReferenceAsset(_ reference: ExternalReference, slug: String = "sample-skill") throws -> Asset {
     let referenceObject = try JSONSerialization.jsonObject(with: JSONEncoder().encode(reference))
     let object: [String: Any] = ["id": "22222222-2222-4222-8222-222222222222", "kind": "skill", "slug": slug,
@@ -663,7 +668,9 @@ private func cloudReferenceAsset(_ reference: ExternalReference, slug: String = 
         var requests: [CreateAssetRequest] = []
         hub.createAssetHandler = { request in requests.append(request); throw URLError(.notConnectedToInternet) }
         var saved: [PendingExternalReferenceSync] = []
-        let metadata = ExternalReferenceSyncModel(persist: { saved = $0 }, link: { try await store.setExternalHubAssetID(id: $0, identity: $1, hubAssetID: $2) })
+        var savedConsents: [String: ExternalReferenceSyncConsent] = [:]
+        let metadata = ExternalReferenceSyncModel(persist: { saved = $0 }, persistConsents: { savedConsents = $0 },
+            link: { try await store.setExternalHubAssetID(id: $0, identity: $1, hubAssetID: $2) })
         let context = ExternalReferenceSyncContext(api: hub, serviceURL: "https://hub.test", accountID: "11111111-1111-4111-8111-111111111111", isCurrent: { true })
         metadata.contextProvider = { context }
         await metadata.enqueueAndSync(record: record, preview: preview, manifest: sampleManifest(), note: "", context: context)
@@ -681,7 +688,8 @@ private func cloudReferenceAsset(_ reference: ExternalReference, slug: String = 
         #expect(hub.revisionRequests.isEmpty)
         #expect(hub.assetQueries.allSatisfy { $0.storageMode == .externalReference })
         let savedID = try #require(saved.first?.id)
-        let restored = ExternalReferenceSyncModel(pending: saved, persist: { saved = $0 }, link: { try await store.setExternalHubAssetID(id: $0, identity: $1, hubAssetID: $2) })
+        let restored = ExternalReferenceSyncModel(pending: saved, persist: { saved = $0 }, consents: savedConsents,
+            persistConsents: { savedConsents = $0 }, link: { try await store.setExternalHubAssetID(id: $0, identity: $1, hubAssetID: $2) })
         restored.contextProvider = { context }
         hub.createAssetHandler = { request in requests.append(request); return try cloudReferenceAsset(#require(request.externalReference)) }
         await restored.retry(record.id)
@@ -691,6 +699,42 @@ private func cloudReferenceAsset(_ reference: ExternalReference, slug: String = 
         #expect(requests[0] == requests[1])
         #expect(savedID.count > 0)
         #expect(try await store.records().first?.externalHubAssetID == "22222222-2222-4222-8222-222222222222")
+    }
+
+    @Test func refreshDoesNotResurrectConsentWhenRevokeHappensDuringList() async throws {
+        let home = try temporaryPluginHome(); defer { try? FileManager.default.removeItem(at: home) }
+        let source = home.appendingPathComponent("source"); let package = try samplePackage(source)
+        let preview = ExternalSkillPreview(summary: .init(externalId: "1", slug: "sample-skill", name: "sample-skill", title: "Sample"),
+            package: package, directory: source)
+        let store = ManagedInstallationStore(directory: home.appendingPathComponent("state"))
+        let coordinator = ExternalInstallationCoordinator(services: .init(installer: .init(stateDirectory: store.directory), store: store))
+        let record = try #require(await coordinator.install(preview: preview, pluginID: "example-skills", authorization: .init(home: home, product: .claude)))
+        let hub = FakeHub()
+        var consentLog: [[String: ExternalReferenceSyncConsent]] = []
+        let gate = ConsentRaceGate()
+        let metadata = ExternalReferenceSyncModel(persistConsents: { consentLog.append($0) })
+        let context = ExternalReferenceSyncContext(api: hub, serviceURL: "https://hub.test", accountID: "11111111-1111-4111-8111-111111111111", isCurrent: { true })
+        metadata.contextProvider = { context }
+        hub.listAssetsHandler = { _ in
+            if gate.revoke { await metadata.disableAutomaticSync(record.id) }
+            return try ModelTestFixtures.assetPage(assets: [])
+        }
+        hub.createAssetHandler = { request in
+            gate.creates += 1
+            return try cloudReferenceAsset(try #require(request.externalReference))
+        }
+        await metadata.enqueueAndSync(record: record, preview: preview, manifest: sampleManifest(), note: "", context: context)
+        #expect(gate.creates == 1)
+        #expect(consentLog.count == 1)
+        #expect(consentLog.last?[record.id] != nil)
+        gate.revoke = true
+        await metadata.syncUpdateIfSelected(record: record, preview: preview, manifest: sampleManifest())
+        #expect(gate.creates == 1)
+        #expect(consentLog.count == 2)
+        #expect(consentLog.last?[record.id] == nil)
+        #expect(hub.updateAssetRequests.isEmpty)
+        #expect(metadata.failures[record.id] == nil)
+        #expect(!metadata.isPending(record.id))
     }
 
     @Test func existingReferenceIsPatchedAndAccountSwitchStopsCloudWrites() async throws {

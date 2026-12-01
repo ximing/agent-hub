@@ -16,16 +16,11 @@ public enum GitHubSkillUpstreamSource {
     public static let sourceName = "github"
 
     public static func canonicalURL(from raw: String) -> Result<String, SkillIntakeError> {
-        switch GitHubSkillURLParser.parse(raw) {
-        case let .success(location):
-            return .success(canonicalURL(for: location))
-        case let .failure(error):
-            return .failure(error)
-        }
+        GitHubUpstream.canonicalURL(from: raw)
     }
 
     public static func canonicalURL(for location: GitHubSkillLocation) -> String {
-        "https://github.com/\(location.owner)/\(location.repo)/tree/\(location.ref)/\(location.directory)"
+        GitHubUpstream.canonicalURL(for: location)
     }
 
     public static func upstreamURL(for asset: Asset) -> String? {
@@ -54,7 +49,7 @@ public enum GitHubSkillUpstreamSource {
 @MainActor
 @Observable
 public final class GitHubSkillSyncModel {
-    public static let allowedIntervals = [15, 30, 60, 180]
+    public static let allowedIntervals = GitHubSyncSchedule.allowedIntervals
 
     public var enabled: Bool {
         didSet {
@@ -94,6 +89,7 @@ public final class GitHubSkillSyncModel {
     private let tokenStore: any GitHubTokenStoring
     private let defaults: UserDefaults
     private var generation = 0
+    private var admission = OperationAdmission()
 
     public init(
         session: SessionModel,
@@ -160,6 +156,8 @@ public final class GitHubSkillSyncModel {
 
     public func invalidateAccountScope() {
         generation += 1
+        admission.close()
+        admission = OperationAdmission()
         isSyncing = false
         syncingAssetIDs = []
         activityDetail = ""
@@ -172,6 +170,8 @@ public final class GitHubSkillSyncModel {
 
     public func cancel() {
         generation += 1
+        admission.close()
+        admission = OperationAdmission()
         isSyncing = false
         syncingAssetIDs = []
     }
@@ -216,6 +216,8 @@ public final class GitHubSkillSyncModel {
         guard case .known(.skill) = asset.kind else {
             throw HubClientError.invalidRequest("只有 Skill 支持关联 GitHub 上游源。")
         }
+        let admission = self.admission
+        let access = session.installationAccess
         let sourcePatch: NullablePatch<AssetSourceBody>
         if let raw = rawURL?.trimmingCharacters(in: .whitespacesAndNewlines), !raw.isEmpty {
             let canonical = try GitHubSkillUpstreamSource.canonicalURL(from: raw).get()
@@ -223,6 +225,7 @@ public final class GitHubSkillSyncModel {
         } else {
             sourcePatch = .null
         }
+        guard admission.allows(access) else { throw CancellationError() }
         let updated = try await api.updateAsset(
             id: asset.id.raw,
             request: UpdateAssetRequest(source: sourcePatch),
@@ -333,7 +336,7 @@ public final class GitHubSkillSyncModel {
         epoch: UInt64,
         gen: Int
     ) async -> GitHubSkillSyncAssetState {
-        guard let url = GitHubSkillUpstreamSource.upstreamURL(for: asset) else {
+        guard GitHubSkillUpstreamSource.upstreamURL(for: asset) != nil else {
             let state = GitHubSkillSyncAssetState.failed("未关联有效的 GitHub 技能链接。")
             assetStates[asset.id.raw] = state
             return state
@@ -341,8 +344,8 @@ public final class GitHubSkillSyncModel {
 
         syncingAssetIDs.insert(asset.id.raw)
         assetStates[asset.id.raw] = .syncing
-        activityStage = .checking
-        activityDetail = "正在核对 \(asset.title) 的云端 Head"
+        activityStage = .downloading
+        activityDetail = "正在从 GitHub 拉取 \(asset.title)"
         defer {
             if session.sessionEpoch == epoch, generation == gen {
                 syncingAssetIDs.remove(asset.id.raw)
@@ -350,122 +353,96 @@ public final class GitHubSkillSyncModel {
             }
         }
 
-        do {
-            // 1. Read authoritative server asset & current Head revision
-            let currentAsset = try await api.asset(id: asset.id.raw)
-            guard isCurrent(epoch: epoch, gen: gen, api: api) else { return .failed("已取消") }
-
-            var currentSkillContent: SkillContent?
-            if let headID = currentAsset.headRevisionId?.raw {
-                let headRevision = try await api.revision(assetId: currentAsset.id.raw, revisionId: headID)
-                guard isCurrent(epoch: epoch, gen: gen, api: api) else { return .failed("已取消") }
-                if case let .skill(skill) = headRevision.content {
-                    currentSkillContent = skill
-                }
-            }
-
-            // 2. Pull latest package from GitHub
-            activityStage = .downloading
-            activityDetail = "正在从 GitHub 拉取 \(currentAsset.title)"
-            let draft: SkillPackageDraft
-            do {
-                draft = try await importer.importGitHub(urlString: url)
-            } catch {
-                guard isCurrent(epoch: epoch, gen: gen, api: api) else { return .failed("已取消") }
-                let msg = SkillPackageEditing.intakeMessage(error, hasGitHubToken: hasGitHubToken)
-                let state = GitHubSkillSyncAssetState.failed(msg)
-                assetStates[asset.id.raw] = state
-                activity?.record(
-                    action: "github.sync",
-                    summary: "\(asset.title) 拉取 GitHub 失败：\(msg)",
-                    resourceID: asset.id.raw,
-                    outcome: .failed,
-                    failure: HubFailureMap.present(error)
-                )
-                return state
-            }
-            guard isCurrent(epoch: epoch, gen: gen, api: api) else { return .failed("已取消") }
-
-            // 3. Validate skill package constraints before publishing
-            activityStage = .validating
-            activityDetail = "正在校验并比对 \(currentAsset.title)"
-            let issues = SkillPackageEditing.issues(files: draft.files, slug: currentAsset.slug)
-            if !issues.isEmpty {
-                let msg = issues.joined(separator: "；")
-                let state = GitHubSkillSyncAssetState.failed("上游内容校验未通过：\(msg)")
-                assetStates[asset.id.raw] = state
-                return state
-            }
-
-            // 4. Compare fetched content against current Head to avoid duplicate revisions
-            if let existing = currentSkillContent, Self.matches(draft: draft, existing: existing) {
-                let state = GitHubSkillSyncAssetState.upToDate(session.runtime.now())
-                assetStates[asset.id.raw] = state
-                return state
-            }
-
-            // 5. Publish new immutable Revision to Agent Hub server
-            activityStage = .syncing
-            activityDetail = "正在发布 \(currentAsset.title) 的新版本"
-            let contentJSON = try SkillRevisionContent.json(from: draft)
-            let created = try await api.createRevision(
-                assetId: currentAsset.id.raw,
-                request: CreateRevisionRequest(
-                    baseRevisionId: currentAsset.headRevisionId?.raw,
-                    content: contentJSON
-                ),
-                idempotencyKey: session.runtime.idempotencyKey()
-            )
-            guard isCurrent(epoch: epoch, gen: gen, api: api) else { return .failed("已取消") }
-
-            let state = GitHubSkillSyncAssetState.updated(revisionID: created.id.raw, at: session.runtime.now())
-            assetStates[asset.id.raw] = state
+        let continueFlag = IsolatedFlag { [weak self] in
+            guard let self else { return false }
+            return self.isCurrent(epoch: epoch, gen: gen, api: api)
+        }
+        let admission = self.admission
+        let access = session.installationAccess
+        let publisher = IsolatedPublish()
+        publisher.handler = { [weak self] published, revision in
+            await self?.onRevisionPublished?(published, revision)
+        }
+        let item = await GitHubSkillSyncService.syncAsset(
+            assetID: asset.id.raw,
+            hub: HubContentHub(api),
+            importer: importer,
+            idempotencyKey: session.runtime.idempotencyKey(),
+            hasToken: hasGitHubToken,
+            shouldContinue: { await continueFlag.get() },
+            writeGate: { admission.allows(access) },
+            onPublished: { published, revision in await publisher.call(published, revision) }
+        )
+        let state = githubState(item, title: asset.title)
+        assetStates[asset.id.raw] = state
+        switch state {
+        case .updated(let revisionID, _):
             activity?.record(
                 action: "github.sync",
-                summary: "已从 GitHub 同步 \(currentAsset.title) 并发布新版本 \(created.id.raw.prefix(8))。",
-                resourceID: created.id.raw,
+                summary: "已从 GitHub 同步 \(asset.title) 并发布新版本 \(revisionID.prefix(8))。",
+                resourceID: revisionID,
                 outcome: .succeeded
             )
-            await onRevisionPublished?(currentAsset, created)
-            return state
-        } catch {
-            guard isCurrent(epoch: epoch, gen: gen, api: api) else { return .failed("已取消") }
-            guard !HubFailureMap.isCancellation(error) else { return .failed("已取消") }
-            let presented = HubFailureMap.present(error)
-            let state: GitHubSkillSyncAssetState = presented.status == 409 || presented.code == "CONFLICT"
-                ? .conflict("服务端 Head 已变化，本次未覆盖，请稍后重试。")
-                : .failed(presented.message)
-            assetStates[asset.id.raw] = state
+        case .failed(let message):
+            activity?.record(
+                action: "github.sync",
+                summary: "\(asset.title) GitHub 同步失败：\(message)",
+                resourceID: asset.id.raw,
+                outcome: .failed,
+                failure: PresentedFailure(code: item.failureCode ?? "GITHUB", message: message, status: nil)
+            )
+        case .conflict(let message):
             activity?.record(
                 action: "github.sync",
                 summary: "\(asset.title) GitHub 同步失败。",
                 resourceID: asset.id.raw,
                 outcome: .failed,
-                failure: presented
+                failure: PresentedFailure(code: "CONFLICT", message: message, status: 409)
             )
-            return state
+        case .upToDate, .syncing:
+            break
+        }
+        return state
+    }
+
+    private func githubState(_ item: GitHubSyncItem, title: String) -> GitHubSkillSyncAssetState {
+        switch item.outcome {
+        case "updated":
+            return .updated(revisionID: item.revisionID ?? "", at: session.runtime.now())
+        case "upToDate":
+            return .upToDate(session.runtime.now())
+        case "conflict":
+            return .conflict("服务端 Head 已变化，本次未覆盖，请稍后重试。")
+        case "canceled":
+            return .failed("已取消")
+        default:
+            return .failed(githubFailureMessage(item, title: title))
+        }
+    }
+
+    private func githubFailureMessage(_ item: GitHubSyncItem, title: String) -> String {
+        switch item.failureCode {
+        case "github-404":
+            if hasGitHubToken {
+                return "GitHub 返回 404：仓库或目录不存在，或这是私有仓库（可在「设置 → 更新与诊断」配置只读 GitHub Token）"
+            }
+            return "GitHub 返回 404（若是私有仓库，请在「设置 → 更新与诊断」配置只读 GitHub Token）"
+        case "github-401":
+            return "GitHub 鉴权失败，请检查 Token 是否过期或具有 Contents: Read-only 权限"
+        case "github-403-rate":
+            return "GitHub API 请求达到速率限制（403），可在「设置 → 更新与诊断」配置只读 GitHub Token 提高配额，或稍后重试"
+        default:
+            if let message = item.message, message.contains("\n") {
+                return "上游内容校验未通过：\(message.replacingOccurrences(of: "\n", with: "；"))"
+            }
+            if let message = item.message, !message.isEmpty { return message }
+            return "\(title) GitHub 同步失败。"
         }
     }
 
     /// True when the fetched GitHub draft produces the exact same files and description as the server's Head.
     static func matches(draft: SkillPackageDraft, existing: SkillContent) -> Bool {
-        let parsed = SkillFrontmatterParser.parse(draft.file("SKILL.md")?.text ?? "")
-        let fetchedDescription = (parsed.description ?? draft.description)
-            .trimmingCharacters(in: .whitespacesAndNewlines)
-        let existingDescription = existing.description.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard fetchedDescription == existingDescription else { return false }
-
-        let fetchedFiles = draft.files.sorted { $0.relativePath < $1.relativePath }
-        let existingFiles = existing.files.sorted { $0.relativePath < $1.relativePath }
-        guard fetchedFiles.count == existingFiles.count else { return false }
-
-        for (lhs, rhs) in zip(fetchedFiles, existingFiles) {
-            if lhs.relativePath != rhs.relativePath { return false }
-            if lhs.executable != rhs.executable { return false }
-            if lhs.byteLength != rhs.byteLength { return false }
-            if HubDigest.sha256Hex(Data(lhs.text.utf8)) != rhs.digest.raw { return false }
-        }
-        return true
+        GitHubSkillComparison.matches(draft: draft, existing: existing)
     }
 
     private func isCurrent(epoch: UInt64, gen: Int, api: any HubAPI) -> Bool {
@@ -473,7 +450,37 @@ public final class GitHubSkillSyncModel {
     }
 
     private static func normalizedInterval(_ raw: Int) -> Int {
-        if allowedIntervals.contains(raw) { return raw }
-        return allowedIntervals.min(by: { abs($0 - raw) < abs($1 - raw) }) ?? 30
+        GitHubSyncSchedule.normalizedInterval(raw)
+    }
+}
+
+/// `HubAPI` is main-actor isolated. Content workflows take a sendable hub.
+final class HubContentHub: ContentHub, @unchecked Sendable {
+    private let api: any HubAPI
+    init(_ api: any HubAPI) { self.api = api }
+    func listAssets(_ query: AssetListQuery) async throws -> AssetPage { try await api.listAssets(query) }
+    func asset(id: String) async throws -> Asset { try await api.asset(id: id) }
+    func updateAsset(id: String, request: UpdateAssetRequest, idempotencyKey: String?) async throws -> Asset {
+        try await api.updateAsset(id: id, request: request, idempotencyKey: idempotencyKey)
+    }
+    func createAsset(_ request: CreateAssetRequest, idempotencyKey: String?) async throws -> Asset {
+        try await api.createAsset(request, idempotencyKey: idempotencyKey)
+    }
+    func listRevisions(assetId: String, query: PageQuery) async throws -> RevisionPage {
+        try await api.listRevisions(assetId: assetId, query: query)
+    }
+    func revision(assetId: String, revisionId: String) async throws -> Revision {
+        try await api.revision(assetId: assetId, revisionId: revisionId)
+    }
+    func createRevision(assetId: String, request: CreateRevisionRequest, idempotencyKey: String?) async throws -> Revision {
+        try await api.createRevision(assetId: assetId, request: request, idempotencyKey: idempotencyKey)
+    }
+    func me() async throws -> Me { try await api.me() }
+}
+
+final class IsolatedPublish: @unchecked Sendable {
+    var handler: (@MainActor (Asset, Revision) async -> Void)?
+    func call(_ asset: Asset, _ revision: Revision) async {
+        await handler?(asset, revision)
     }
 }

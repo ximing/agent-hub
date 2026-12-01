@@ -13,7 +13,7 @@ public enum InstallationPhase: String, Sendable {
 /// Only a committed Core installation record can enter `records` or report installed.
 @MainActor @Observable
 public final class InstallationModel {
-    static let nativeSkillEntry = "native-skill-directory"
+    static let nativeSkillEntry = HostedInstallationEngine.nativeSkillEntry
     public internal(set) var records: [ManagedInstallationRecord] = []
     public internal(set) var phase: InstallationPhase = .idle
     public internal(set) var status = ""
@@ -222,41 +222,31 @@ public final class InstallationModel {
             }
             let context = try await installationContext(api: api, service: service, accountID: accountID, epoch: epoch, generation: revision)
             try validate(context)
-            var pending = try await workflowStore.intents(service: context.identity.serviceURL, accountID: accountID, deviceID: context.identity.deviceID)
+            let captured = TrustedSessionIdentity(serviceURL: context.identity.serviceURL, accountID: context.identity.accountID, deviceID: context.identity.deviceID)
+            let identityProbe = IsolatedIdentity {
+                guard self.session.sessionEpoch == epoch, self.generation == revision, self.session.accountID == accountID,
+                      self.session.rememberedServiceURL.map(LocalInstallationStore.normalizeServiceURL) == captured.serviceURL,
+                      self.session.api === api else { return nil }
+                return captured
+            }
+            let authorization = OperationAuthorization(captured: captured, current: { await identityProbe.current() }, access: installationWriteAccess)
+            let maintained = try await InstallationMaintenance.finishPending(identity: context.identity, services: hostedServices(),
+                client: InstallationHubClient(api), hooks: hostedHooks(context: context), authorization: authorization)
+            for item in maintained.items where item.slug != "*" {
+                recordStatuses[item.id] = item.message
+            }
+            if maintained.closed {
+                status = maintained.items.first?.message ?? InstallationMaintenance.unreadableMessage
+                checkIncompleteNotice = status
+                return
+            }
+            await refreshRecords()
             try validate(context)
-            if needsRecovery {
-                // Only finish a previously admitted atomic commit. Core abandons pre-commit stages.
-                for intent in pending {
-                    let authority = try ManagedInstallationAuthorization(home: intent.homePath.map { URL(fileURLWithPath: $0) } ?? homeDirectory,
-                        product: intent.product, projectDirectory: intent.projectPath.map { URL(fileURLWithPath: $0) },
-                        configurationRoot: intent.configurationPath.map { URL(fileURLWithPath: $0) })
-                    _ = try await installer.recover(identity: context.identity, authorization: authority, access: installationWriteAccess)
-                    try validate(context)
-                }
-                await refreshRecords(); try validate(context)
-            }
-            // Core commits its record before returning. Recover the receipt even if the app
-            // stopped between that commit and the workflow metadata save.
-            for record in records where record.identity == context.identity && record.receiptPending {
-                if let index = pending.firstIndex(where: { $0.bindingID == record.bindingID && $0.assetID == record.assetID && $0.product == record.product && $0.projectPath == record.projectDirectory?.path }),
-                   pending[index].pendingReceipt == nil {
-                    pending[index].installationID = record.id
-                    pending[index].pendingReceipt = InstallationPendingReceipt(id: session.runtime.makeUUID().uuidString,
-                        planID: record.planID, operationID: record.operationID, attemptID: record.attemptID,
-                        groupID: record.targetGroupID, ownerSetDigest: record.ownerSetDigest,
-                        outputDigest: record.outputDigest, appliedAt: ISO8601DateFormatter().string(from: session.runtime.now()),
-                        fileHashes: record.fileHashes, logicalRoot: record.logicalRoot, slug: record.slug)
-                    try await workflowStore.save(pending[index]); try validate(context)
-                }
-            }
-            for var intent in pending where intent.pendingReceipt != nil {
-                do { try await deliverReceipt(intent: &intent, context: context) }
-                catch { try validate(context); recordStatuses[intent.installationID ?? intent.id] = "安装已保存，等待确认结果" }
-            }
             var seenCentralEntities = Set<String>()
             for record in records where record.automaticUpdates && record.identity == context.identity {
                 if let key = record.centralEntityKey, !seenCentralEntities.insert(key).inserted { continue }
                 try validate(context)
+                try await authorization.checkpoint()
                 guard localStates[record.id] == .present else {
                     skippedCount += 1
                     continue
@@ -264,11 +254,13 @@ public final class InstallationModel {
                 do {
                     let asset = try await api.asset(id: record.assetID)
                     try validate(context)
+                    try await authorization.checkpoint()
                     guard let head = asset.headRevisionId?.raw, head != record.revisionID else { continue }
                     phase = .preparing; status = "正在更新 \(record.assetName)"
                     if record.origin == .hubCheckout {
                         let revision = try await api.revision(assetId: asset.id.raw, revisionId: head)
                         try validate(context)
+                        try await authorization.checkpoint()
                         _ = try await HubCheckoutInstaller(stateDirectory: stateDirectory).update(record: record, asset: asset,
                             revision: revision, access: installationWriteAccess)
                         try validate(context)
@@ -282,12 +274,19 @@ public final class InstallationModel {
                     var intent = try await intentFor(asset: asset, product: record.product,
                         projectDirectory: record.projectDirectory, automaticUpdates: true, context: context)
                     intent.installationID = record.id
+                    intent.bindingID = record.bindingID
                     intent.homePath = record.homeDirectory.path
                     intent.configurationPath = record.configurationRoot.path
-                    try await perform(intent: &intent, asset: asset, context: context)
+                    try await authorization.checkpoint()
+                    try await perform(intent: &intent, asset: asset, context: context, relationPolicy: .background)
                     try validate(context)
                     recordStatuses[record.id] = "已更新"
                     updatedCount += 1
+                } catch is CancellationError {
+                    return
+                } catch HostedInstallationRejection.disabledRelation {
+                    recordStatuses[record.id] = "绑定或订阅已停用，未重新启用。"
+                    phase = .idle
                 } catch {
                     failedCount += 1
                     try validate(context)
@@ -347,23 +346,8 @@ public final class InstallationModel {
                 showSuccess(enabled ? "已开启自动更新。" : "已固定当前版本。")
                 return
             }
-            guard let bindingID = record.bindingID else { throw HubClientError.invalidRequest("安装记录缺少更新关系，请重新选择安装目标。") }
-            let binding = try await api.binding(id: bindingID)
-            try validate(context)
-            let selector = RevisionSelectorBody(kind: enabled ? "followLatest" : "pinned", revisionId: enabled ? nil : record.revisionID)
-            if binding.revisionSelector.kind.raw != selector.kind || binding.revisionSelector.revisionId?.raw != selector.revisionId {
-                _ = try await api.patchBinding(id: bindingID, request: PatchBindingRequest(baseGeneration: binding.generation.raw,
-                    revisionSelector: selector), idempotencyKey: nil)
-                try validate(context)
-            }
-            try await managedStore.setAutomaticUpdates(id: recordID, identity: context.identity, enabled: enabled)
-            try validate(context)
-            let values = try await workflowStore.intents(service: context.identity.serviceURL, accountID: accountID, deviceID: context.identity.deviceID)
-            try validate(context)
-            if var intent = values.first(where: { $0.installationID == recordID }) {
-                intent.automaticUpdates = enabled; intent.pinnedRevisionID = record.revisionID
-                try await workflowStore.save(intent); try validate(context)
-            }
+            try await HostedInstallationEngine.configureAutomaticUpdates(record: record, enabled: enabled,
+                client: InstallationHubClient(api), services: hostedServices(), check: { try self.validate(context) })
             phase = .idle; await refreshRecords()
             showSuccess(enabled ? "已开启自动更新。" : "已固定当前版本。")
         } catch {

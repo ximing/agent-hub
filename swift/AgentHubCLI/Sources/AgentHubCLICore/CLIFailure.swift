@@ -35,23 +35,7 @@ struct CLIFailure: Error {
 }
 
 func processExitCode(forServerCode code: String, fallback: Int32) -> Int32 {
-    switch code {
-    case "VALIDATION", "NOT_FOUND":
-        return 2
-    case "UNAUTHENTICATED":
-        return 3
-    case "CONFLICT", "IDEMPOTENCY_REPLAY":
-        return 4
-    case "STALE_PLAN", "TARGET_PATH_CONFLICT", "EXTERNAL_WRITE_CONFLICT", "ROOT_IDENTITY_CHANGED", "RECOVERY_REQUIRED":
-        return 5
-    case "UNSUPPORTED", "TARGET_ISOLATION_UNSUPPORTED", "UNSUPPORTED_RULE_TRIGGER", "CROSS_READER_SEMANTIC_GAP",
-         "PRECONDITION_FAILED", "PENDING_COMPILATION":
-        return 7
-    case "FORBIDDEN":
-        return 8
-    default:
-        return fallback
-    }
+    ProcessExitCode.forServerCode(code, fallback: fallback)
 }
 
 func mapClientError(_ error: HubClientError, deploy: Bool) -> CLIFailure {

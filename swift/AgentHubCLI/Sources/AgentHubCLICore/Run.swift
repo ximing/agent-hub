@@ -9,7 +9,8 @@ public enum AgentHubCLI {
         environment: [String: String],
         session: URLSession? = nil,
         diagnostics: any DiagnosticSink = OSLogDiagnosticSink(),
-        pluginContext: PluginCLIContext? = nil
+        pluginContext: PluginCLIContext? = nil,
+        runtime: CLIRuntime? = nil
     ) async -> CLIResult {
         let start = ContinuousClock.now
         var diagnosticPhase = DiagnosticPhase.failed
@@ -38,9 +39,14 @@ public enum AgentHubCLI {
         let session = session ?? HubAPIClient.ephemeralSession()
         var parsed: Invocation?
         do {
-            var invocation = try parseInvocation(arguments: arguments, environment: environment)
+            let activeRuntime = runtime ?? CLIRuntime.live(environment: environment)
+            var invocation = try parseInvocation(arguments: arguments, environment: environment, runtime: activeRuntime)
             invocation.pluginContext = pluginContext
             invocation.environment = environment
+            try applyConfiguredServiceURL(&invocation)
+            if shouldAdoptPersistedHubCredential(invocation.command) {
+                try await adoptPersistedHubCredential(&invocation)
+            }
             parsed = invocation
             diagnosticRequestId = invocation.requestId
             let result = try await invocation.command.execute(invocation, session: session)
@@ -78,7 +84,7 @@ private func requireToken(_ invocation: Invocation) throws {
     }
 }
 
-private func finish<T: Encodable>(
+func finish<T: Encodable>(
     _ invocation: Invocation,
     value: T,
     text: String
@@ -151,13 +157,16 @@ func updateAsset(_ invocation: Invocation, client: HubAPIClient) async throws ->
 func removeBinding(_ invocation: Invocation, client: HubAPIClient) async throws -> CLIResult {
     try requireToken(invocation)
     let id = try requireIdentifier(try flag(invocation, "id"), name: "id")
+    if let generation = optionalFlag(invocation, "generation") {
+        return try await removeBindingIfGenerationMatches(invocation, client: client, id: id, generation: generation)
+    }
     let binding: Binding
     do {
         binding = try await client.deleteBinding(id: id, idempotencyKey: invocation.idempotencyKey)
     } catch let error as HubClientError {
         throw mapClientError(error, deploy: false)
     }
-    return try finish(invocation, value: binding, text: "\(binding.id.raw)\tgeneration \(binding.generation.raw)")
+    return try finish(invocation, value: binding, text: "\(binding.id.raw)\tgeneration \(binding.generation.raw)\n本机文件没有卸载。")
 }
 
 private struct ImportScanNode: Encodable {
@@ -422,6 +431,9 @@ func addBinding(_ invocation: Invocation, client: HubAPIClient) async throws -> 
         binding = try await client.createBinding(request, idempotencyKey: invocation.idempotencyKey)
     } catch let error as HubClientError {
         throw mapClientError(error, deploy: false)
+    }
+    if invocation.flags["subscribe-this-device"] == "true" {
+        return try await subscribeCreatedBinding(invocation, client: client, binding: binding)
     }
     let text = """
     id: \(binding.id.raw)

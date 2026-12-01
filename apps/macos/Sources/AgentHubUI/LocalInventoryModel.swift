@@ -137,24 +137,40 @@ public final class LocalInventoryModel {
 
     public func authorize(rootIDs: Set<String>) {
         invalidateConfiguration()
-        authorizedRootIDs = rootIDs.intersection(Set(roots.map(\.id)))
+        var state = editableInventoryState()
+        InventoryConfigurationEditor.authorize(&state, rootIDs: rootIDs)
+        applyEditableInventory(state)
         persist()
     }
     public func addReadRoot(_ directory: URL) {
         guard !additionalReadRoots.contains(directory) else { return }
-        invalidateConfiguration(); additionalReadRoots.append(directory); persist()
+        invalidateConfiguration()
+        var state = editableInventoryState()
+        InventoryConfigurationEditor.addReadRoot(&state, directory: directory)
+        applyEditableInventory(state)
+        persist()
     }
     public func revokeReadRoot(_ directory: URL) {
-        invalidateConfiguration(); additionalReadRoots.removeAll { $0 == directory }; persist()
+        invalidateConfiguration()
+        var state = editableInventoryState()
+        InventoryConfigurationEditor.revokeReadRoot(&state, directory: directory)
+        applyEditableInventory(state)
+        persist()
     }
     public func addHistoryManifest(_ file: URL) {
         guard !historyManifestURLs.contains(file) else { return }
-        invalidateConfiguration(); excludedHistoryManifestURLs.remove(file)
-        historyManifestURLs.append(file); persist()
+        invalidateConfiguration()
+        var state = editableInventoryState()
+        InventoryConfigurationEditor.addHistoryManifest(&state, file: file)
+        applyEditableInventory(state)
+        persist()
     }
     public func removeHistoryManifest(_ file: URL) {
-        invalidateConfiguration(); historyManifestURLs.removeAll { $0 == file }
-        excludedHistoryManifestURLs.insert(file); persist()
+        invalidateConfiguration()
+        var state = editableInventoryState()
+        InventoryConfigurationEditor.removeHistoryManifest(&state, file: file)
+        applyEditableInventory(state)
+        persist()
     }
     /// Saved local project mappings are established locations, not cloud installation facts.
     public func addMappedProjectCandidates(from store: LocalCheckoutStore = .applicationSupport()) {
@@ -164,45 +180,44 @@ public final class LocalInventoryModel {
     public func addProfile(product: LocalAgentProduct, directory: URL, label: String? = nil, version: String? = nil) {
         let profile = LocalAgentProfile(product: product, label: label, configurationRoot: directory, version: version)
         guard !profiles.contains(where: { $0.id == profile.id }) else { return }
-        invalidateConfiguration(); profiles.append(profile)
-        let addedRoots = InventoryCatalog.roots(profile: profile, projects: projects, home: home)
-        roots.append(contentsOf: addedRoots)
-        authorizedRootIDs.formUnion(addedRoots.map(\.id))
+        invalidateConfiguration()
+        var state = editableInventoryState()
+        InventoryConfigurationEditor.addProfile(
+            &state, product: product, directory: directory, label: label, version: version, home: home, authorizeNewRoots: true
+        )
+        applyEditableInventory(state)
         persist()
     }
     public func setProfileVersion(id: String, version: String?) {
-        guard let index = profiles.firstIndex(where: { $0.id == id }) else { return }
-        invalidateConfiguration(); profiles[index].version = version
-        let oldRoots = roots.filter { $0.profileID == id }
-        roots.removeAll { $0.profileID == id }
-        let rebuilt = InventoryCatalog.roots(profile: profiles[index], projects: projects, home: home)
-        roots.append(contentsOf: rebuilt)
-        let approved = Set(oldRoots.filter { authorizedRootIDs.contains($0.id) }.map(\.id))
-        authorizedRootIDs.formUnion(rebuilt.filter { approved.contains($0.id) }.map(\.id))
+        guard profiles.contains(where: { $0.id == id }) else { return }
+        invalidateConfiguration()
+        var state = editableInventoryState()
+        InventoryConfigurationEditor.setProfileVersion(&state, id: id, version: version, home: home)
+        applyEditableInventory(state)
         persist()
     }
     public func addProject(_ directory: URL) {
         let project = InventoryProject(directory: directory)
         guard !projects.contains(where: { $0.id == project.id }) else { return }
-        invalidateConfiguration(); projects.append(project); excludedProjectIDs.remove(project.id)
-        let existingIDs = Set(roots.map(\.id))
-        let addedRoots = profiles.flatMap {
-            InventoryCatalog.roots(profile: $0, projects: [project], home: home)
-        }.filter { !existingIDs.contains($0.id) }
-        roots.append(contentsOf: addedRoots); authorizedRootIDs.formUnion(addedRoots.map(\.id))
+        invalidateConfiguration()
+        var state = editableInventoryState()
+        InventoryConfigurationEditor.addProject(&state, directory: directory, home: home, authorizeNewRoots: true)
+        applyEditableInventory(state)
         persist()
     }
     public func removeProject(id: String) {
-        invalidateConfiguration(); projects.removeAll { $0.id == id }; excludedProjectIDs.insert(id)
-        let removed = Set(roots.filter { $0.scope.projectID == id }.map(\.id))
-        roots.removeAll { removed.contains($0.id) }; authorizedRootIDs.subtract(removed)
-        if projectFilter == id { projectFilter = "all" }; persist()
+        invalidateConfiguration()
+        var state = editableInventoryState()
+        InventoryConfigurationEditor.removeProject(&state, id: id)
+        applyEditableInventory(state)
+        persist()
     }
     public func removeProfile(id: String) {
-        invalidateConfiguration(); profiles.removeAll { $0.id == id }
-        let removed = Set(roots.filter { $0.profileID == id }.map(\.id))
-        roots.removeAll { removed.contains($0.id) }; authorizedRootIDs.subtract(removed)
-        if selectedProfileID == id { selectedProfileID = nil }; persist()
+        invalidateConfiguration()
+        var state = editableInventoryState()
+        InventoryConfigurationEditor.removeProfile(&state, id: id)
+        applyEditableInventory(state)
+        persist()
     }
     public func refreshIfNeeded() async {
         guard !hasRefreshed else { return }
@@ -334,6 +349,28 @@ public final class LocalInventoryModel {
         // Revocation must remove old readable facts immediately, rather than retain unauthorized paths.
         snapshot = nil; index = nil; projectionRevision &+= 1; cachedAssetProjection = nil; cachedAgentProjection = nil; hasRefreshed = false
     }
+    private func editableInventoryState() -> InventoryEditableState {
+        InventoryEditableState(
+            profiles: profiles, projects: projects, roots: roots, authorizedRootIDs: authorizedRootIDs,
+            additionalReadRoots: additionalReadRoots, historyManifestURLs: historyManifestURLs,
+            excludedProjectIDs: excludedProjectIDs, excludedHistoryManifestURLs: excludedHistoryManifestURLs,
+            selectedProfileID: selectedProfileID, projectFilter: projectFilter
+        )
+    }
+
+    private func applyEditableInventory(_ state: InventoryEditableState) {
+        profiles = state.profiles
+        projects = state.projects
+        roots = state.roots
+        authorizedRootIDs = state.authorizedRootIDs
+        additionalReadRoots = state.additionalReadRoots
+        historyManifestURLs = state.historyManifestURLs
+        excludedProjectIDs = state.excludedProjectIDs
+        excludedHistoryManifestURLs = state.excludedHistoryManifestURLs
+        selectedProfileID = state.selectedProfileID
+        projectFilter = state.projectFilter
+    }
+
     private func persist() {
         let config = Configuration(profiles: profiles, roots: roots, projects: projects,
             authorizedRootIDs: authorizedRootIDs, additionalReadRoots: additionalReadRoots, historyManifestURLs: historyManifestURLs,
@@ -357,20 +394,16 @@ public final class LocalInventoryModel {
         let key = AssetProjectionKey(revision: projectionRevision, query: text, kind: kindFilter,
             project: projectFilter, profile: selectedProfileID, source: sourceFilter, status: statusFilter)
         if let cachedAssetProjection, cachedAssetProjection.key == key { return cachedAssetProjection.assets }
-        let projected = snapshot.assets.filter { asset in
-            let instances = index?.instancesByAsset[asset.id] ?? []
-            let exposures = index?.exposuresByAsset[asset.id] ?? []
-            guard kindFilter == "all" || asset.kind.rawValue == kindFilter else { return false }
-            guard projectFilter == "all" || exposures.contains(where: { scopeMatches($0) }) else { return false }
-            guard selectedProfileID == nil || exposures.contains(where: { $0.profileID == selectedProfileID }) else { return false }
-            guard sourceFilter == "all" || instances.contains(where: { $0.source == sourceFilter }) else { return false }
-            guard statusFilter != "issues" || instances.contains(where: { $0.state != .present }) || exposures.contains(where: { $0.visibility == .unresolved }) else { return false }
-            guard statusFilter != "stale" || instances.contains(where: { $0.state == .stale }) else { return false }
-            guard statusFilter != "duplicate" || hasSameNameCopy(asset.id) else { return false }
-            guard !text.isEmpty else { return true }
-            let agentNames = profiles.filter { profile in exposures.contains { $0.profileID == profile.id } }.map(\.label)
-            return ([asset.name, asset.summary] + instances.map { $0.entityURL.path } + exposures.map { $0.entryURL.path } + agentNames).contains { $0.localizedCaseInsensitiveContains(text) }
-        }
+        let resolvedIndex = index ?? LocalInventoryIndex(snapshot: LocalInventorySnapshot())
+        let projected = InventoryProjection.assets(
+            snapshot: snapshot,
+            index: resolvedIndex,
+            filter: InventoryViewFilter(
+                query: text, kind: kindFilter, project: projectFilter, profileID: selectedProfileID,
+                source: sourceFilter, status: statusFilter, profiles: profiles
+            ),
+            duplicateIDs: index?.duplicateAssetIDs ?? []
+        )
         cachedAssetProjection = (key, projected)
         return projected
     }

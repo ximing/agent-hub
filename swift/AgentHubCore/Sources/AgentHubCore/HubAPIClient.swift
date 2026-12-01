@@ -24,6 +24,10 @@ public struct HubAPIClient: Sendable {
         public static let oidcStatus = "/api/v1/auth/oidc/status"
         public static let oidcExchange = "/api/v1/auth/oidc/exchange"
         public static let accessTokens = "/api/v1/auth/access-tokens"
+
+        public static func accessToken(_ id: String) -> String {
+            "/api/v1/auth/access-tokens/\(id)"
+        }
         public static let me = "/api/v1/me"
         public static let assets = "/api/v1/assets"
         public static let devices = "/api/v1/devices"
@@ -195,6 +199,16 @@ public struct HubAPIClient: Sendable {
 
     public func me() async throws -> Me {
         try await perform(method: "GET", path: Path.me, authorize: true, as: Me.self)
+    }
+
+    /// Deletes one access token by the id returned when it was issued. This does not read the device's current credential.
+    public func revokeAccessToken(id: String) async throws -> RevokeAccessTokenResponse {
+        try await perform(
+            method: "DELETE",
+            path: Path.accessToken(try validateSegment(id)),
+            authorize: true,
+            as: RevokeAccessTokenResponse.self
+        )
     }
 
     public func revokeDeviceCredential(deviceId: String) async throws -> RevokeAccessTokenResponse {

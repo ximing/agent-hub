@@ -1,19 +1,9 @@
+import AgentHubContract
 import AgentHubCore
 import Foundation
 
-/// Non-sensitive, service-scoped choices only. Implementations never receive PATs or passwords.
-@MainActor
-public protocol SessionAccountPreferences: AnyObject {
-    func lastAccountID(service: String) -> String?
-    func isAutomaticRestoreDisabled(_ key: CredentialKey) -> Bool
-    func didSignIn(_ key: CredentialKey)
-    func disableAutomaticRestore(_ key: CredentialKey)
-    func needsCredentialBackendLogin(service: String) -> Bool
-}
-
-public extension SessionAccountPreferences {
-    func needsCredentialBackendLogin(service: String) -> Bool { false }
-}
+public typealias SessionAccountPreferences = AccountSelectionStore
+public typealias CredentialPersistenceState = AgentHubCore.CredentialPersistenceState
 
 @MainActor
 public final class MemorySessionAccountPreferences: SessionAccountPreferences {
@@ -78,6 +68,43 @@ public struct SessionCredentialConfiguration {
     }
 }
 
-public enum CredentialPersistenceState: Equatable, Sendable {
-    case memoryOnly, persisted, notPersisted, cleanupIncomplete
+@MainActor
+final class SessionAPIBridge {
+    private let makeClient: @MainActor (String?) -> any HubAPI
+    private(set) var latest: (any HubAPI)?
+
+    init(_ makeClient: @escaping @MainActor (String?) -> any HubAPI) {
+        self.makeClient = makeClient
+    }
+
+    func make(_ token: String?) -> any AuthenticationAPI {
+        let api = makeClient(token)
+        latest = api
+        return HubAPIAuthenticationAdapter(api: api)
+    }
+}
+
+@MainActor
+final class HubAPIAuthenticationAdapter: AuthenticationAPI {
+    private let api: any HubAPI
+
+    init(api: any HubAPI) { self.api = api }
+
+    func login(_ request: LoginRequest) async throws -> LoginResponse { try await api.login(request) }
+    func register(_ request: LoginRequest) async throws -> LoginResponse { try await api.register(request) }
+    func oidcStatus() async throws -> OidcStatus { try await api.oidcStatus() }
+    func exchangeOidc(code: String) async throws -> LoginResponse { try await api.exchangeOidc(code: code) }
+    func me() async throws -> Me { try await api.me() }
+    func createDevice(_ request: CreateDeviceRequest, idempotencyKey: String) async throws -> Device {
+        try await api.createDevice(request, idempotencyKey: idempotencyKey)
+    }
+    func issueAccessToken(_ request: IssueAccessTokenBody, idempotencyKey: String) async throws -> IssueAccessTokenResponse {
+        try await api.issueAccessToken(request, idempotencyKey: idempotencyKey)
+    }
+    func revokeAccessToken(id: String) async throws -> RevokeAccessTokenResponse {
+        try await api.revokeAccessToken(id: id)
+    }
+    func revokeDeviceCredential(deviceId: String) async throws -> RevokeAccessTokenResponse {
+        try await api.revokeDeviceCredential(deviceId: deviceId)
+    }
 }

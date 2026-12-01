@@ -10,6 +10,14 @@ public actor ManagedInstallationStore {
         let body = try ManagedRecordFiles(directory: directory).load()
         return body.records.filter { identity == nil || $0.identity == identity }
     }
+    /// Reads the ledger under the installation lock. A missing file is an empty ledger.
+    /// Corrupt JSON throws and must not be treated as an empty complete list.
+    public func recordsForPrune() throws -> [ManagedInstallationRecord] {
+        let files = ManagedRecordFiles(directory: directory)
+        let lock = try files.lock()
+        defer { lock.release() }
+        return try files.load().records
+    }
     public func setAutomaticUpdates(id: String, identity: ManagedInstallationIdentity, enabled: Bool) throws {
         let files = ManagedRecordFiles(directory: directory), lock = try files.lock()
         defer { lock.release() }
@@ -115,7 +123,9 @@ struct ManagedRecordFiles {
         let encoder = JSONEncoder(); encoder.outputFormatting = [.sortedKeys]
         try root.write(Self.fileName, data: encoder.encode(body))
     }
-    func lock() throws -> ManagedFileLock { try ManagedFileLock(root: ManagedDirectory(url: directory, create: true)) }
+    func lock(blocking: Bool = false) throws -> ManagedFileLock {
+        try ManagedFileLock(root: ManagedDirectory(url: directory, create: true), blocking: blocking)
+    }
 }
 
 func validateManagedIdentity(_ identity: ManagedInstallationIdentity) throws {
@@ -246,20 +256,28 @@ final class ManagedDirectory {
 
 final class ManagedFileLock {
     private var fd: Int32
-    init(root: ManagedDirectory) throws {
+    /// `blocking` waits for the installation ledger lock. Non-blocking callers still fail with `busy`.
+    /// The central skill lock is a different file and is taken only after this one.
+    init(root: ManagedDirectory, blocking: Bool = false) throws {
         fd = openat(root.fd, ".managed-installation.lock", O_RDWR | O_CREAT | O_NOFOLLOW | O_CLOEXEC | O_NONBLOCK, 0o600)
         guard fd >= 0 else { throw ManagedInstallationError.io("open lock") }
         var stamp = stat()
         guard fstat(fd, &stamp) == 0, posixKind(stamp.st_mode) == "file", stamp.st_uid == geteuid(), stamp.st_nlink == 1 else {
             close(fd); fd = -1; throw ManagedInstallationError.invalidAuthorization
         }
-        guard managedFlock(fd, LOCK_EX | LOCK_NB) == 0 else { close(fd); fd = -1; throw ManagedInstallationError.busy }
+        if blocking {
+            while flock(fd, LOCK_EX) != 0 {
+                if errno == EINTR { continue }
+                close(fd); fd = -1
+                throw ManagedInstallationError.io("lock installation")
+            }
+        } else {
+            guard flock(fd, LOCK_EX | LOCK_NB) == 0 else { close(fd); fd = -1; throw ManagedInstallationError.busy }
+        }
     }
-    func release() { if fd >= 0 { _ = managedFlock(fd, LOCK_UN); close(fd); fd = -1 } }
+    func release() { if fd >= 0 { _ = flock(fd, LOCK_UN); close(fd); fd = -1 } }
     deinit { release() }
 }
-
-@_silgen_name("flock") private func managedFlock(_ fd: Int32, _ operation: Int32) -> Int32
 
 func managedCanonicalURL(_ url: URL) -> URL {
     let path = url.standardizedFileURL.path

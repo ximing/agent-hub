@@ -144,6 +144,19 @@ public struct LocalExternalSkillCheckoutStore: Sendable {
         remove(pluginID: pluginID, externalIDs: Set(index.skills.keys).subtracting(keeping))
     }
 
+    public func indexedExternalIDs(pluginID: String) -> Set<String> {
+        guard let keys = loadIndex(pluginID: pluginID)?.skills.keys else { return [] }
+        return Set(keys)
+    }
+
+    /// Plugin directories that already have a checkout index. An empty live ledger still prunes these.
+    public func indexedPluginIDs() -> Set<String> {
+        let root = home.appendingPathComponent(".agent-hub", isDirectory: true)
+            .appendingPathComponent("external", isDirectory: true)
+        guard let names = try? FileManager.default.contentsOfDirectory(atPath: root.path) else { return [] }
+        return Set(names.filter { PluginManifestValidator.validID($0) && loadIndex(pluginID: $0) != nil })
+    }
+
     private func owns(pluginID: String, externalID: String, slug: String) -> Bool {
         if let marker = loadMarker(pluginID: pluginID, slug: slug) { return marker.externalID == externalID }
         if let entry = loadIndex(pluginID: pluginID)?.skills[externalID], entry.slug == slug { return true }

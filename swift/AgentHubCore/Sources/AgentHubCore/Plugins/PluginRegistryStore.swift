@@ -24,7 +24,7 @@ public struct PluginRegistration: Codable, Equatable, Sendable, Identifiable {
 public actor PluginRegistryStore {
     public nonisolated let directory: URL
     private let credentials: any CredentialStore
-    public init(directory: URL, credentials: any CredentialStore = KeychainCredentialStore(namespace: "com.agenthub.plugins")) {
+    public init(directory: URL, credentials: any CredentialStore = KeychainCredentialStore(namespace: CLIKeychainNamespace.plugins)) {
         self.directory = directory; self.credentials = credentials
     }
     public func list() throws -> [PluginRegistration] { try PluginRegistryFiles(directory: directory).load() }

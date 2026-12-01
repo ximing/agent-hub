@@ -232,9 +232,6 @@ enum AtomicStateFile {
     }
 }
 
-@_silgen_name("flock")
-private func agentHubFlock(_ fd: Int32, _ operation: Int32) -> Int32
-
 public enum DeploymentLockError: Error, Equatable, Sendable {
     case busy
     case io(String)
@@ -258,7 +255,7 @@ public final class DeploymentLock: @unchecked Sendable {
         if fd < 0 {
             throw DeploymentLockError.io(String(cString: strerror(errno)))
         }
-        if agentHubFlock(fd, LOCK_EX | LOCK_NB) != 0 {
+        if flock(fd, LOCK_EX | LOCK_NB) != 0 {
             _ = Darwin.close(fd)
             throw DeploymentLockError.busy
         }
@@ -271,7 +268,7 @@ public final class DeploymentLock: @unchecked Sendable {
 
     public func release() {
         if fd >= 0 {
-            _ = agentHubFlock(fd, LOCK_UN)
+            _ = flock(fd, LOCK_UN)
             _ = Darwin.close(fd)
             fd = -1
         }

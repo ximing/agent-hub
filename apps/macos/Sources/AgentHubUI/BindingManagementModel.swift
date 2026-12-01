@@ -55,8 +55,7 @@ public final class BindingManagementModel {
     private func readPage(append: Bool, mayRestart: Bool) async {
         guard let api = session.api else { return }
         let epoch = session.sessionEpoch, requestRevision = revision
-        var pageQuery = query
-        if append { pageQuery.cursor = nextCursor; pageQuery.snapshotCursor = snapshotCursor }
+        let pageQuery = append ? query.page(cursor: nextCursor, snapshotCursor: snapshotCursor) : query
         let read = reads.start { try await api.listBindings(pageQuery) }
         isLoading = true; failure = nil; serverNeedsUpgrade = false
         defer { reads.finish(read.id); if revision == requestRevision, reads.isCurrent(read.id) { isLoading = false } }
@@ -67,8 +66,7 @@ public final class BindingManagementModel {
             total = page.total; nextCursor = page.nextCursor?.raw; snapshotCursor = page.snapshotCursor.raw
         } catch {
             guard session.sessionEpoch == epoch, revision == requestRevision, reads.isCurrent(read.id) else { return }
-            if case let HubClientError.conflict(server) = error,
-               server.details == .object(["reason": .string("BINDING_LIST_STALE")]), mayRestart {
+            if BindingListFailure.isStale(error), mayRestart {
                 items = []; total = 0; nextCursor = nil; snapshotCursor = nil
                 await readPage(append: false, mayRestart: false)
                 return
@@ -82,7 +80,7 @@ public final class BindingManagementModel {
     }
 
     public func setEnabled(_ item: BindingManagementItem, enabled: Bool) async {
-        guard item.tombstonedAt == nil, item.binding.enabled != enabled, !enabled || Self.canEditTargets(item) else { return }
+        guard BindingRules.allowsEnabledChange(item.binding, enabled: enabled, tombstoned: item.tombstonedAt != nil) else { return }
         await mutate(item) { api in
             _ = try await api.patchBinding(id: item.binding.id.raw,
                 request: PatchBindingRequest(baseGeneration: item.binding.generation.raw, enabled: enabled), idempotencyKey: nil)
@@ -90,13 +88,15 @@ public final class BindingManagementModel {
     }
 
     public func setRevision(_ item: BindingManagementItem, pinnedRevisionID: String?) async {
-        guard Self.canEditTargets(item), item.tombstonedAt == nil else { return }
+        guard BindingRules.canEditTargets(item.binding), item.tombstonedAt == nil else { return }
         if item.binding.revisionSelector.kind.raw == (pinnedRevisionID == nil ? "followLatest" : "pinned"),
            item.binding.revisionSelector.revisionId?.raw == pinnedRevisionID { return }
         await mutate(item) { api in
             if let pinnedRevisionID {
                 let revision = try await api.revision(assetId: item.binding.assetId.raw, revisionId: pinnedRevisionID)
-                guard revision.assetId == item.binding.assetId else { throw HubClientError.invalidRequest("版本不属于该资产。") }
+                guard BindingRules.pinnedBelongsToAsset(revisionAssetID: revision.assetId.raw, bindingAssetID: item.binding.assetId.raw) else {
+                    throw HubClientError.invalidRequest("版本不属于该资产。")
+                }
             }
             _ = try await api.patchBinding(id: item.binding.id.raw,
                 request: PatchBindingRequest(baseGeneration: item.binding.generation.raw,
@@ -105,21 +105,20 @@ public final class BindingManagementModel {
     }
 
     public static func canEditTargets(_ item: BindingManagementItem) -> Bool {
-        guard case .known = item.binding.scope, case .known = item.binding.revisionSelector.kind else { return false }
-        return item.binding.targets.allSatisfy { target in
-            if case .known = target.product, case .known = target.surface { return true }; return false
-        }
+        BindingRules.canEditTargets(item.binding)
     }
 
     public func removeTarget(_ item: BindingManagementItem, index: Int) async {
-        guard Self.canEditTargets(item), item.tombstonedAt == nil, item.binding.targets.indices.contains(index) else { return }
-        if item.binding.targets.count == 1 { await remove(item); return }
-        let remaining = item.binding.targets.enumerated().filter { $0.offset != index }.map { _, target in
-            BindingTargetBody(product: target.product.raw, surface: target.surface.raw, nativeEntry: target.nativeEntry)
-        }
-        await mutate(item) { api in
-            _ = try await api.patchBinding(id: item.binding.id.raw,
-                request: PatchBindingRequest(baseGeneration: item.binding.generation.raw, targets: remaining), idempotencyKey: nil)
+        switch BindingRules.targetRemoval(binding: item.binding, index: index, tombstoned: item.tombstonedAt != nil) {
+        case .refused:
+            return
+        case .deleteBinding:
+            await remove(item)
+        case .patch(let remaining):
+            await mutate(item) { api in
+                _ = try await api.patchBinding(id: item.binding.id.raw,
+                    request: PatchBindingRequest(baseGeneration: item.binding.generation.raw, targets: remaining), idempotencyKey: nil)
+            }
         }
     }
 
@@ -140,14 +139,25 @@ public final class BindingManagementModel {
         if item.subscription == nil, case .unknown = item.binding.scope { return }
         await mutate(item, reconcileSubscription: enabled) { api in
             let instances: [String]
-            if let existing = item.subscription { instances = existing.localInstanceIds.map(\.raw) }
-            else if case .known(.project) = item.binding.scope {
-                guard let projectID = item.binding.projectId?.raw,
-                      let checkout = try self.checkouts.checkout(projectID: projectID) else {
-                    throw HubClientError.invalidRequest("先为这个项目选择本机目录。")
+            if let existing = item.subscription {
+                instances = existing.localInstanceIds.map(\.raw)
+            } else {
+                let checkout: LocalCheckout?
+                if case .known(.project) = item.binding.scope, let projectID = item.binding.projectId?.raw {
+                    checkout = try self.checkouts.checkout(projectID: projectID)
+                } else {
+                    checkout = nil
                 }
-                instances = [checkout.localInstanceID]
-            } else { instances = [deviceID] }
+                do {
+                    instances = try BindingRules.subscriptionInstances(
+                        binding: item.binding, deviceID: deviceID, checkout: checkout, existingInstanceIDs: nil
+                    )
+                } catch BindingRuleFailure.missingProject, BindingRuleFailure.missingCheckout {
+                    throw HubClientError.invalidRequest("先为这个项目选择本机目录。")
+                } catch {
+                    throw HubClientError.invalidRequest("未知范围不能新建订阅。")
+                }
+            }
             _ = try await api.putSubscription(deviceId: deviceID, bindingId: item.binding.id.raw,
                 request: SubscriptionBody(baseGeneration: item.subscription?.generation.raw ?? "0",
                     localInstanceIds: instances, enabled: enabled, tombstone: false), idempotencyKey: nil)

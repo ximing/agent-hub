@@ -29,13 +29,12 @@ public struct PluginCLIContext: Sendable {
     }
 
     static func live(_ invocation: Invocation) -> PluginCLIContext {
-        let home = invocation.environment["HOME"].map { URL(fileURLWithPath: $0, isDirectory: true) }
-            ?? FileManager.default.homeDirectoryForCurrentUser
-        let support = home.appendingPathComponent("Library/Application Support/AgentHub", isDirectory: true)
+        let paths = invocation.runtime?.paths ?? StatePaths.resolving(environment: invocation.environment)
         let installationDirectory = invocation.flags["state-directory"] == nil
-            ? support.appendingPathComponent("managed-installations", isDirectory: true) : invocation.stateDirectory
-        return PluginCLIContext(registry: PluginRegistryStore(directory: support.appendingPathComponent("Plugins", isDirectory: true)),
-            home: home, installationDirectory: installationDirectory, interactive: isatty(STDIN_FILENO) == 1,
+            ? paths.managedInstallationsDirectory : invocation.stateDirectory
+        let credentials = invocation.runtime?.pluginCredentials() ?? KeychainCredentialStore(namespace: CLIKeychainNamespace.plugins)
+        return PluginCLIContext(registry: PluginRegistryStore(directory: paths.pluginRegistryDirectory, credentials: credentials),
+            home: paths.home, installationDirectory: installationDirectory, interactive: isatty(STDIN_FILENO) == 1,
             writeTrust: { FileHandle.standardError.write(Data(($0 + "\n").utf8)) },
             confirmTrust: {
                 FileHandle.standardError.write(Data("Trust this executable plugin? [y/N] ".utf8))
@@ -158,103 +157,7 @@ func previewExternalSource(_ invocation: Invocation, pluginID: String, externalI
         text: (["\(fetched.title) — \(slug)"] + package.files.map { $0.isBinary ? "\($0.relativePath) [binary, \($0.byteLength) bytes]" : $0.relativePath } + issues + [markdown]).joined(separator: "\n"))
 }
 
-private struct SourceInstallationResult: Encodable {
-    let installed: Bool
-    let installation: ManagedInstallationRecord
-    let metadataSync: String
-    let hubAssetId: String?
-    let syncErrorCode: String?
-}
 
-func installExternalSource(_ invocation: Invocation, command: SourceInstallCommand, session: URLSession) async throws -> CLIResult {
-    guard let product = LocalAgentProduct(rawValue: command.agent) else {
-        throw CLIFailure.usage("agent must be \(LocalAgentProduct.allCases.map(\.rawValue).joined(separator: ", "))")
-    }
-    guard ["global", "project"].contains(command.scope),
-          (command.scope == "project") == (command.project != nil) else {
-        throw CLIFailure.usage("scope must be global or project; --project is required only for project scope")
-    }
-    guard !(command.syncMetadata && command.localOnly) else { throw CLIFailure.usage("--sync-metadata and --local-only are mutually exclusive") }
-    guard command.note == nil || command.syncMetadata else { throw CLIFailure.usage("--note requires --sync-metadata") }
-    guard command.note.map({ $0.utf16.count <= 4000 }) ?? true else { throw CLIFailure.usage("note must be at most 4000 characters") }
-    if command.syncMetadata && invocation.token == nil { throw CLIFailure.unauthenticated("--sync-metadata requires a PAT") }
-    let context = pluginContext(invocation)
-    let registration = try await requirePlugin(command.pluginID, context: context)
-    let authorization = try ManagedInstallationAuthorization(home: context.home, product: product,
-        projectDirectory: command.project.map { URL(fileURLWithPath: ($0 as NSString).expandingTildeInPath, isDirectory: true) })
-    let fetched = try await context.registry.provider(id: command.pluginID, resolver: context.resolver)
-        .fetch(ExternalSkillFetchRequest(externalId: command.externalID, name: command.externalID))
-    defer { try? fetched.cleanup() }
-    let store = ManagedInstallationStore(directory: context.installationDirectory)
-    let existing = try await store.records(identity: .localOnly).first { record in
-        guard record.product == product, record.rootURL.standardizedFileURL.path == authorization.rootURL.standardizedFileURL.path,
-              case .externalPlugin(let plugin, let external, _, _, _, _) = record.origin else { return false }
-        return plugin == command.pluginID && external == command.externalID
-    }
-    let installer = LocalExternalSkillInstaller(stateDirectory: context.installationDirectory)
-    let installed = try await installer.apply(LocalExternalSkillInstallRequest(pluginID: command.pluginID, externalID: command.externalID,
-        externalName: fetched.externalName, upstreamVersion: fetched.upstreamVersion, title: fetched.title,
-        sourceDirectory: fetched.skillDirectory, authorization: authorization, existingInstallationID: existing?.id,
-        replacePolicy: command.replaceSelected ? .replaceSelectedDirectory : .preserveUnmanaged))
-    var metadataSync = "localOnly"
-    var hubID: String?
-    var syncError: String?
-    var record = installed
-    if command.syncMetadata {
-        do {
-            let asset = try await syncExternalMetadata(invocation, client: invocation.client(session: session),
-                registration: registration, fetched: fetched, record: installed, note: command.note)
-            try await store.setExternalHubAssetID(id: installed.id, identity: installed.identity, hubAssetID: asset.id.raw)
-            record = try await store.records(identity: installed.identity).first(where: { $0.id == installed.id }) ?? installed
-            metadataSync = "synced"; hubID = asset.id.raw
-        } catch {
-            metadataSync = "pending"
-            syncError = (error as? CLIFailure)?.errorCode ?? (error as? HubClientError).map { mapClientError($0, deploy: false).errorCode } ?? "METADATA_SYNC_FAILED"
-        }
-    }
-    let result = SourceInstallationResult(installed: true, installation: record, metadataSync: metadataSync, hubAssetId: hubID, syncErrorCode: syncError)
-    let status = metadataSync == "pending" ? "Installed on this Mac; cloud metadata pending. Retry with the same sources install command."
-        : "Installed on this Mac; metadata: \(metadataSync)."
-    let central = record.centralEntityURL.map { "\ncentral: \($0.path)" } ?? ""
-    return try pluginResult(invocation, value: result, text: "\(status)\n\(record.product.rawValue) \(command.scope): \(record.entityURL.path)\(central)")
-}
-
-private func syncExternalMetadata(_ invocation: Invocation, client: HubAPIClient, registration: PluginRegistration,
-                                  fetched: ExternalSkillFetchResult, record: ManagedInstallationRecord, note: String?) async throws -> Asset {
-    let digest = registration.manifest.metadataSyncPolicy.allowDigest
-        ? try JSONDecoder().decode(Sha256Hex.self, from: JSONEncoder().encode(record.outputDigest)) : nil
-    // Locator hints may contain private routing metadata. Only the explicitly
-    // allowlisted reference fields cross this boundary; descriptions never do.
-    let reference = try ExternalReference(pluginId: registration.id, externalId: fetched.externalId,
-        externalName: fetched.externalName, upstreamVersion: fetched.upstreamVersion, expectedDigest: digest, locatorHints: [:])
-    var cursor: String?
-    var seen = Set<String>()
-    var matching: Asset?
-    var slugCollision = false
-    repeat {
-        let page = try await client.listAssets(AssetListQuery(cursor: cursor, limit: 100, storageMode: .externalReference))
-        for asset in page.items {
-            if asset.externalReference?.pluginId == registration.id && asset.externalReference?.externalId == fetched.externalId {
-                guard matching == nil else { throw CLIFailure.usage("multiple cloud references match this source") }
-                matching = asset
-            } else if asset.slug == record.slug { slugCollision = true }
-        }
-        cursor = page.nextCursor?.raw
-        if let cursor, !seen.insert(cursor).inserted { throw CLIFailure.usage("cloud pagination did not advance") }
-    } while cursor != nil
-    if let asset = matching {
-        return try await client.updateAsset(id: asset.id.raw, request: UpdateAssetRequest(
-            description: note.map { .value($0) } ?? .unchanged,
-            externalReference: ExternalReferenceUpdate(externalName: fetched.externalName,
-                upstreamVersion: fetched.upstreamVersion.map { .value($0) } ?? .null,
-                expectedDigest: digest.map { .value($0) } ?? .null, locatorHints: [:])), idempotencyKey: invocation.idempotencyKey)
-    }
-    guard !slugCollision else { throw CLIFailure.usage("cloud slug belongs to a different external reference") }
-    return try await client.createAsset(CreateAssetRequest(kind: "skill", slug: record.slug,
-        title: registration.manifest.metadataSyncPolicy.allowTitle ? fetched.title : record.slug,
-        description: note, tags: registration.manifest.metadataSyncPolicy.allowTags ? invocation.tags : [],
-        favorite: false, source: nil, storageMode: .externalReference, externalReference: reference), idempotencyKey: invocation.idempotencyKey)
-}
 
 func mapPluginCommandFailure(_ error: any Error) -> CLIFailure? {
     if let error = error as? PluginError {

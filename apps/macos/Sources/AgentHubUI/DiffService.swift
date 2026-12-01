@@ -1,3 +1,4 @@
+import AgentHubCore
 import Foundation
 
 /// Revision IDs and immutable content digests, never account display names or body text.
@@ -51,9 +52,9 @@ public struct DiffCacheStatistics: Equatable, Sendable {
 /// One detached calculation and one replaceable pending request bound synchronous work;
 /// canceling a calculation never frees its slot until it actually finishes.
 public actor DiffService {
-    public static let maximumInputUTF8Bytes = 2 * 1_024 * 1_024
-    public static let maximumLinesPerSide = 20_000
-    public static let maximumResidualProduct = 2_000_000
+    public static let maximumInputUTF8Bytes = BoundedTextDiff.maximumInputUTF8Bytes
+    public static let maximumLinesPerSide = BoundedTextDiff.maximumLinesPerSide
+    public static let maximumResidualProduct = BoundedTextDiff.maximumResidualProduct
     public static let maximumCacheCount = 4
     public static let maximumCacheEstimatedBytes = 8 * 1_024 * 1_024
 
@@ -214,33 +215,21 @@ public actor DiffService {
     }
 
     static func exceedsProductLimit(_ oldCount: Int, _ newCount: Int) -> Bool {
-        // Division avoids overflow even when tested independently with Int.max.
-        newCount > 0 && oldCount > maximumResidualProduct / newCount
-    }
-
-    private static func exceedsLineLimit(_ text: String) -> Bool {
-        guard !text.isEmpty else { return false }
-        var count = 0
-        for byte in text.utf8 where byte == 10 {
-            count += 1
-            if count > maximumLinesPerSide { return true }
-        }
-        if text.utf8.last != 10 { count += 1 }
-        return count > maximumLinesPerSide
+        BoundedTextDiff.exceedsProductLimit(oldCount, newCount)
     }
 
     nonisolated static func calculate(_ request: DiffRequest) -> DiffResult {
-        guard !Task.isCancelled else { return .canceled }
-        let oldBytes = request.old.utf8.count
-        guard oldBytes <= maximumInputUTF8Bytes,
-              request.new.utf8.count <= maximumInputUTF8Bytes - oldBytes else { return .tooLarge(.inputBytes) }
-        guard !exceedsLineLimit(request.old), !exceedsLineLimit(request.new) else { return .tooLarge(.lineCount) }
-        let prepared = TextDiff.Prepared(old: request.old, new: request.new)
-        guard !Task.isCancelled else { return .canceled }
-        guard !exceedsProductLimit(prepared.oldResidualCount, prepared.newResidualCount) else {
+        switch BoundedTextDiff.evaluate(old: request.old, new: request.new, isCancelled: { Task.isCancelled }) {
+        case .ready(let diff):
+            return .ready(diff)
+        case .tooLarge(.inputBytes):
+            return .tooLarge(.inputBytes)
+        case .tooLarge(.lineCount):
+            return .tooLarge(.lineCount)
+        case .tooLarge(.residualProduct):
             return .tooLarge(.residualProduct)
+        case .canceled:
+            return .canceled
         }
-        let diff = TextDiff(prepared: prepared)
-        return Task.isCancelled ? .canceled : .ready(diff)
     }
 }

@@ -5,9 +5,9 @@ import Foundation
 public actor ManagedAssetInstaller {
     public nonisolated let stateDirectory: URL
     private let engine: ManagedDirectoryCommitEngine
-    public init(stateDirectory: URL, now: @escaping @Sendable () -> Date = { Date() }) {
+    public init(stateDirectory: URL, now: @escaping @Sendable () -> Date = { Date() }, afterCommit: (@Sendable () throws -> Void)? = nil) {
         self.stateDirectory = stateDirectory
-        engine = ManagedDirectoryCommitEngine(stateDirectory: stateDirectory, now: now)
+        engine = ManagedDirectoryCommitEngine(stateDirectory: stateDirectory, now: now, hooks: ManagedInstallerHooks(afterCommit: afterCommit))
     }
     init(stateDirectory: URL, now: @escaping @Sendable () -> Date = { Date() }, hooks: ManagedInstallerHooks) {
         self.stateDirectory = stateDirectory

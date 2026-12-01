@@ -11,6 +11,7 @@
 - [四端兼容矩阵](compatibility.md)
 - [开发指南](development.md)（[English](development.en.md)）
 - [运行说明](running.md)
+- [CLI](cli.md)
 - [macOS 登录凭据与本机资产／Agent 需求](macos-credentials-global-agents-requirements.md)
 - [Skill 包创建与预览](skill-package-requirements.md)
 - [外部技能源插件与仅元数据同步方案](skill-source-plugins.md)
@@ -31,7 +32,7 @@
 | 模块 | 现行文档 |
 | --- | --- |
 | 产品 | [主线](product-core-workflow.md)、[PRD](prd.md)、[凭据与本机视角](macos-credentials-global-agents-requirements.md)、[Skill 包](skill-package-requirements.md) |
-| 客户端 | [原生控件](design/native-controls.md)、[几何稿](design/macos-app.html)、[开发指南](development.md) |
+| 客户端 | [CLI](cli.md)、[原生控件](design/native-controls.md)、[几何稿](design/macos-app.html)、[开发指南](development.md) |
 | 服务端与部署 | [架构](architecture.md)、[部署协议](deployment-protocol.md)、[运行说明](running.md) |
 | 兼容与编译 | [兼容矩阵](compatibility.md)、[部署协议](deployment-protocol.md) |
 | 开发与发行 | [开发指南](development.md)、[English](development.en.md)、[发行手册](../tools/macos-release/README.md) |

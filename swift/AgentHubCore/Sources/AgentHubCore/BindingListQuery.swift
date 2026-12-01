@@ -34,4 +34,12 @@ public struct BindingListQuery: Equatable, Sendable {
         if includeDeleted { pairs.append(("includeDeleted", "true")) }
         return pairs.compactMap { key, value in value.map { URLQueryItem(name: key, value: $0) } }
     }
+
+    /// A later page must send both cursors. The first page sends neither.
+    public func page(cursor: String?, snapshotCursor: String?) -> BindingListQuery {
+        var copy = self
+        copy.cursor = cursor
+        copy.snapshotCursor = snapshotCursor
+        return copy
+    }
 }

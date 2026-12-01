@@ -5,12 +5,16 @@ import Foundation
 struct PluginsCommand: ParsableCommand {
     static let configuration = CommandConfiguration(commandName: "plugins", abstract: "管理本机技能源插件。",
         subcommands: [PluginInstallCommand.self, PluginListCommand.self, PluginConfigCommand.self,
-                      PluginCheckCommand.self, PluginUpdateCommand.self, PluginRemoveCommand.self])
+                      PluginCheckCommand.self, PluginUpdateCommand.self, PluginRemoveCommand.self,
+                      PluginEnableCommand.self, PluginDisableCommand.self] as [any ParsableCommand.Type] + CLICommandExtensions.plugins)
 }
 
 struct SourcesCommand: ParsableCommand {
     static let configuration = CommandConfiguration(commandName: "sources", abstract: "搜索、预览和本机安装外部 Skill。",
-        subcommands: [SourceSearchCommand.self, SourcePreviewCommand.self, SourceInstallCommand.self])
+        subcommands: [SourceSearchCommand.self, SourcePreviewCommand.self, SourceInstallCommand.self,
+                      SourceCheckoutCommand.self, SourcePathCommand.self, SourceSyncMetadataCommand.self,
+                      SourceCheckUpdatesCommand.self, SourceUpdateCommand.self, SourceConfigureCommand.self,
+                      SourceUninstallCommand.self, SourceRevokeMetadataCommand.self] as [any ParsableCommand.Type] + CLICommandExtensions.sources)
 }
 
 struct PluginInstallCommand: CLICommand {
@@ -184,7 +188,8 @@ struct SourceInstallCommand: CLICommand {
     @OptionGroup var globals: GlobalOptions
     @Argument var pluginID: String
     @Argument var externalID: String
-    @Option(help: "claude|codex|grok|antigravity|cursor|opencode|gemini_cli|github_copilot|openclaw|trae|cline|kimi|pi|qoder|trae_cn|zcode|hermes|workbuddy|deepseek_harness|catpaw") var agent: String
+    @Option(help: "claude|codex|grok|antigravity|cursor|opencode|gemini_cli|github_copilot|openclaw|trae|cline|kimi|pi|qoder|trae_cn|zcode|hermes|workbuddy|deepseek_harness|catpaw。可重复；同一目录只写一次。") var agent: [String]
+    @Option(name: .customLong("automatic-updates"), help: "true 或 false。省略时为 true。不会把一次性覆盖记成偏好。") var automaticUpdates: String?
     @Option(help: "global|project") var scope: String
     @Option(help: "项目目录，项目范围时必填。") var project: String?
     @Flag(help: "落盘成功后同步引用元数据，需要 PAT。") var syncMetadata = false
@@ -193,6 +198,6 @@ struct SourceInstallCommand: CLICommand {
     @Option(help: "用户主动填写的非敏感备注；绝不复制上游描述。") var note: String?
     var values: [String: String] { [:] }
     func execute(_ invocation: Invocation, session: URLSession) async throws -> CLIResult {
-        try await installExternalSource(invocation, command: self, session: session)
+        try await ExternalInstallationDispatch.install(invocation, command: self, session: session)
     }
 }

@@ -8,6 +8,7 @@ let package = Package(
     ],
     products: [
         .library(name: "AgentHubCore", targets: ["AgentHubCore"]),
+        .executable(name: "AgentHubStateProbe", targets: ["AgentHubStateProbe"]),
     ],
     dependencies: [
         .package(path: "../AgentHubContract"),
@@ -19,9 +20,13 @@ let package = Package(
             name: "AgentHubCore",
             dependencies: ["AgentHubContract", "FileBackend", .product(name: "TOMLDecoder", package: "TOMLDecoder")]
         ),
+        .executableTarget(
+            name: "AgentHubStateProbe",
+            dependencies: ["AgentHubCore", "AgentHubContract"]
+        ),
         .testTarget(
             name: "AgentHubCoreTests",
-            dependencies: ["AgentHubCore", "AgentHubContract", "FileBackend"]
+            dependencies: ["AgentHubCore", "AgentHubContract", "FileBackend", "AgentHubStateProbe"]
         ),
     ]
 )

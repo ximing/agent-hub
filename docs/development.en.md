@@ -116,6 +116,8 @@ You can also open `apps/macos/AgentHub.xcodeproj` in Xcode and build/run the `Ag
 swift run --package-path swift/AgentHubCLI agent-hub --help
 ```
 
+Command compatibility and exit codes are in [CLI](cli.md).
+
 ---
 
 ## Testing

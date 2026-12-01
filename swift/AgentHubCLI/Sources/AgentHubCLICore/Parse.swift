@@ -3,7 +3,7 @@ import AgentHubCore
 import ArgumentParser
 import Foundation
 
-struct Invocation {
+struct Invocation: Sendable {
     var json: Bool
     var baseURL: URL
     var token: String?
@@ -16,26 +16,20 @@ struct Invocation {
     var favorite: Bool
     var password: String
     var displayNameFromEnvironment: String
+    /// Set at parse time from the flag or `AGENT_HUB_TOKEN`. Adoption must not overwrite this.
+    var explicitToken: String? = nil
     var pluginContext: PluginCLIContext? = nil
     var environment: [String: String] = [:]
+    /// Set by `parseInvocation`. Nil only when a unit test parses without a runtime.
+    var runtime: CLIRuntime? = nil
 
     func client(session: URLSession) -> HubAPIClient {
-        HubAPIClient(
-            baseURL: baseURL,
-            bearerToken: token,
-            transport: URLSessionHTTPTransport(session: session),
-            uploadTransport: URLSessionHTTPTransport(
-                session: session,
-                policy: NetworkSessionPolicy(
-                    purpose: .artifact,
-                    allowsInsecureHTTPForTesting: baseURL.scheme?.lowercased() != "https"
-                )
-            )
-        )
+        let makeClient = runtime?.makeClient ?? CLIRuntime.defaultMakeClient
+        return makeClient(baseURL, token, session)
     }
 }
 
-func parseInvocation(arguments: [String], environment: [String: String]) throws -> Invocation {
+func parseInvocation(arguments: [String], environment: [String: String], runtime: CLIRuntime? = nil) throws -> Invocation {
     let normalized = try CLICompatibilityAdapter.normalize(arguments)
     // A flag-looking word after -- is a literal, never a newly moved option.
     guard !normalized.hasOptionShapedCommandWord else {
@@ -55,11 +49,15 @@ func parseInvocation(arguments: [String], environment: [String: String]) throws 
         if normalized.arguments.prefix(2) == ["plugins", "config"] {
             throw CLIFailure.usage("invalid plugins config arguments; use --secret key to read a value from stdin")
         }
+        if normalized.arguments.prefix(2) == ["github", "token-set"] {
+            throw CLIFailure.usage("github token-set reads one line from stdin and does not take the token as an argument")
+        }
         throw CLIFailure.usage(RootCommand.message(for: error))
     }
+    try rejectRepeatedSingleAgent(command, arguments: normalized.arguments)
     let options = command.globals
     let context = try CLICompatibilityAdapter.context(options, environment: environment)
-    return Invocation(
+    var invocation = Invocation(
         json: options.json,
         baseURL: context.baseURL,
         token: context.token,
@@ -71,8 +69,24 @@ func parseInvocation(arguments: [String], environment: [String: String]) throws 
         tags: options.tag,
         favorite: options.favorite,
         password: environment["AGENT_HUB_PASSWORD"] ?? "",
-        displayNameFromEnvironment: environment["AGENT_HUB_DISPLAY_NAME"] ?? ""
+        displayNameFromEnvironment: environment["AGENT_HUB_DISPLAY_NAME"] ?? "",
+        explicitToken: context.token
     )
+    invocation.runtime = runtime
+    return invocation
+}
+
+/// `normalize` keeps repeated `--agent` for a future array option. Commands that still store one string must not drop the extra value.
+private func rejectRepeatedSingleAgent(_ command: any CLICommand, arguments: [String]) throws {
+    var count = 0
+    for argument in arguments {
+        if argument == "--" { break }
+        if argument == "--agent" || argument.hasPrefix("--agent=") { count += 1 }
+    }
+    guard count > 1 else { return }
+    if command is AdoptInstallationCommand {
+        throw CLIFailure.usage("duplicate --agent")
+    }
 }
 
 func credential(_ value: String?) throws -> String? {

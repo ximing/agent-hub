@@ -116,6 +116,8 @@ AGENT_HUB_BASE_URL=http://127.0.0.1:3040 swift run --package-path apps/macos
 swift run --package-path swift/AgentHubCLI agent-hub --help
 ```
 
+命令、兼容行为和退出码见 [CLI](cli.md)。
+
 ---
 
 ## 测试与验证

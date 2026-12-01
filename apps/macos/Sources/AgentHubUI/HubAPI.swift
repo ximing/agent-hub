@@ -66,6 +66,7 @@ public protocol HubAPI: AnyObject {
         request: BeginDeploymentBody,
         idempotencyKey: String?
     ) async throws -> BeginDeploymentResponse
+    func revokeAccessToken(id: String) async throws -> RevokeAccessTokenResponse
     func revokeDeviceCredential(deviceId: String) async throws -> RevokeAccessTokenResponse
     func sync(since cursor: String) async throws -> SyncPage
     func desiredState(deviceId: String) async throws -> DesiredState
@@ -117,6 +118,10 @@ extension HubAPI {
 
     public func exchangeOidc(code: String) async throws -> LoginResponse {
         throw HubClientError.invalidRequest("unified login is not available")
+    }
+
+    public func revokeAccessToken(id: String) async throws -> RevokeAccessTokenResponse {
+        throw HubClientError.invalidRequest("access token revoke is not available")
     }
 
     public func revokeDeviceCredential(deviceId: String) async throws -> RevokeAccessTokenResponse {
@@ -373,6 +378,10 @@ public final class LiveHubAPI: HubAPI {
         idempotencyKey: String?
     ) async throws -> BeginDeploymentResponse {
         try await client.beginDeployment(planId: planId, request: request, idempotencyKey: idempotencyKey)
+    }
+
+    public func revokeAccessToken(id: String) async throws -> RevokeAccessTokenResponse {
+        try await client.revokeAccessToken(id: id)
     }
 
     public func revokeDeviceCredential(deviceId: String) async throws -> RevokeAccessTokenResponse {

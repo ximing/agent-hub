@@ -40,7 +40,9 @@ Mac 身份只用于后台区分每台电脑的安装记录、授权和更新状�
 
 纳管保留用户选定的入口，例如 `.codex/skills`、`.grok/skills`、`.pi/agent/skills`，WorkBuddy 的多个配置目录可分别指定；普通安装的默认路径不变。所有入口指向按来源、账户、资产及更新通道区分的稳定中央实体。台账来源为 `hubCheckout`，不伪造服务端部署计划或回执。自有技能先发布为云端资产及版本，再通过同一入口纳管。
 
-`agent-hub installations check` 核验全部真实安装记录，发现异常时非零退出；`installations update` 按中央实体检查当前账户已纳管且开启自动更新的云端技能；`installations uninstall --id <安装 ID>` 安全删除一个纳管入口。应用运行期间也会自动检查这些记录并更新共享实体，继续保留修改检测、跨进程锁和恢复保护。首次迁移备份应在台账、内容、链接和更新路径验收后再删除，归属基线不属于临时备份。
+`agent-hub installations check` 核验全部真实安装记录。发现异常时 JSON 信封的 `ok` 仍为 true，进程退出码为 5。`installations update` 按中央实体检查当前账户已纳管且开启自动更新的云端技能；不带 `--detailed` 时 JSON `data` 仍是已更新 slug 的数组。`installations uninstall --id <安装 ID>` 移除一个 hubCheckout 或外部来源入口。正式 hosted 安装会在删除文件前拒绝。应用运行期间也会自动检查这些记录并更新共享实体，继续保留修改检测、跨进程锁和恢复保护。首次迁移备份应在台账、内容、链接和更新路径验收后再删除，归属基线不属于临时备份。
+
+CLI 不读取 App 的登录。持久登录写在 CLI 自己的钥匙串里；安装和设备台账仍用上面的本机布局。`installations install` 走与 App 相同的正式安装流程。`sync run --watch` 只在该进程运行期间检查，退出后停止。命令和示例见 [CLI](cli.md)。
 
 安装记录暂时读取失败时保留恢复资料；再次成功读取并完成状态检查后，应用清除旧的读取错误提示。其他安装冲突仍单独保留，不通过删除台账来消除报错。
 

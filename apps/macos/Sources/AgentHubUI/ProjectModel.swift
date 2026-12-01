@@ -118,22 +118,17 @@ public final class ProjectModel {
         } catch {
             return reject("本机目录记录无法读取。", action: "deviceProject.put")
         }
-        let deviceProjectID = existing?.deviceProjectID ?? UUID().uuidString
-        let localInstanceID = existing?.localInstanceID ?? UUID().uuidString
+        // Generation stays on the in-memory server value inside putDeviceProject. These ids are the shared rule.
+        let identity = ProjectMapping.identity(existing: existing, serverGeneration: nil)
         guard let mapping = await putDeviceProject(
-            id: deviceProjectID,
+            id: identity.deviceProjectID,
             deviceID: deviceID,
             projectID: projectID,
-            localInstanceID: localInstanceID
+            localInstanceID: identity.localInstanceID
         ) else { return nil }
         let path = directory.standardizedFileURL.path
         do {
-            try checkouts.remember(LocalCheckout(
-                deviceProjectID: mapping.id.raw,
-                projectID: mapping.projectId.raw,
-                localInstanceID: mapping.localInstanceId.raw,
-                directoryPath: path
-            ))
+            try checkouts.remember(ProjectMapping.checkout(from: mapping, directoryPath: path))
         } catch {
             let presented = PresentedFailure(code: "LOCAL_STORE", message: "映射已保存，但这台 Mac 没有记下目录。", status: nil)
             failure = presented
@@ -159,17 +154,17 @@ public final class ProjectModel {
         }
         guard let api = session.api else { return missingCredential(action: "deviceProject.put", resourceID: id) }
         let baseGeneration = deviceProjects.first(where: { $0.id.raw == id })?.generation.raw ?? "0"
-        return await mutate(action: "deviceProject.put", resourceID: id) {
-            try await api.putDeviceProject(
-                id: id,
-                request: PutDeviceProjectRequest(
-                    deviceId: deviceID,
-                    projectId: projectID,
-                    localInstanceId: localInstanceID,
-                    baseGeneration: baseGeneration
-                ),
-                idempotencyKey: session.runtime.idempotencyKey()
+        let request = ProjectMapping.request(
+            deviceID: deviceID,
+            projectID: projectID,
+            identity: ProjectMapping.Identity(
+                deviceProjectID: id,
+                localInstanceID: localInstanceID,
+                baseGeneration: baseGeneration
             )
+        )
+        return await mutate(action: "deviceProject.put", resourceID: id) {
+            try await api.putDeviceProject(id: id, request: request, idempotencyKey: session.runtime.idempotencyKey())
         } apply: { mapping in
             self.deviceProjects.removeAll { $0.id == mapping.id }
             self.deviceProjects.append(mapping)
@@ -200,24 +195,24 @@ public final class ProjectModel {
         guard let api = session.api else {
             return missingCredential(action: "agentProfile.put", resourceID: profileID)
         }
-        let baseGeneration = profiles.first(where: {
-            $0.deviceId.raw == deviceID && $0.id.raw == profileID
-        })?.generation.raw ?? "0"
+        let request = AgentProfileWrite.request(
+            baseGeneration: AgentProfileWrite.baseGeneration(existing: profiles.first(where: {
+                $0.deviceId.raw == deviceID && $0.id.raw == profileID
+            })?.generation.raw),
+            product: product,
+            surface: surface,
+            version: version,
+            adapterVersion: adapterVersion,
+            support: support,
+            evidence: evidence,
+            runtimeVerified: runtimeVerified,
+            capabilitiesDigest: capabilitiesDigest
+        )
         return await mutate(action: "agentProfile.put", resourceID: profileID) {
             try await api.putAgentProfile(
                 deviceId: deviceID,
                 profileId: profileID,
-                request: PutAgentProfileRequest(
-                    baseGeneration: baseGeneration,
-                    product: product,
-                    surface: surface,
-                    version: version,
-                    adapterVersion: adapterVersion,
-                    support: support,
-                    evidence: evidence,
-                    runtimeVerified: runtimeVerified,
-                    capabilitiesDigest: capabilitiesDigest
-                ),
+                request: request,
                 idempotencyKey: session.runtime.idempotencyKey()
             )
         } apply: { profile in

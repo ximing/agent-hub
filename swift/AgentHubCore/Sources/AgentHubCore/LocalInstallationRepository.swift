@@ -5,9 +5,18 @@ import Foundation
 public final class LocalInstallationAccess: Sendable {
     private let lock = NSLock()
     private nonisolated(unsafe) var active = true
+    private nonisolated(unsafe) var cancelled: (@Sendable () -> Bool)?
     public init() {}
     public func invalidate() { lock.withLock { active = false } }
-    public var isActive: Bool { lock.withLock { active } }
+    /// While `probe` returns true, `isActive` is false. Installers already consult `isActive` before a file transaction.
+    public func observeCancellation(_ probe: @escaping @Sendable () -> Bool) {
+        lock.withLock { cancelled = probe }
+    }
+    public var isActive: Bool {
+        let probe = lock.withLock { cancelled }
+        if probe?() == true { return false }
+        return lock.withLock { active }
+    }
 }
 
 /// GUI device identity and cursor IO share one serial executor. The synchronous store

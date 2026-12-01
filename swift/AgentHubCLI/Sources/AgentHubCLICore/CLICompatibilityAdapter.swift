@@ -4,9 +4,21 @@ import Foundation
 enum CLICompatibilityAdapter {
     private static let globalValues: Set<String> = ["base-url", "token", "request-id", "idempotency-key", "state-directory"]
 
+    // Boolean flags do not take a value. A command still has to declare the flag before ArgumentParser accepts it.
+    static let boolFlags: Set<String> = [
+        "json", "favorite", "yes", "link", "sync-metadata", "local-only", "replace-selected",
+        "persist", "diagnostics", "include-head", "clear-description", "clear-tags", "unfavorite",
+        "clear-source", "initial", "subscribe-this-device", "all", "confirm", "once", "watch",
+        "raw", "pending", "include-deleted", "overwrite", "detailed", "clear-version",
+    ]
+
+    // Repeated long options. tag/filter/set already exist. agent and var are the shared repeated forms.
+    static let repeatableValues: Set<String> = ["tag", "filter", "set", "agent", "var"]
+
     // Frozen legacy option universe, used ONLY to recover the old failure requestId:
     // an unknown lexical option used to invalidate even an explicit request-id.
     // Option validity and per-command membership are owned by the typed commands.
+    // New flags stay out of this set.
     private static let legacyValues: Set<String> = [
         "base-url", "token", "request-id", "idempotency-key", "state-directory",
         "kind", "q", "cursor", "slug", "title", "description", "source-name", "source-external-id",
@@ -38,27 +50,32 @@ enum CLICompatibilityAdapter {
                 words.append(contentsOf: arguments.dropFirst(index + 1))
                 break
             }
-            if ["--json", "--favorite", "--yes", "--link", "--sync-metadata", "--local-only", "--replace-selected"].contains(argument) {
-                options.append(argument)
-            } else if argument == "--password" || argument.hasPrefix("--password=") {
-                throw CLIFailure.usage("do not pass a password flag; set AGENT_HUB_PASSWORD in the environment")
-            } else if argument.hasPrefix("--") {
+            if argument.hasPrefix("--") {
                 let parts = argument.dropFirst(2).split(separator: "=", maxSplits: 1, omittingEmptySubsequences: false)
                 let name = String(parts[0])
-                var tokens = [argument]
-                if parts.count == 2 {
-                    if parts[1].isEmpty { throw CLIFailure.usage("--\(name) requires a value") }
-                } else {
-                    guard index + 1 < arguments.count, !arguments[index + 1].hasPrefix("-") else {
-                        throw CLIFailure.usage("--\(name) requires a value")
-                    }
-                    index += 1
-                    tokens.append(arguments[index])
+                if name.isEmpty { throw CLIFailure.usage("unknown option \(argument)") }
+                if let rejection = sensitiveRejection(name) {
+                    throw CLIFailure.usage(rejection)
                 }
-                if !["tag", "filter", "set"].contains(name), seen.contains(name) { throw CLIFailure.usage("duplicate --\(name)") }
-                seen.insert(name)
-                options.append(contentsOf: tokens)
-                if globalValues.contains(name) { globals.append(contentsOf: tokens) }
+                if boolFlags.contains(name) {
+                    if parts.count == 2 { throw CLIFailure.usage("--\(name) does not take a value") }
+                    options.append(argument)
+                } else {
+                    var tokens = [argument]
+                    if parts.count == 2 {
+                        if parts[1].isEmpty { throw CLIFailure.usage("--\(name) requires a value") }
+                    } else {
+                        guard index + 1 < arguments.count, !arguments[index + 1].hasPrefix("-") else {
+                            throw CLIFailure.usage("--\(name) requires a value")
+                        }
+                        index += 1
+                        tokens.append(arguments[index])
+                    }
+                    if !repeatableValues.contains(name), seen.contains(name) { throw CLIFailure.usage("duplicate --\(name)") }
+                    seen.insert(name)
+                    options.append(contentsOf: tokens)
+                    if globalValues.contains(name) { globals.append(contentsOf: tokens) }
+                }
             } else if argument.hasPrefix("-") {
                 throw CLIFailure.usage("unknown option \(argument)")
             } else {
@@ -73,6 +90,19 @@ enum CLICompatibilityAdapter {
             valueNames: seen,
             hasOptionShapedCommandWord: words.prefix(2).contains { $0.hasPrefix("-") }
         )
+    }
+
+    static func sensitiveRejection(_ name: String) -> String? {
+        switch name {
+        case "password":
+            return "do not pass a password flag; set AGENT_HUB_PASSWORD in the environment"
+        case "github-token":
+            return "do not pass a GitHub token flag; write the token to stdin"
+        case "oidc-code", "code":
+            return "do not pass an OIDC code flag; the CLI must receive the callback itself"
+        default:
+            return nil
+        }
     }
 
     struct Context {

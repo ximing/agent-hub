@@ -19,7 +19,7 @@ struct GlobalOptions: ParsableArguments {
     }
 }
 
-protocol CLICommand: ParsableCommand {
+protocol CLICommand: ParsableCommand, Sendable {
     var globals: GlobalOptions { get }
     var values: [String: String] { get }
     func execute(_ invocation: Invocation, session: URLSession) async throws -> CLIResult
@@ -30,24 +30,24 @@ struct RootCommand: ParsableCommand {
         commandName: "agent-hub",
         abstract: "AgentHub 资产、绑定与部署计划。",
         discussion: cliDiscussion,
-        subcommands: [AssetsCommand.self, BindingsCommand.self, DeployCommand.self, ImportCommand.self, AuthCommand.self, PluginsCommand.self, SourcesCommand.self, InstallationsCommand.self]
+        subcommands: [AssetsCommand.self, BindingsCommand.self, DeployCommand.self, ImportCommand.self, AuthCommand.self, PluginsCommand.self, SourcesCommand.self, InstallationsCommand.self] as [any ParsableCommand.Type] + CLICommandExtensions.root
     )
     @OptionGroup var globals: GlobalOptions
 }
 
 struct AssetsCommand: ParsableCommand {
-    static let configuration = CommandConfiguration(commandName: "assets", abstract: "查询和创建资产。", subcommands: [SearchCommand.self, GetCommand.self, CreateCommand.self, UpdateCommand.self])
+    static let configuration = CommandConfiguration(commandName: "assets", abstract: "查询和创建资产。", subcommands: [SearchCommand.self, GetCommand.self, CreateCommand.self, UpdateCommand.self] as [any ParsableCommand.Type] + CLICommandExtensions.assets)
 }
 
 struct BindingsCommand: ParsableCommand {
-    static let configuration = CommandConfiguration(commandName: "bindings", abstract: "创建或解除资产绑定。", subcommands: [AddBindingCommand.self, RemoveBindingCommand.self])
+    static let configuration = CommandConfiguration(commandName: "bindings", abstract: "创建或解除资产绑定。", subcommands: [AddBindingCommand.self, RemoveBindingCommand.self] as [any ParsableCommand.Type] + CLICommandExtensions.bindings)
 }
 
 struct ImportCommand: ParsableCommand {
     static let configuration = CommandConfiguration(
         commandName: "import",
         abstract: "扫描目录，或把发现的文件提交为上传校验。扫描本身不上传。",
-        subcommands: [ScanCommand.self, ImportApplyCommand.self]
+        subcommands: [ScanCommand.self, ImportApplyCommand.self] as [any ParsableCommand.Type] + CLICommandExtensions.imports
     )
     @OptionGroup var globals: GlobalOptions
 }
@@ -57,7 +57,7 @@ struct DeployCommand: ParsableCommand {
 }
 
 struct AuthCommand: ParsableCommand {
-    static let configuration = CommandConfiguration(commandName: "auth", abstract: "获取登录会话（不是 PAT）。", subcommands: [LoginCommand.self])
+    static let configuration = CommandConfiguration(commandName: "auth", abstract: "登录、恢复和退出。不带 --persist 的 login 仍只打印短期会话，不是 PAT。", subcommands: [LoginCommand.self] as [any ParsableCommand.Type] + CLICommandExtensions.auth)
 }
 
 struct SearchCommand: CLICommand {
@@ -76,9 +76,17 @@ struct GetCommand: CLICommand {
     static let configuration = CommandConfiguration(commandName: "get", abstract: "读取一个资产。")
     @OptionGroup var globals: GlobalOptions
     @Option(help: "资产 UUID。") var id: String?
-    var values: [String: String] { ["id": id].compactMapValues { $0 } }
+    @Flag(name: .customLong("include-head"), help: "资产与 Head 一致时返回正文。") var includeHead = false
+    var values: [String: String] {
+        var result = ["id": id].compactMapValues { $0 }
+        if includeHead { result["include-head"] = "true" }
+        return result
+    }
     func execute(_ invocation: Invocation, session: URLSession) async throws -> CLIResult {
-        try await getAsset(invocation, client: invocation.client(session: session))
+        if invocation.flags["include-head"] == "true" {
+            return try await getAssetHead(invocation, session: session)
+        }
+        return try await getAsset(invocation, client: invocation.client(session: session))
     }
 }
 
@@ -89,11 +97,26 @@ struct UpdateCommand: CLICommand {
     @Option(help: "小写连字符名称。") var slug: String?
     @Option(help: "标题。") var title: String?
     @Option(help: "描述。") var description: String?
+    @Flag(name: .customLong("clear-description"), help: "把描述清空。") var clearDescription = false
+    @Flag(name: .customLong("clear-tags"), help: "把标签清空。") var clearTags = false
+    @Flag(name: .customLong("unfavorite"), help: "取消收藏。不改写正文。") var unfavorite = false
+    @Flag(name: .customLong("clear-source"), help: "清除来源。") var clearSource = false
+    @Option(name: .customLong("source-name"), help: "来源名称。") var sourceName: String?
+    @Option(name: .customLong("source-external-id"), help: "来源标识。") var sourceExternalId: String?
     var values: [String: String] {
-        ["id": id, "slug": slug, "title": title, "description": description].compactMapValues { $0 }
+        var result = ["id": id, "slug": slug, "title": title, "description": description,
+                      "source-name": sourceName, "source-external-id": sourceExternalId].compactMapValues { $0 }
+        if clearDescription { result["clear-description"] = "true" }
+        if clearTags { result["clear-tags"] = "true" }
+        if unfavorite { result["unfavorite"] = "true" }
+        if clearSource { result["clear-source"] = "true" }
+        return result
     }
     func execute(_ invocation: Invocation, session: URLSession) async throws -> CLIResult {
-        try await updateAsset(invocation, client: invocation.client(session: session))
+        if usesExplicitMetadataChange(invocation) {
+            return try await updateAssetMetadata(invocation, session: session)
+        }
+        return try await updateAsset(invocation, client: invocation.client(session: session))
     }
 }
 
@@ -106,12 +129,16 @@ struct CreateCommand: CLICommand {
     @Option(help: "描述。") var description: String?
     @Option(help: "来源名称。") var sourceName: String?
     @Option(help: "来源标识。") var sourceExternalId: String?
+    @Option(name: .customLong("content-file"), help: "原生内容 JSON。省略则只创建元数据。") var contentFile: String?
     var values: [String: String] {
         ["kind": kind, "slug": slug, "title": title, "description": description,
-         "source-name": sourceName, "source-external-id": sourceExternalId].compactMapValues { $0 }
+         "source-name": sourceName, "source-external-id": sourceExternalId, "content-file": contentFile].compactMapValues { $0 }
     }
     func execute(_ invocation: Invocation, session: URLSession) async throws -> CLIResult {
-        try await createAsset(invocation, client: invocation.client(session: session))
+        if invocation.flags["content-file"] != nil {
+            return try await createAssetContent(invocation, session: session)
+        }
+        return try await createAsset(invocation, client: invocation.client(session: session))
     }
 }
 
@@ -128,10 +155,13 @@ struct AddBindingCommand: CLICommand {
     @Option(help: "pinned|followLatest") var selector: String?
     @Option var revisionId: String?
     @Option(help: "true|false") var enabled: String?
+    @Flag(name: .customLong("subscribe-this-device"), help: "创建成功后订阅本机。订阅失败不会再次创建。") var subscribeThisDevice = false
     var values: [String: String] {
-        ["asset-id": assetId, "scope": scope, "generation": generation, "product": product,
-         "surface": surface, "native-entry": nativeEntry, "project-id": projectId,
-         "selector": selector, "revision-id": revisionId, "enabled": enabled].compactMapValues { $0 }
+        var result = ["asset-id": assetId, "scope": scope, "generation": generation, "product": product,
+                      "surface": surface, "native-entry": nativeEntry, "project-id": projectId,
+                      "selector": selector, "revision-id": revisionId, "enabled": enabled].compactMapValues { $0 }
+        if subscribeThisDevice { result["subscribe-this-device"] = "true" }
+        return result
     }
     func execute(_ invocation: Invocation, session: URLSession) async throws -> CLIResult {
         try await addBinding(invocation, client: invocation.client(session: session))
@@ -142,7 +172,8 @@ struct RemoveBindingCommand: CLICommand {
     static let configuration = CommandConfiguration(commandName: "remove", abstract: "解除绑定并保留 tombstone；不是卸载文件。")
     @OptionGroup var globals: GlobalOptions
     @Option(help: "绑定 UUID。") var id: String?
-    var values: [String: String] { ["id": id].compactMapValues { $0 } }
+    @Option(help: "十进制 generation。给出时按该代条件删除；省略时保持旧的无条件删除。") var generation: String?
+    var values: [String: String] { ["id": id, "generation": generation].compactMapValues { $0 } }
     func execute(_ invocation: Invocation, session: URLSession) async throws -> CLIResult {
         try await removeBinding(invocation, client: invocation.client(session: session))
     }
@@ -220,11 +251,13 @@ struct StatusCommand: CLICommand {
 }
 
 struct LoginCommand: CLICommand {
-    static let configuration = CommandConfiguration(commandName: "login", abstract: "从 AGENT_HUB_PASSWORD 读取密码；不支持 password 选项。")
+    static let configuration = CommandConfiguration(commandName: "login", abstract: "从 AGENT_HUB_PASSWORD 读取密码；不支持 password 选项。--persist 改为保存设备 PAT，成功输出不含令牌。")
     @OptionGroup var globals: GlobalOptions
     @Option(help: "默认 AGENT_HUB_DISPLAY_NAME。") var displayName: String?
+    @Flag(name: .customLong("persist"), help: "注册或复用本机设备，签发 PAT 并保存到 CLI 钥匙串。") var persist = false
     var values: [String: String] { ["display-name": displayName].compactMapValues { $0 } }
     func execute(_ invocation: Invocation, session: URLSession) async throws -> CLIResult {
-        try await login(invocation, session: session)
+        if persist { return try await persistedLogin(invocation, session: session) }
+        return try await login(invocation, session: session)
     }
 }

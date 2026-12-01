@@ -1,17 +1,7 @@
 import AgentHubCore
 import Foundation
 
-public struct PresentedFailure: Equatable, Sendable {
-    public var code: String
-    public var message: String
-    public var status: Int?
-
-    public init(code: String, message: String, status: Int?) {
-        self.code = code
-        self.message = message
-        self.status = status
-    }
-}
+public typealias PresentedFailure = AuthenticationFailure
 
 public enum HubFailureMap {
     public static func isCancellation(_ error: Error) -> Bool {

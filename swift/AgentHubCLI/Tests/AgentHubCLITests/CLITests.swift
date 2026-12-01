@@ -512,9 +512,25 @@ final class CLITests: XCTestCase {
         process.standardOutput = stdout
         process.standardError = stderr
         try process.run()
+        // Read both pipes before waiting. A full pipe buffer otherwise deadlocks --help.
+        let outputQueue = DispatchQueue(label: "agent-hub-cli-test-spawn", attributes: .concurrent)
+        let group = DispatchGroup()
+        var outData = Data()
+        var errData = Data()
+        group.enter()
+        outputQueue.async {
+            outData = stdout.fileHandleForReading.readDataToEndOfFile()
+            group.leave()
+        }
+        group.enter()
+        outputQueue.async {
+            errData = stderr.fileHandleForReading.readDataToEndOfFile()
+            group.leave()
+        }
         process.waitUntilExit()
-        let out = String(data: stdout.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8) ?? ""
-        let err = String(data: stderr.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8) ?? ""
+        group.wait()
+        let out = String(data: outData, encoding: .utf8) ?? ""
+        let err = String(data: errData, encoding: .utf8) ?? ""
         return CLIResult(code: process.terminationStatus, stdout: out, stderr: err)
     }
 

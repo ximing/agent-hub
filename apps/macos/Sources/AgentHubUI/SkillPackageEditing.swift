@@ -8,25 +8,7 @@ public enum SkillPackageEditing {
     }
 
     public static func issues(files: [SkillPackageFile], slug: String) -> [String] {
-        guard let skill = files.first(where: { $0.relativePath == "SKILL.md" }) else {
-            return [text(SkillIntakeError.missingSkillMarkdown)]
-        }
-        let parsed = frontmatter(skill.text)
-        var result = parsed.issues
-        if let name = parsed.name, name != slug {
-            append(text(SkillIntakeError.nameMismatch(frontmatter: name, slug: slug)), to: &result)
-        } else if parsed.name == nil, parsed.issues.isEmpty {
-            append(text(SkillIntakeError.frontmatterInvalid("缺少 name")), to: &result)
-        }
-        let description = parsed.description?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-        if description.isEmpty {
-            append(text(SkillIntakeError.emptyDescription), to: &result)
-        }
-        let draft = SkillPackageDraft(suggestedSlug: slug, description: description, files: files)
-        for error in SkillPackageValidation.validateDraft(draft) {
-            append(text(error), to: &result)
-        }
-        return result
+        SkillPackageIssues.collect(files: files, slug: slug)
     }
 
     static func replace(
