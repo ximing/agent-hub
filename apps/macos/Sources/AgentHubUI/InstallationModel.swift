@@ -46,6 +46,8 @@ public final class InstallationModel {
     public internal(set) var recordStatuses: [String: String] = [:]
     public var onInstallationChanged: (@MainActor () -> Void)?
     public var isBusy: Bool { isChecking || [.preparing, .compiling, .downloading, .installing].contains(phase) }
+    /// Background checks must not disable foreground installation controls.
+    public var isUserOperationInProgress: Bool { activeInstallationTarget != nil || (isBusy && !isChecking) }
 
     let session: SessionModel
     let stateDirectory: URL
@@ -103,6 +105,13 @@ public final class InstallationModel {
         phase = .idle; status = ""; failure = nil; waitingStatus = nil; successStatus = nil; checkIncompleteNotice = nil; resolvedDeviceID = nil
     }
 
+    /// An explicit operation takes priority over a slow automatic check. Generation
+    /// and write-access invalidation reject the check's late responses and writes.
+    func cancelBackgroundCheckForUserOperation() {
+        guard isChecking else { return }
+        cancelReadsOrOperations()
+    }
+
     public func dismissSuccess(id: Int) {
         guard successStatus?.id == id else { return }
         successStatus = nil
@@ -137,6 +146,7 @@ public final class InstallationModel {
 
     public func install(asset: Asset, product: LocalAgentProduct, projectDirectory: URL? = nil,
                         automaticUpdates: Bool = true, replacePolicy: ManagedSkillReplacePolicy = .preserveUnmanaged) async {
+        cancelBackgroundCheckForUserOperation()
         guard !isBusy else { return }
         guard case .known(.skill) = asset.kind else {
             phase = .failed
@@ -346,6 +356,7 @@ public final class InstallationModel {
     public static let defaultCloudCheckSeconds = 30
 
     public func setAutomaticUpdates(recordID: String, enabled: Bool) async {
+        cancelBackgroundCheckForUserOperation()
         guard !isBusy, let record = records.first(where: { $0.id == recordID }), canManage(record: record),
               let api = session.api, let accountID = session.accountID, let service = session.rememberedServiceURL else { return }
         let epoch = session.sessionEpoch, revision = generation

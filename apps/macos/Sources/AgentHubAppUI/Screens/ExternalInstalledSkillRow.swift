@@ -55,8 +55,12 @@ struct ExternalInstalledSkillRow: View {
                 if plugin == nil { Text("来源插件未安装或未启用，仍可核验或安全卸载。").font(.caption).foregroundStyle(.secondary) }
                 if let failure { HubErrorBanner(failure: failure) }
                 HStack {
-                    Button("检查更新") { Task { await checkUpdate() } }.disabled(plugin == nil)
-                    Button(isFetching ? "获取中…" : "更新…") { Task { await fetchUpdate() } }.disabled(plugin == nil)
+                    Button("检查更新") { Task { await checkUpdate() } }
+                        .disabled(plugin == nil || isFetching || app.externalInstallations.isBusy
+                            || app.externalInstallations.isCheckingUpdates || !app.externalInstallations.mayManage(record))
+                    Button(isFetching ? "获取中…" : "更新…") { Task { await fetchUpdate() } }
+                        .disabled(plugin == nil || isFetching || app.externalInstallations.isBusy
+                            || !app.externalInstallations.mayManage(record))
                     Button(copiedSkillPath ? "已复制" : "复制 SKILL.md") {
                         pasteCopiedText(record.installedURL.appendingPathComponent("SKILL.md").path)
                         copiedSkillPath = true
@@ -68,8 +72,9 @@ struct ExternalInstalledSkillRow: View {
                     Button("在 Finder 显示") { NSWorkspace.shared.activateFileViewerSelecting([record.installedURL]) }
                     Spacer()
                     Button("卸载…", role: .destructive) { confirmsRemoval = true }
-                }.disabled(isFetching || app.externalInstallations.isBusy || app.externalInstallations.isCheckingUpdates
-                    || !app.externalInstallations.mayManage(record))
+                        .disabled(isFetching || app.externalInstallations.isBusy
+                            || !app.externalInstallations.mayManage(record))
+                }
             }.padding(8)
         }
         .confirmationDialog("卸载此 Mac 的 Skill？仅移除未被外部修改的受管文件。", isPresented: $confirmsRemoval) {

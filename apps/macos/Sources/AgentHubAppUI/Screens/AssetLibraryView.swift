@@ -226,7 +226,7 @@ struct AssetLibraryView: View {
                         HubAction(
                             title: records.isEmpty ? "安装到 Agent…" : "继续安装…",
                             label: "将 \(asset.title) 安装到 Agent",
-                            enabled: asset.headRevisionId != nil && !model.installations.isBusy,
+                            enabled: asset.headRevisionId != nil && !model.installations.isUserOperationInProgress,
                             systemImage: "arrow.down.to.line"
                         ) {
                             installationRequest = asset
@@ -1063,7 +1063,7 @@ struct AssetLibraryView: View {
                     HubAction(
                         title: "安装到 Agent…",
                         label: "打开安装向导",
-                        enabled: asset.headRevisionId != nil && !model.installations.isBusy,
+                        enabled: asset.headRevisionId != nil && !model.installations.isUserOperationInProgress,
                         systemImage: "arrow.down.to.line"
                     ) {
                         installationRequest = asset

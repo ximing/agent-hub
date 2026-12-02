@@ -328,6 +328,60 @@ final class InstallationStateTests: XCTestCase {
         XCTAssertTrue(test.fake.bindingRequests.isEmpty)
     }
 
+    func testAutomaticUpdateTogglePreemptsBackgroundCheck() async throws {
+        let test = try await setup()
+        defer { try? FileManager.default.removeItem(at: test.root) }
+        let identity = ManagedInstallationIdentity(serviceURL: "https://install-test.invalid",
+            accountID: "11111111-1111-4111-8111-111111111111", deviceID: ModelTestIDs.device)
+        let asset = try ModelTestFixtures.asset(id: ModelTestIDs.skillAsset, kind: "skill")
+        let body = "---\nname: review\ndescription: Review\n---\nfirst\n"
+        let revision = try ModelTestFixtures.skillRevision(body: body, invocation: "modelSelectable")
+        let checkout = try LocalSkillCheckoutStore(home: test.home).apply(accountID: identity.accountID, assetID: asset.id.raw,
+            slug: asset.slug, revisionID: revision.id.raw, files: [.init(relativePath: "SKILL.md", text: body, executable: false)],
+            serviceURL: identity.serviceURL).deletingLastPathComponent()
+        let authorization = try ManagedInstallationAuthorization(home: test.home, product: .claude, useNativeGlobalDirectory: true)
+        try FileManager.default.createDirectory(at: authorization.rootURL, withIntermediateDirectories: true)
+        try FileManager.default.createSymbolicLink(at: authorization.rootURL.appendingPathComponent(asset.slug), withDestinationURL: checkout)
+        _ = try await HubCheckoutInstaller(stateDirectory: test.root.appendingPathComponent("state")).adopt(
+            identity: identity, asset: asset, revision: revision, authorization: authorization)
+        test.model.resolvedDeviceID = ModelTestIDs.device
+        await test.model.refreshRecords()
+        let record = try XCTUnwrap(test.model.records.first)
+        test.model.isChecking = true
+        test.model.phase = .preparing
+
+        await test.model.setAutomaticUpdates(recordID: record.id, enabled: false)
+
+        XCTAssertFalse(test.model.isChecking)
+        XCTAssertFalse(try XCTUnwrap(test.model.records.first).automaticUpdates)
+        XCTAssertEqual(test.model.successStatus?.message, "已固定当前版本。")
+        XCTAssertEqual(test.fake.installationReadinessCalls, 0)
+    }
+
+    func testForegroundInstallPreemptsBackgroundCheckAndKeepsControlsAvailable() async throws {
+        let test = try await setup()
+        defer { try? FileManager.default.removeItem(at: test.root) }
+        let asset = try ModelTestFixtures.asset(id: ModelTestIDs.skillAsset, kind: "skill")
+        test.fake.assetResults[asset.id.raw] = .success(asset)
+        test.fake.revisionResults["\(asset.id.raw)/\(asset.headRevisionId!.raw)"] = .failure(HubClientError.transport("offline"))
+        test.model.isChecking = true
+        test.model.phase = .preparing
+        let previousGeneration = test.model.operationGeneration
+        let previousAccess = test.model.installationWriteAccess
+
+        XCTAssertTrue(test.model.isBusy)
+        XCTAssertFalse(test.model.isUserOperationInProgress, "A background check must not disable the installation sheet")
+
+        await test.model.install(asset: asset, product: .claude)
+
+        XCTAssertGreaterThan(test.model.operationGeneration, previousGeneration)
+        XCTAssertFalse(previousAccess.isActive, "The cancelled background round must lose write admission")
+        XCTAssertEqual(test.fake.installationReadinessCalls, 1, "The explicit install must start instead of returning while a check is busy")
+        XCTAssertEqual(test.model.failure?.code, "TRANSPORT")
+        XCTAssertFalse(test.model.isChecking)
+        XCTAssertFalse(test.model.isUserOperationInProgress)
+    }
+
     private func setup() async throws -> (model: InstallationModel, fake: FakeHub, root: URL, home: URL) {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent("installation-state-\(UUID().uuidString)")
         let home = root.appendingPathComponent("home")

@@ -18,6 +18,7 @@ extension InstallationModel {
     /// A repair or legacy-subscription confirmation pauses the rest of the batch.
     public func install(asset: Asset, products: [LocalAgentProduct], projectDirectory: URL? = nil,
                         automaticUpdates: Bool = true, replacePolicy: ManagedSkillReplacePolicy = .preserveUnmanaged) async {
+        cancelBackgroundCheckForUserOperation()
         guard !isBusy else { return }
         guard case .known(.skill) = asset.kind else {
             pendingAgentInstall = nil

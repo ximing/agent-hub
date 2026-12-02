@@ -81,7 +81,7 @@ struct AssetInstallationSheet: View {
     }
 
     private var selectionLocked: Bool {
-        model.installations.isBusy || model.installations.installConfirmationProduct != nil
+        model.installations.isUserOperationInProgress || model.installations.installConfirmationProduct != nil
     }
 
     private var selectionKey: String {
@@ -267,9 +267,9 @@ struct AssetInstallationSheet: View {
                     }
 
                     if submitted {
-                        if model.installations.isBusy || (!model.installations.status.isEmpty && model.installations.failure == nil) {
+                        if model.installations.isUserOperationInProgress || (!model.installations.status.isEmpty && model.installations.failure == nil) {
                             HStack(spacing: 8) {
-                                if model.installations.isBusy { ProgressView().controlSize(.small) }
+                                if model.installations.isUserOperationInProgress { ProgressView().controlSize(.small) }
                                 Text(model.installations.status)
                                     .font(.callout)
                                     .foregroundStyle(palette.text)
@@ -313,7 +313,7 @@ struct AssetInstallationSheet: View {
                 Spacer()
                 Button("取消") { dismiss() }
                     .keyboardShortcut(.cancelAction)
-                    .disabled(model.installations.isBusy)
+                    .disabled(model.installations.isUserOperationInProgress)
                 HubAction(
                     title: actionTitle,
                     label: actionTitle,
@@ -350,7 +350,7 @@ struct AssetInstallationSheet: View {
         }
         .frame(width: 560, height: 680)
         .background(palette.background)
-        .interactiveDismissDisabled(model.installations.isBusy)
+        .interactiveDismissDisabled(model.installations.isUserOperationInProgress)
         .confirmationDialog(
             confirmation == .legacySubscriptions ? "解除这台 Mac 的旧安装设置？" : "按 SKILL.md 声明修正调用方式？",
             isPresented: Binding(get: { confirmation != nil }, set: { if !$0 { confirmation = nil } }),
@@ -369,7 +369,7 @@ struct AssetInstallationSheet: View {
                         finishOperation()
                     }
                 }
-                .disabled(model.installations.isBusy)
+                .disabled(model.installations.isUserOperationInProgress)
             } else {
                 Button("保存修正版本并安装") {
                     guard let product = model.installations.installConfirmationProduct else { return }
@@ -383,7 +383,7 @@ struct AssetInstallationSheet: View {
                         finishOperation()
                     }
                 }
-                .disabled(model.installations.isBusy)
+                .disabled(model.installations.isUserOperationInProgress)
             }
             Button("取消", role: .cancel) {}
         } message: {
@@ -403,7 +403,7 @@ struct AssetInstallationSheet: View {
         }
         .onAppear { projectPath = inventory.projects.first?.directory.path ?? "" }
         .onDisappear {
-            guard !model.installations.isBusy, model.installations.installConfirmationProduct != nil else { return }
+            guard !model.installations.isUserOperationInProgress, model.installations.installConfirmationProduct != nil else { return }
             model.installations.cancelReadsOrOperations()
         }
     }

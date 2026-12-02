@@ -493,7 +493,7 @@ struct ManagedInstallationRow: View {
                     .labelsHidden()
                     .toggleStyle(.switch)
                     .controlSize(.small)
-                    .disabled(installations.isBusy || !installations.canManage(record: record))
+                    .disabled(installations.isUserOperationInProgress || !installations.canManage(record: record))
                 }
                 .padding(.horizontal, 10)
                 .padding(.vertical, 6)
