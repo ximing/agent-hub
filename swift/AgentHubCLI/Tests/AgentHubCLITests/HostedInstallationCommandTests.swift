@@ -61,7 +61,10 @@ final class HostedInstallationCommandTests: XCTestCase {
         ])
         XCTAssertEqual(review.code, 0, review.stdout + review.stderr + "\n" + world.paths.joined(separator: "\n"))
         XCTAssertTrue(review.stdout.contains("\"repairRequired\" : true"))
-        let original = try Data(contentsOf: reviewPath)
+        var oldDocument = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: reviewPath)) as? [String: Any])
+        oldDocument.removeValue(forKey: "batch")
+        let original = try JSONSerialization.data(withJSONObject: oldDocument, options: [.sortedKeys])
+        try original.write(to: reviewPath)
         let tampered = String(decoding: original, as: UTF8.self).replacingOccurrences(of: hostedAsset, with: repairForeignAsset)
         try Data(tampered.utf8).write(to: reviewPath)
         let refused = await run(["installations", "repair-invocation", "--review-file", reviewPath.path, "--confirm"])
@@ -99,6 +102,147 @@ final class HostedInstallationCommandTests: XCTestCase {
         XCTAssertEqual(world.finalizeCount, 2)
         XCTAssertEqual(try String(contentsOf: skill, encoding: .utf8), "first")
         XCTAssertFalse(tampered.contains(hostedAsset))
+    }
+
+    func testRepairResumesOriginalBatchWithoutRepeatingCompletedOrSharedDirectory() async throws {
+        world.invocationAfterFirstReceipt = "userOnly"
+        let paused = await run([
+            "installations", "install", "--asset-id", hostedAsset,
+            "--agent", "claude", "--agent", "codex", "--agent", "grok", "--scope", "global",
+        ])
+        XCTAssertEqual(paused.code, 7, paused.stdout + paused.stderr + "\n" + world.paths.joined(separator: "\n"))
+        let pausedEnvelope = try jsonObject(paused.stdout)
+        XCTAssertEqual(pausedEnvelope["ok"] as? Bool, false)
+        let pausedData = try XCTUnwrap(pausedEnvelope["data"] as? [String: Any])
+        XCTAssertEqual(pausedData["installed"] as? Bool, false)
+        let pausedItems = try XCTUnwrap(pausedData["items"] as? [[String: Any]])
+        XCTAssertEqual(pausedItems.count, 2)
+        XCTAssertEqual(pausedItems[0]["agents"] as? [String], ["claude"])
+        XCTAssertEqual(pausedItems[0]["status"] as? String, "completed")
+        XCTAssertEqual(pausedItems[1]["agents"] as? [String], ["codex", "grok"])
+        XCTAssertEqual(pausedItems[1]["status"] as? String, "pending")
+        let reviewPath = try XCTUnwrap(pausedItems[1]["reviewPath"] as? String)
+        XCTAssertTrue(paused.stdout.contains("repair-invocation --review-file \(reviewPath) --confirm"))
+        let document = try JSONDecoder().decode(InvocationRepairDocument.self, from: Data(contentsOf: URL(fileURLWithPath: reviewPath)))
+        XCTAssertEqual(document.product, "codex")
+        XCTAssertEqual(document.batch?.products, ["claude", "codex", "grok"])
+        XCTAssertEqual(document.batch?.completed.count, 1)
+        XCTAssertEqual(document.batch?.completed.first?.agents, ["claude"])
+        XCTAssertEqual(document.batch?.replacePolicy, "preserveUnmanaged")
+        XCTAssertEqual(pathCount("/compile"), 1)
+        let validReview = try JSONEncoder().encode(document)
+        var tampered = document
+        tampered.batch?.completed[0].installationID = UUID().uuidString
+        try JSONEncoder().encode(tampered).write(to: URL(fileURLWithPath: reviewPath))
+        let refused = await run(["installations", "repair-invocation", "--review-file", reviewPath, "--confirm"])
+        XCTAssertEqual(refused.code, 5, refused.stdout + refused.stderr)
+        XCTAssertEqual(world.uploadCount, 0)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: home.appendingPathComponent(".agents/skills/review/SKILL.md").path))
+        try validReview.write(to: URL(fileURLWithPath: reviewPath))
+
+        let repaired = await run(["installations", "repair-invocation", "--review-file", reviewPath, "--confirm"])
+        XCTAssertEqual(repaired.code, 0, repaired.stdout + repaired.stderr + "\n" + world.paths.joined(separator: "\n"))
+        XCTAssertEqual(pathCount("/compile"), 2, "Only the paused shared destination should compile; Claude must not be reinstalled")
+        XCTAssertEqual(world.uploadCount, 1)
+        let envelope = try jsonObject(repaired.stdout)
+        let data = try XCTUnwrap(envelope["data"] as? [String: Any])
+        XCTAssertEqual(data["installed"] as? Bool, true)
+        XCTAssertEqual(data["receiptPending"] as? Bool, false)
+        let items = try XCTUnwrap(data["items"] as? [[String: Any]])
+        XCTAssertEqual(items.count, 2)
+        XCTAssertEqual(items.map { $0["status"] as? String }, ["completed", "completed"])
+        XCTAssertEqual(items[1]["agents"] as? [String], ["codex", "grok"])
+        XCTAssertTrue(FileManager.default.fileExists(atPath: home.appendingPathComponent(".claude/skills/review/SKILL.md").path))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: home.appendingPathComponent(".agents/skills/review/SKILL.md").path))
+    }
+
+    func testLegacyResolutionResumesOriginalBatchWithoutReinstallingCompletedAgent() async throws {
+        world.legacyConflict = true
+        let paused = await run([
+            "installations", "install", "--asset-id", hostedAsset,
+            "--agent", "claude", "--agent", "codex", "--agent", "grok", "--scope", "global",
+        ])
+        XCTAssertEqual(paused.code, 5, paused.stdout + paused.stderr + "\n" + world.paths.joined(separator: "\n"))
+        let pausedEnvelope = try jsonObject(paused.stdout)
+        let pausedData = try XCTUnwrap(pausedEnvelope["data"] as? [String: Any])
+        let pausedItems = try XCTUnwrap(pausedData["items"] as? [[String: Any]])
+        XCTAssertEqual(pausedItems.map { $0["status"] as? String }, ["completed", "pending"])
+        let reviewPath = try XCTUnwrap(pausedItems[1]["reviewPath"] as? String)
+        XCTAssertTrue(paused.stdout.contains("resolve-subscriptions --review-file \(reviewPath) --confirm"))
+        let document = try JSONDecoder().decode(LegacySubscriptionDocument.self, from: Data(contentsOf: URL(fileURLWithPath: reviewPath)))
+        XCTAssertEqual(document.product, "codex")
+        XCTAssertEqual(document.batch?.products, ["claude", "codex", "grok"])
+        XCTAssertEqual(document.batch?.completed.map(\.agents), [["claude"]])
+        XCTAssertEqual(world.legacyPutCount, 0)
+        let compilesBeforeConfirmation = pathCount("/compile")
+
+        let resolved = await run(["installations", "resolve-subscriptions", "--review-file", reviewPath, "--confirm"])
+        XCTAssertEqual(resolved.code, 0, resolved.stdout + resolved.stderr + "\n" + world.paths.joined(separator: "\n"))
+        XCTAssertEqual(world.legacyPutCount, 1)
+        XCTAssertEqual(pathCount("/compile"), compilesBeforeConfirmation + 1)
+        let envelope = try jsonObject(resolved.stdout)
+        let data = try XCTUnwrap(envelope["data"] as? [String: Any])
+        XCTAssertEqual(data["installed"] as? Bool, true)
+        let items = try XCTUnwrap(data["items"] as? [[String: Any]])
+        XCTAssertEqual(items.count, 2)
+        XCTAssertEqual(items.map { $0["status"] as? String }, ["completed", "completed"])
+        XCTAssertEqual(items[1]["agents"] as? [String], ["codex", "grok"])
+        XCTAssertTrue(FileManager.default.fileExists(atPath: home.appendingPathComponent(".agents/skills/review/SKILL.md").path))
+    }
+
+    func testRepairPartialFailureKeepsCompletedItemsAndEnvelopeData() async throws {
+        world.invocationAfterFirstReceipt = "userOnly"
+        let paused = await run([
+            "installations", "install", "--asset-id", hostedAsset,
+            "--agent", "claude", "--agent", "codex", "--agent", "grok", "--scope", "global",
+        ])
+        XCTAssertEqual(paused.code, 7, paused.stdout + paused.stderr)
+        let pausedEnvelope = try jsonObject(paused.stdout)
+        let pausedData = try XCTUnwrap(pausedEnvelope["data"] as? [String: Any])
+        let pausedItems = try XCTUnwrap(pausedData["items"] as? [[String: Any]])
+        let reviewPath = try XCTUnwrap(pausedItems[1]["reviewPath"] as? String)
+        world.failSharedPlan = true
+
+        let failed = await run(["installations", "repair-invocation", "--review-file", reviewPath, "--confirm"])
+        XCTAssertEqual(failed.code, 4, failed.stdout + failed.stderr + "\n" + world.paths.joined(separator: "\n"))
+        let envelope = try jsonObject(failed.stdout)
+        XCTAssertEqual(envelope["ok"] as? Bool, false)
+        let data = try XCTUnwrap(envelope["data"] as? [String: Any])
+        XCTAssertEqual(data["installed"] as? Bool, false)
+        XCTAssertEqual(data["receiptPending"] as? Bool, false)
+        let items = try XCTUnwrap(data["items"] as? [[String: Any]])
+        XCTAssertEqual(items.count, 2)
+        XCTAssertEqual(items[0]["status"] as? String, "completed")
+        XCTAssertEqual(items[0]["installed"] as? Bool, true)
+        XCTAssertEqual(items[1]["status"] as? String, "failed")
+        XCTAssertEqual(items[1]["installed"] as? Bool, false)
+        XCTAssertEqual(items[1]["errorCode"] as? String, "CONFLICT")
+        XCTAssertTrue(FileManager.default.fileExists(atPath: home.appendingPathComponent(".claude/skills/review/SKILL.md").path))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: home.appendingPathComponent(".agents/skills/review/SKILL.md").path))
+    }
+
+    func testRepeatedAgentReviewStoresBatchAndReplaceStillRejectsMultipleDirectories() async throws {
+        world.invocation = "userOnly"
+        let reviewPath = home.appendingPathComponent("multi-review.json")
+        let review = await run([
+            "installations", "review", "--asset-id", hostedAsset,
+            "--agent", "claude", "--agent", "codex", "--scope", "global", "--output", reviewPath.path,
+        ])
+        XCTAssertEqual(review.code, 0, review.stdout + review.stderr)
+        var document = try JSONDecoder().decode(InvocationRepairDocument.self, from: Data(contentsOf: reviewPath))
+        XCTAssertEqual(document.product, "claude")
+        XCTAssertEqual(document.batch?.products, ["claude", "codex"])
+        document.batch?.replacePolicy = "replaceSelectedDirectory"
+        try JSONEncoder().encode(document).write(to: reviewPath)
+        world.paths.removeAll()
+
+        let refused = await run(["installations", "repair-invocation", "--review-file", reviewPath.path, "--confirm"])
+        XCTAssertEqual(refused.code, 2, refused.stdout + refused.stderr + "\n" + world.paths.joined(separator: "\n"))
+        XCTAssertTrue(refused.stdout.contains("replace-selected"))
+        XCTAssertEqual(world.uploadCount, 0)
+        XCTAssertEqual(world.putCount, 0)
+        XCTAssertFalse(world.paths.contains { $0.contains("/revisions/") })
+        XCTAssertFalse(FileManager.default.fileExists(atPath: home.appendingPathComponent(".claude/skills/review/SKILL.md").path))
     }
 
     func testInstallWritesTheSkillAndCheckKeepsExitFiveOnlyForDamage() async throws {
@@ -464,6 +608,8 @@ private let repairRevisionID = "46464646-4646-4464-8464-464646464646"
 private let repairUploadID = "47474747-4747-4474-8474-474747474747"
 private let repairJobID = "48484848-4848-4484-8484-484848484848"
 private let repairForeignAsset = "56565656-5656-4565-8565-565656565656"
+private let hostedLegacyBinding = "57575757-5757-4575-8575-575757575757"
+private let hostedLegacySubscription = "58585858-5858-4585-8585-585858585858"
 
 private func jsonObject(_ text: String) throws -> [String: Any] {
     try XCTUnwrap(JSONSerialization.jsonObject(with: Data(text.utf8)) as? [String: Any])
@@ -477,12 +623,17 @@ private let hostedInstant = Date(timeIntervalSince1970: 1_893_456_000)
 private final class InstallWorld: @unchecked Sendable {
     let digest: String
     var createdBinding = false
-    var boundAssets: [String] = []
+    var nativeBindings: [(asset: String, id: String, product: String)] = []
     var lastBinding = hostedBinding
     var paths: [String] = []
     var head = hostedRevision
     var packageText = "---\nname: review\ndescription: 中文正式安装\n---\nbody\n"
     var invocation = "modelSelectable"
+    var invocationAfterFirstReceipt: String?
+    var legacyConflict = false
+    var legacyResolved = false
+    var legacyPutCount = 0
+    var failSharedPlan = false
     var uploadCount = 0
     var putCount = 0
     var finalizeCount = 0
@@ -553,11 +704,18 @@ private final class InstallWorld: @unchecked Sendable {
         if path == "/api/v1/devices/\(hostedDevice)/desired-state" { return (200, desiredJSON) }
         if method == "POST", path == "/api/v1/bindings" {
             let asset = body["assetId"] as? String ?? hostedAsset
-            if !boundAssets.contains(asset) { boundAssets.append(asset) }
-            createdBinding = true
-            lastBinding = asset == hostedOther ? hostedBindingOther : hostedBinding
             let product = ((body["targets"] as? [[String: Any]])?.first?["product"] as? String) ?? "claude"
+            lastBinding = asset == hostedOther || product == "codex" ? hostedBindingOther : hostedBinding
+            if !nativeBindings.contains(where: { $0.asset == asset && $0.product == product }) {
+                nativeBindings.append((asset: asset, id: lastBinding, product: product))
+            }
+            createdBinding = true
             return (200, bindingJSON(asset: asset, id: lastBinding, product: product))
+        }
+        if method == "PUT", path == "/api/v1/devices/\(hostedDevice)/subscriptions/\(hostedLegacyBinding)" {
+            legacyPutCount += 1
+            legacyResolved = true
+            return (200, legacySubscriptionJSON(active: false))
         }
         if method == "PUT", path.contains("/agent-profiles/") { return (200, profileJSON) }
         if method == "POST", path.hasSuffix("/compile") { return (200, jobJSON) }
@@ -568,20 +726,35 @@ private final class InstallWorld: @unchecked Sendable {
         if path.hasSuffix("/begin") { return begin() }
         if path.hasSuffix("/receipts") {
             if failReceipt { return (500, #"{"error":{"code":"NETWORK","message":"receipt offline","details":null}}"#) }
+            if let next = invocationAfterFirstReceipt {
+                invocation = next
+                invocationAfterFirstReceipt = nil
+            }
             return (200, receiptJSON(body))
         }
         return (500, #"{"error":{"code":"UNAVAILABLE","message":"unhandled \#(method) \#(path)","details":null}}"#)
     }
 
     private var desiredJSON: String {
-        let bindings = boundAssets.map { asset in
-            bindingJSON(asset: asset, id: asset == hostedOther ? hostedBindingOther : hostedBinding, product: asset == hostedOther ? "codex" : "claude")
-        }.joined(separator: ",")
-        let subscriptions = boundAssets.map { subscriptionJSON(binding: $0 == hostedOther ? hostedBindingOther : hostedBinding) }.joined(separator: ",")
+        var bindingValues = nativeBindings.map { bindingJSON(asset: $0.asset, id: $0.id, product: $0.product) }
+        var subscriptionValues = nativeBindings.map { subscriptionJSON(binding: $0.id) }
+        if legacyConflict && !legacyResolved {
+            bindingValues.append(legacyBindingJSON)
+            subscriptionValues.append(legacySubscriptionJSON(active: true))
+        }
+        let bindings = bindingValues.joined(separator: ",")
+        let subscriptions = subscriptionValues.joined(separator: ",")
         return #"{"deviceId":"\#(hostedDevice)","cursor":"1","generatedAt":"\#(hostedStamp)","bindings":[\#(bindings)],"subscriptions":[\#(subscriptions)],"deviceProjects":[],"agentProfiles":[\#(profileJSON)],"artifacts":[]}"#
     }
 
     private func plan(_ body: [String: Any]) -> (Int, String) {
+        let logicalRoot = (body["logicalPath"] as? [String: Any])?["root"] as? String
+        if logicalRoot == "agentsUserSkills", legacyConflict && !legacyResolved {
+            return (409, #"{"error":{"code":"TARGET_PATH_CONFLICT","message":"legacy subscription requires review","details":null}}"#)
+        }
+        if logicalRoot == "agentsUserSkills", failSharedPlan {
+            return (409, #"{"error":{"code":"CONFLICT","message":"shared plan refused","details":null}}"#)
+        }
         let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
         guard let data = try? Data(contentsOf: root.appendingPathComponent("tests/fixtures/contract/deployment-plan.json")),
               var object = (try? JSONSerialization.jsonObject(with: data) as? [String: Any])?["value"] as? [String: Any] else {
@@ -594,10 +767,9 @@ private final class InstallWorld: @unchecked Sendable {
         object["localMappingGeneration"] = body["localMappingGeneration"] as? String ?? "0"
         object["rootIdentityDigest"] = body["rootIdentityDigest"] as? String ?? object["rootIdentityDigest"]
         let readers = (body["discoveredReaders"] as? [Any])?.compactMap { $0 as? String } ?? []
-        let logicalRoot = (body["logicalPath"] as? [String: Any])?["root"] as? String
         let other = readers.contains("codex") || logicalRoot == "agentsUserSkills"
         let owner = other ? hostedBindingOther : hostedBinding
-        let resolved = other ? hostedRevision : head
+        let resolved = head
         var owners = object["ownerSet"] as! [[String: Any]]
         owners = [owners[0]]
         owners[0]["ownerId"] = owner
@@ -639,6 +811,16 @@ private final class InstallWorld: @unchecked Sendable {
     private func subscriptionJSON(binding: String) -> String {
         let id = binding == hostedBindingOther ? "16161616-1616-4161-8161-161616161616" : "88888888-8888-4888-8888-888888888888"
         return #"{"id":"\#(id)","deviceId":"\#(hostedDevice)","bindingId":"\#(binding)","localInstanceIds":["\#(hostedDevice)"],"enabled":true,"generation":"1","tombstonedAt":null,"updatedAt":"\#(hostedStamp)"}"#
+    }
+    private var legacyBindingJSON: String {
+        let targets = ["claude", "codex", "grok", "antigravity"].map {
+            #"{"product":"\#($0)","surface":"user","nativeEntry":"skill"}"#
+        }.joined(separator: ",")
+        return #"{"id":"\#(hostedLegacyBinding)","assetId":"\#(hostedAsset)","scope":"user","projectId":null,"targets":[\#(targets)],"revisionSelector":{"kind":"pinned","revisionId":"\#(hostedRevision)"},"enabled":true,"generation":"1","requiredSemantics":null,"createdAt":"\#(hostedStamp)","updatedAt":"\#(hostedStamp)"}"#
+    }
+    private func legacySubscriptionJSON(active: Bool) -> String {
+        let instances = active ? "[\"\(hostedDevice)\"]" : "[]"
+        return #"{"id":"\#(hostedLegacySubscription)","deviceId":"\#(hostedDevice)","bindingId":"\#(hostedLegacyBinding)","localInstanceIds":\#(instances),"enabled":\#(active),"generation":"\#(active ? "1" : "2")","tombstonedAt":null,"updatedAt":"\#(hostedStamp)"}"#
     }
     private var profileJSON: String {
         #"{"id":"99999999-9999-4999-8999-999999999999","deviceId":"\#(hostedDevice)","product":"claude","surface":"cli","version":"unknown","adapterVersion":"2026-11-22","generation":"1","support":"native","evidence":[],"runtimeVerified":false,"capabilitiesDigest":null,"createdAt":"\#(hostedStamp)","updatedAt":"\#(hostedStamp)"}"#

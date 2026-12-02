@@ -15,6 +15,34 @@ final class HostedInstallationEngineTests: XCTestCase {
     private let binding = "77777777-7777-4777-8777-777777777777"
     private let stamp = "2026-11-22T12:00:00.000Z"
 
+    func testReviewDocumentsKeepLegacyShapeAndRoundTripOptionalBatch() throws {
+        let invocation = InvocationRepairDocument(service: "https://hub.example", accountID: account, deviceID: device,
+            assetID: assetID, baseHeadID: revision, product: "claude", projectPath: nil, automaticUpdates: true,
+            archiveDigest: String(repeating: "a", count: 64), findings: [])
+        let legacy = LegacySubscriptionDocument(service: "https://hub.example", accountID: account, deviceID: device,
+            assetID: assetID, product: "codex", localInstanceID: device, logicalRoot: "agentsUserSkills", slug: "review",
+            scope: "user", bindingID: binding, projectPath: nil, projectID: nil,
+            fingerprint: String(repeating: "b", count: 64), automaticUpdates: false, candidates: [])
+        let oldInvocation = try JSONEncoder().encode(invocation)
+        let oldLegacy = try JSONEncoder().encode(legacy)
+        XCTAssertFalse(String(decoding: oldInvocation, as: UTF8.self).contains("\"batch\""))
+        XCTAssertFalse(String(decoding: oldLegacy, as: UTF8.self).contains("\"batch\""))
+        XCTAssertNil(try JSONDecoder().decode(InvocationRepairDocument.self, from: oldInvocation).batch)
+        XCTAssertNil(try JSONDecoder().decode(LegacySubscriptionDocument.self, from: oldLegacy).batch)
+
+        let batch = HostedInstallationBatchDocument(products: ["claude", "codex", "grok"],
+            completed: [HostedAgentInstallItem(agents: ["claude"], status: "completed", installed: true,
+                installationID: UUID().uuidString)], replacePolicy: "preserveUnmanaged")
+        var resumedInvocation = invocation
+        resumedInvocation.batch = batch
+        var resumedLegacy = legacy
+        resumedLegacy.batch = batch
+        XCTAssertEqual(try JSONDecoder().decode(InvocationRepairDocument.self,
+            from: JSONEncoder().encode(resumedInvocation)).batch, batch)
+        XCTAssertEqual(try JSONDecoder().decode(LegacySubscriptionDocument.self,
+            from: JSONEncoder().encode(resumedLegacy)).batch, batch)
+    }
+
     func testFormalInstallWritesFilesReceiptAndDoesNotStoreReplacePolicy() async throws {
         var fixture = try makeFixture()
         let result = try await HostedInstallationEngine.perform(intent: &fixture.intent, asset: fixture.asset, client: fixture.client,

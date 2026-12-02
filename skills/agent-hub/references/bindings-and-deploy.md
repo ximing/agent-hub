@@ -1,6 +1,6 @@
 # 绑定与部署诊断
 
-这组命令操作 Hub 托管资产的云端期望状态。外部引用走 sources install；云端托管资产的正式本机安装可使用 Agent Hub 应用，当前 `deploy apply` CLI 入口不写 Agent 目录。不要把应用已支持安装误写成 CLI apply 已可安装。
+这组命令操作 Hub 托管资产的云端期望状态。外部引用走 `sources install`；云端托管资产的正式本机安装走 [installations install](hosted-installations.md)。当前 `deploy apply` CLI 入口仍不写 Agent 目录，不要把正式安装入口已经开放误写成 apply 已可落盘。
 
 ## 绑定
 
@@ -18,7 +18,7 @@
 
 ## 计划
 
-需要真实 device-id、local-instance-id、target-group-id、local-mapping-generation、root-identity-digest、logical-root、relative-path 和发现的读取者信息。CLI 没有设备注册或项目映射创建命令；从已注册设备/本机映射取得，缺失时使用应用设置流程，不生成占位数据去调用。
+需要真实 device-id、local-instance-id、target-group-id、local-mapping-generation、root-identity-digest、logical-root、relative-path 和发现的读取者信息。设备与项目映射可分别通过 `devices`、`projects` 的当前子命令查看、登记或创建；参数以本次 CLI 帮助和真实本机映射为准，不生成占位数据去调用。
 
 ```bash
 "$hub_cli" deploy plan \
@@ -50,4 +50,4 @@ status 返回期望绑定、订阅、项目、profile、artifact 等，不是本
 
 已有软链可以通过 `installations adopt --asset-id <id> --agent <agent> --configuration-root <绝对配置目录>` 纳管；例如 Codex 选择 `~/.codex`，Pi 选择 `~/.pi/agent`，WorkBuddy 的第二套配置可选择 `~/.workbuddy-ai`。需 PAT 与已注册本机设备；只接受与云端完整版本一致、位于已知中央位置的 Skill。当前纳管支持普通 `modelSelectable` Skill，不支持需要工具授权、子 Agent 或动态预处理的包。成功后创建 `hubCheckout` 本机记录，没有服务端部署回执。
 
-`installations check --json` 核验全部台账（异常项非零退出）；`installations update --json` 检查当前账户开启自动更新的纳管资产，每个共享实体只处理一次；`installations uninstall --id <安装 ID>` 安全移除一个入口。应用运行时会自动更新这些记录。GitHub 来源的上游检查由应用的 GitHub 同步设置控制，默认开启、每 30 分钟检查；应用退出后没有常驻更新进程。备份清理必须等到真实内容、入口和台账验收通过后执行，不删除归属基线。
+`installations check --json` 核验全部台账（异常项非零退出）；`installations update --json` 检查当前账户开启自动更新的 hosted、纳管及外部来源安装，每个共享实体只处理一次；`installations uninstall --id <安装 ID>` 安全移除 `hubCheckout` 或外部来源入口，正式 hosted 安装不在这里卸载。CLI 还可用 `sync run --once` 或 `sync run --watch` 执行同步，watch 退出后停止。应用运行时会自动更新这些记录，应用退出后同样没有常驻更新进程。GitHub 来源的上游检查由应用的 GitHub 同步设置控制，默认开启、每 30 分钟检查。备份清理必须等到真实内容、入口和台账验收通过后执行，不删除归属基线。

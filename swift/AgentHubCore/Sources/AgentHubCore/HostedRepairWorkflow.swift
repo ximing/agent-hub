@@ -1,6 +1,20 @@
 import AgentHubContract
 import Foundation
 
+/// The local selection and committed directory groups needed to resume a hosted batch.
+/// Destination paths are deliberately absent: destinations are recomputed from the current local authorization.
+public struct HostedInstallationBatchDocument: Codable, Equatable, Sendable {
+    public var products: [String]
+    public var completed: [HostedAgentInstallItem]
+    public var replacePolicy: String
+
+    public init(products: [String], completed: [HostedAgentInstallItem] = [], replacePolicy: String = "preserveUnmanaged") {
+        self.products = products
+        self.completed = completed
+        self.replacePolicy = replacePolicy
+    }
+}
+
 public struct InvocationRepairDocument: Codable, Equatable, Sendable {
     public var schema: Int
     public var service: String
@@ -13,9 +27,11 @@ public struct InvocationRepairDocument: Codable, Equatable, Sendable {
     public var automaticUpdates: Bool
     public var archiveDigest: String
     public var findings: [String]
+    public var batch: HostedInstallationBatchDocument?
 
     public init(schema: Int = 1, service: String, accountID: String, deviceID: String, assetID: String, baseHeadID: String,
-                product: String, projectPath: String?, automaticUpdates: Bool, archiveDigest: String, findings: [String]) {
+                product: String, projectPath: String?, automaticUpdates: Bool, archiveDigest: String, findings: [String],
+                batch: HostedInstallationBatchDocument? = nil) {
         self.schema = schema
         self.service = service
         self.accountID = accountID
@@ -27,6 +43,7 @@ public struct InvocationRepairDocument: Codable, Equatable, Sendable {
         self.automaticUpdates = automaticUpdates
         self.archiveDigest = archiveDigest
         self.findings = findings
+        self.batch = batch
     }
 }
 
@@ -47,10 +64,12 @@ public struct LegacySubscriptionDocument: Codable, Equatable, Sendable {
     public var fingerprint: String
     public var automaticUpdates: Bool
     public var candidates: [InstallationLegacySubscriptionConflict]
+    public var batch: HostedInstallationBatchDocument?
 
     public init(schema: Int = 1, service: String, accountID: String, deviceID: String, assetID: String, product: String,
                 localInstanceID: String, logicalRoot: String, slug: String, scope: String, bindingID: String?, projectPath: String?,
-                projectID: String?, fingerprint: String, automaticUpdates: Bool, candidates: [InstallationLegacySubscriptionConflict]) {
+                projectID: String?, fingerprint: String, automaticUpdates: Bool, candidates: [InstallationLegacySubscriptionConflict],
+                batch: HostedInstallationBatchDocument? = nil) {
         self.schema = schema
         self.service = service
         self.accountID = accountID
@@ -67,6 +86,7 @@ public struct LegacySubscriptionDocument: Codable, Equatable, Sendable {
         self.fingerprint = fingerprint
         self.automaticUpdates = automaticUpdates
         self.candidates = candidates
+        self.batch = batch
     }
 
     public func conflictContext() -> LegacySkillSubscriptionConflict.Context {

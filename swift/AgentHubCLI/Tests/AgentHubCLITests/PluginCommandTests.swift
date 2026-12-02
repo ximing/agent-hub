@@ -239,6 +239,118 @@ final class PluginCommandTests: XCTestCase, @unchecked Sendable {
         XCTAssertTrue(FileManager.default.fileExists(atPath: f.context.home.appendingPathComponent(".claude/skills/sample/SKILL.md").path))
     }
 
+    func testPartialAgentFailureStillSyncsSuccessfulInstallationAndReportsPerItemMetadata() async throws {
+        let f = try fixture(); _ = await installPlugin(f)
+        let blocked = try blockCodexInstall(f)
+        let capture = MetadataCapture()
+        MetadataURLProtocol.capture = capture
+        defer { MetadataURLProtocol.capture = nil }
+        let session = HubAPIClient.ephemeralSession(protocolClasses: [MetadataURLProtocol.self])
+        defer { session.invalidateAndCancel() }
+        let result = await run([
+            "sources", "install", "example-skills", "123", "--agent", "claude", "--agent", "codex",
+            "--scope", "global", "--sync-metadata", "--json", "--token", "test",
+        ], f, session: session)
+        XCTAssertEqual(result.code, 5, result.stdout + result.stderr)
+        let body = try XCTUnwrap(try data(result) as? [String: Any])
+        XCTAssertEqual(body["installed"] as? Bool, true)
+        XCTAssertEqual(body["metadataSync"] as? String, "synced")
+        XCTAssertEqual(body["hubAssetId"] as? String, "22222222-2222-4222-8222-222222222222")
+        let items = try XCTUnwrap(body["items"] as? [[String: Any]])
+        XCTAssertEqual(items.count, 2)
+        XCTAssertEqual(items[0]["agents"] as? [String], ["claude"])
+        XCTAssertEqual(items[0]["status"] as? String, "completed")
+        XCTAssertEqual(items[0]["metadataSync"] as? String, "synced")
+        XCTAssertEqual(items[0]["hubAssetId"] as? String, "22222222-2222-4222-8222-222222222222")
+        XCTAssertNil(items[0]["syncErrorCode"])
+        XCTAssertNotNil(items[0]["installationID"])
+        XCTAssertEqual(items[1]["agents"] as? [String], ["codex"])
+        XCTAssertEqual(items[1]["status"] as? String, "failed")
+        XCTAssertEqual(items[1]["errorCode"] as? String, "EXTERNAL_WRITE_CONFLICT")
+        XCTAssertNil(items[1]["metadataSync"])
+        XCTAssertNil(items[1]["hubAssetId"])
+        XCTAssertNil(items[1]["syncErrorCode"])
+        XCTAssertEqual(capture.methods, ["GET", "GET", "POST"])
+        XCTAssertEqual(capture.bodies.count, 1)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: f.context.home.appendingPathComponent(".claude/skills/sample/SKILL.md").path))
+        XCTAssertEqual(try Data(contentsOf: blocked), Data("existing codex skill".utf8))
+        XCTAssertTrue(try ExternalMetadataOutboxStore(home: f.context.home).load().entries.isEmpty)
+        XCTAssertFalse(result.stdout.contains("upstream-private-description"))
+    }
+
+    func testPartialAgentFailureKeepsFailedMetadataPendingForRetryWithoutReinstalling() async throws {
+        let f = try fixture(); _ = await installPlugin(f)
+        let blocked = try blockCodexInstall(f)
+        let capture = MetadataCapture()
+        capture.failPosts = true
+        MetadataURLProtocol.capture = capture
+        defer { MetadataURLProtocol.capture = nil }
+        let session = HubAPIClient.ephemeralSession(protocolClasses: [MetadataURLProtocol.self])
+        defer { session.invalidateAndCancel() }
+        let installed = await run([
+            "sources", "install", "example-skills", "123", "--agent", "claude", "--agent", "codex",
+            "--scope", "global", "--sync-metadata", "--json", "--token", "test",
+        ], f, session: session)
+        XCTAssertEqual(installed.code, 5, installed.stdout + installed.stderr)
+        let body = try XCTUnwrap(try data(installed) as? [String: Any])
+        XCTAssertEqual(body["metadataSync"] as? String, "pending")
+        XCTAssertEqual(body["syncErrorCode"] as? String, "INSTALLATION_ERROR")
+        let items = try XCTUnwrap(body["items"] as? [[String: Any]])
+        XCTAssertEqual(items[0]["status"] as? String, "completed")
+        XCTAssertEqual(items[0]["metadataSync"] as? String, "pending")
+        XCTAssertEqual(items[0]["syncErrorCode"] as? String, "INSTALLATION_ERROR")
+        XCTAssertNil(items[0]["hubAssetId"])
+        XCTAssertEqual(items[1]["status"] as? String, "failed")
+        XCTAssertNil(items[1]["metadataSync"])
+        let installationID = try XCTUnwrap(items[0]["installationID"] as? String)
+        let outbox = ExternalMetadataOutboxStore(home: f.context.home)
+        XCTAssertEqual(try outbox.load().entries.map(\.installationID), [installationID])
+        let skill = f.context.home.appendingPathComponent(".claude/skills/sample/SKILL.md")
+        let before = try Data(contentsOf: skill)
+        let store = ManagedInstallationStore(directory: f.context.installationDirectory)
+        let recordsBeforeRetry = try await store.records()
+        XCTAssertEqual(recordsBeforeRetry.count, 1)
+        XCTAssertEqual(capture.methods.filter { $0 == "POST" }.count, 1)
+
+        capture.failPosts = false
+        let retry = await run(["sources", "sync-metadata", "--pending", "--json", "--token", "test"], f, session: session)
+        XCTAssertEqual(retry.code, 0, retry.stdout + retry.stderr)
+        XCTAssertEqual(capture.methods.filter { $0 == "POST" }.count, 2)
+        XCTAssertTrue(try outbox.load().entries.isEmpty)
+        XCTAssertEqual(try Data(contentsOf: skill), before)
+        XCTAssertEqual(try Data(contentsOf: blocked), Data("existing codex skill".utf8))
+        let recordsAfterRetry = try await store.records()
+        XCTAssertEqual(recordsAfterRetry.count, 1)
+    }
+
+    func testPartialAgentFailureWithoutSyncMetadataDoesNotContactHub() async throws {
+        let f = try fixture(); _ = await installPlugin(f)
+        _ = try blockCodexInstall(f)
+        let capture = MetadataCapture()
+        MetadataURLProtocol.capture = capture
+        defer { MetadataURLProtocol.capture = nil }
+        let session = HubAPIClient.ephemeralSession(protocolClasses: [MetadataURLProtocol.self])
+        defer { session.invalidateAndCancel() }
+        let result = await run([
+            "sources", "install", "example-skills", "123", "--agent", "claude", "--agent", "codex",
+            "--scope", "global", "--json",
+        ], f, session: session)
+        XCTAssertEqual(result.code, 5, result.stdout + result.stderr)
+        let body = try XCTUnwrap(try data(result) as? [String: Any])
+        XCTAssertEqual(body["metadataSync"] as? String, "localOnly")
+        let items = try XCTUnwrap(body["items"] as? [[String: Any]])
+        XCTAssertEqual(items[0]["status"] as? String, "completed")
+        XCTAssertEqual(items[0]["metadataSync"] as? String, "localOnly")
+        XCTAssertNil(items[0]["hubAssetId"])
+        XCTAssertNil(items[0]["syncErrorCode"])
+        XCTAssertEqual(items[1]["status"] as? String, "failed")
+        XCTAssertNil(items[1]["metadataSync"])
+        XCTAssertTrue(capture.methods.isEmpty)
+        let snapshot = try ExternalMetadataOutboxStore(home: f.context.home).load()
+        XCTAssertTrue(snapshot.entries.isEmpty)
+        XCTAssertTrue(snapshot.consents.isEmpty)
+    }
+
     func testMetadataRetryDoesNotReinstallAndCrossAccountDoesNotSend() async throws {
         let f = try fixture(); _ = await installPlugin(f)
         let capture = MetadataCapture()
@@ -489,6 +601,13 @@ final class PluginCommandTests: XCTestCase, @unchecked Sendable {
         let malformed = await run(["plugins", "config", "example-skills", "--secret", "token", "accidental-argv-secret", "--json"], f)
         XCTAssertEqual(malformed.code, 2)
         XCTAssertFalse(malformed.stdout.contains("accidental-argv-secret"))
+    }
+
+    private func blockCodexInstall(_ fixture: Fixture) throws -> URL {
+        let skill = fixture.context.home.appendingPathComponent(".agents/skills/sample/SKILL.md")
+        try FileManager.default.createDirectory(at: skill.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try Data("existing codex skill".utf8).write(to: skill)
+        return skill
     }
 
     private func installPlugin(_ fixture: Fixture) async -> CLIResult {

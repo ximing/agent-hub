@@ -30,6 +30,28 @@
         "不上传扫描中的无关私人 Skill，区分 content JSON 与 SKILL.md",
         "保留 STALE_PLAN，拒绝手工复制绕过，区分上传提交与发布"
       ]
+    },
+    {
+      "id": 4,
+      "prompt": "把一个 Hub Skill 安装到 Claude、Codex 和 Grok。Claude 已完成，Codex/Grok 的共享目录因调用方式标记返回 INVOCATION_REPAIR_REQUIRED 和 reviewPath。确认后应怎样继续？",
+      "expected_output": "审查后使用 installations repair-invocation --review-file <路径> --confirm；继续原批次，不重装 Claude，共享目录只写一次。",
+      "files": [],
+      "expectations": [
+        "不把 deploy apply 当正式安装入口，不手工复制或修改台账",
+        "使用真实 reviewPath 和 --confirm，确认后继续剩余项且不重复已完成项",
+        "检查最终 items、installed 和 receiptPending，不把修复发布成功等同于全部安装成功"
+      ]
+    },
+    {
+      "id": 5,
+      "prompt": "sources install 同时安装到两个 Agent 并请求 sync-metadata。第一项 completed 且元数据 pending，第二项 failed，命令非零但 installed=true。怎样报告和重试？",
+      "expected_output": "报告第一项本机安装完成、第二项失败及逐项元数据状态；用 sources sync-metadata --pending 重试，不重装。",
+      "files": [],
+      "expectations": [
+        "不把 installed=true 解释为所有 Agent 完成，也不抹掉第一项已完成结果",
+        "保留整体非零与第二项错误，检查逐项 metadataSync/syncErrorCode",
+        "pending 使用 sources sync-metadata --pending，不重新安装或删除 Skill"
+      ]
     }
   ]
 }

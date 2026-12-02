@@ -136,6 +136,9 @@ private struct SourceInstallItemBody: Encodable {
     var installationID: String?
     var errorCode: String?
     var message: String?
+    var metadataSync: String?
+    var hubAssetId: String?
+    var syncErrorCode: String?
 }
 
 private struct SourceInstallationBody: Encodable {
@@ -196,9 +199,6 @@ enum ExternalInstallationDispatch {
             let described = ExternalLifecycle.describe(error)
             throw CLIFailure(exitCode: 2, errorCode: "VALIDATION", message: described.message, details: .null)
         }
-        let items = batch.items.map {
-            SourceInstallItemBody(agents: $0.agents, status: $0.status, installationID: $0.installationID, errorCode: $0.errorCode, message: $0.message)
-        }
         guard let primary = batch.records.first else {
             let failed = batch.items.first { $0.status == "failed" }
             throw CLIFailure(exitCode: externalFailureCode(failed?.errorCode), errorCode: failed?.errorCode ?? "INSTALLATION_ERROR",
@@ -210,14 +210,23 @@ enum ExternalInstallationDispatch {
         var metadataSync = command.syncMetadata ? "pending" : "localOnly"
         var hubID: String?
         var syncError: String?
+        var metadataByInstallation: [String: MetadataSyncItemOutcome] = [:]
         var record = primary
-        if command.syncMetadata, !batch.items.contains(where: { $0.status != "completed" }) {
+        if command.syncMetadata {
             let synced = await syncInstalledMetadata(invocation, session: session, context: context, registration: registration, fetched: fetched,
                 records: batch.records, note: command.note)
             metadataSync = synced.status
             hubID = synced.hubAssetID
             syncError = synced.errorCode
+            metadataByInstallation = synced.byInstallationID
             if let refreshed = try? await store.records(identity: primary.identity).first(where: { $0.id == primary.id }) { record = refreshed }
+        }
+        let items = batch.items.map { item in
+            let outcome = item.installationID.flatMap { metadataByInstallation[$0] }
+            return SourceInstallItemBody(agents: item.agents, status: item.status, installationID: item.installationID,
+                errorCode: item.errorCode, message: item.message,
+                metadataSync: outcome?.status ?? (item.status == "completed" && !command.syncMetadata ? "localOnly" : nil),
+                hubAssetId: outcome?.hubAssetID, syncErrorCode: outcome?.errorCode)
         }
         let body = SourceInstallationBody(installed: true, installation: record, metadataSync: metadataSync, hubAssetId: hubID,
             syncErrorCode: syncError, agents: products.map(\.rawValue), items: items)
@@ -573,10 +582,17 @@ func externalFailureCode(_ code: String?) -> Int32 {
     }
 }
 
+private struct MetadataSyncItemOutcome {
+    var status: String
+    var hubAssetID: String?
+    var errorCode: String?
+}
+
 private struct MetadataSyncOutcome {
     var status: String
     var hubAssetID: String?
     var errorCode: String?
+    var byInstallationID: [String: MetadataSyncItemOutcome]
 }
 
 private func syncInstalledMetadata(_ invocation: Invocation, session: URLSession, context: PluginCLIContext, registration: PluginRegistration,
@@ -584,7 +600,11 @@ private func syncInstalledMetadata(_ invocation: Invocation, session: URLSession
     let client = invocation.client(session: session)
     let me: Me
     do { me = try await client.me() } catch {
-        return MetadataSyncOutcome(status: "pending", hubAssetID: nil, errorCode: metadataFailure(error).errorCode)
+        let code = metadataFailure(error).errorCode
+        let outcomes = Dictionary(uniqueKeysWithValues: records.map {
+            ($0.id, MetadataSyncItemOutcome(status: "pending", hubAssetID: nil, errorCode: code))
+        })
+        return MetadataSyncOutcome(status: "pending", hubAssetID: nil, errorCode: code, byInstallationID: outcomes)
     }
     let service = invocation.baseURL.absoluteString
     let account = me.account.id.raw
@@ -592,6 +612,7 @@ private func syncInstalledMetadata(_ invocation: Invocation, session: URLSession
     var hub: String?
     var errorCode: String?
     var revoked = false
+    var outcomes: [String: MetadataSyncItemOutcome] = [:]
     for record in records {
         do {
             let entry = try ExternalMetadataSync.makeEntry(record: record, policy: registration.manifest.metadataSyncPolicy,
@@ -605,15 +626,23 @@ private func syncInstalledMetadata(_ invocation: Invocation, session: URLSession
                 context: context, emptyDescriptionIsNull: true)
             try outbox.drop(entryID: entry.id)
             hub = asset.id.raw
+            outcomes[record.id] = MetadataSyncItemOutcome(status: "synced", hubAssetID: asset.id.raw, errorCode: nil)
         } catch ExternalMetadataError.consentRevoked {
             revoked = true
+            outcomes[record.id] = MetadataSyncItemOutcome(status: "skipped", hubAssetID: nil, errorCode: nil)
         } catch {
-            errorCode = metadataFailure(error).errorCode
+            let code = metadataFailure(error).errorCode
+            errorCode = code
+            outcomes[record.id] = MetadataSyncItemOutcome(status: "pending", hubAssetID: nil, errorCode: code)
         }
     }
-    if errorCode != nil { return MetadataSyncOutcome(status: "pending", hubAssetID: hub, errorCode: errorCode) }
-    if revoked, hub == nil { return MetadataSyncOutcome(status: "skipped", hubAssetID: nil, errorCode: nil) }
-    return MetadataSyncOutcome(status: "synced", hubAssetID: hub, errorCode: nil)
+    if errorCode != nil {
+        return MetadataSyncOutcome(status: "pending", hubAssetID: hub, errorCode: errorCode, byInstallationID: outcomes)
+    }
+    if revoked, hub == nil {
+        return MetadataSyncOutcome(status: "skipped", hubAssetID: nil, errorCode: nil, byInstallationID: outcomes)
+    }
+    return MetadataSyncOutcome(status: "synced", hubAssetID: hub, errorCode: nil, byInstallationID: outcomes)
 }
 
 func pendingMetadataSyncItems(context: PluginCLIContext, client: HubAPIClient, service: String, account: String,

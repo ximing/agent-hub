@@ -30,7 +30,7 @@ bash "<本 Skill 目录>/scripts/install-cli.sh" --ensure
 
 - 服务地址使用用户已配置的 `AGENT_HUB_BASE_URL`，或明确给出的 `--base-url`。未设置时 CLI 默认 `http://127.0.0.1:3040`；这不是公共服务地址。远程服务地址未知时先询问，不猜域名，不自行启动服务或读取其他项目的 `.env`。
 - 云端资产、导入上传、绑定、计划与状态需要 `AGENT_HUB_TOKEN`（PAT）。优先沿用环境变量，不回显其值，不用 `env`/`printenv` 导出整个环境。示例不填写真实凭据。
-- `auth login --display-name "显示名"` 只从 `AGENT_HUB_PASSWORD` 读取密码，也可用 `AGENT_HUB_DISPLAY_NAME` 提供显示名。返回的是登录会话，不是 PAT；不要拿会话当资产接口凭据，也不要在回复里粘贴登录输出。CLI 没有 PAT 签发命令，缺少 PAT 时请用户通过现有账户流程配置。
+- `auth login --display-name "显示名"` 只从 `AGENT_HUB_PASSWORD` 读取密码，也可用 `AGENT_HUB_DISPLAY_NAME` 提供显示名。不带 `--persist` 时返回的是登录会话，不是 PAT；不要拿会话当资产接口凭据，也不要在回复里粘贴登录输出。`auth login --persist` 会登记或复用本机设备、签发设备 PAT 并保存到 CLI 自己的钥匙串，不读取或写入 App 登录；`auth status`、`auth restore`、`auth logout` 管理这份 CLI 登录。密码只通过既有环境变量或安全输入传递，不回显 PAT。
 - 本地 `import scan`、插件管理、外部来源搜索/预览及默认本机安装不需要 Hub PAT；来源插件可能另有认证。不要为了这些操作要求用户先登录 Hub。
 
 ## 按任务选择入口
@@ -40,7 +40,8 @@ bash "<本 Skill 目录>/scripts/install-cli.sh" --ensure
 | 找资产、查详情、改标题/标签、创建资产身份 | [云端资产与导入](references/assets-and-import.md) |
 | 把本地 Skill 内容上传到 Hub | 同上；先 scan，再审查范围和 content JSON，最后 apply |
 | 从外部广场搜索、预览、安装或更新 Skill | [插件与本机安装](references/plugins-and-sources.md) |
-| 安装、配置、检查、更新或移除来源插件 | 同上；插件是本机程序，不等于 Skill |
+| 把 Hub 托管 Skill 正式安装到本机、处理确认、配置或更新安装 | [云端托管 Skill 安装](references/hosted-installations.md) |
+| 安装、配置、检查、更新或移除来源插件 | [插件与本机安装](references/plugins-and-sources.md)；插件是本机程序，不等于 Skill |
 | 绑定资产、生成计划、诊断 deploy apply 或查设备期望状态 | [绑定与部署诊断](references/bindings-and-deploy.md) |
 
 只读当前任务相关的参考文件。后文用 `"$hub_cli"` 表示安装检查通过后的绝对路径，可在当前 shell 中设置：
@@ -61,13 +62,15 @@ hub_cli="${AGENT_HUB_CLI_BIN_DIR:-$HOME/.local/bin}/agent-hub"
 
 | 成功结果 | 能说明什么 |
 | --- | --- |
-| assets create/update | 资产身份或元数据已保存，不代表正文、Revision 或安装完成 |
+| assets create 不带 content-file / assets update | 资产身份或元数据已保存，不代表正文、Revision 或安装完成 |
+| assets create --content-file / revisions create | 按真实响应确认资产和 Revision 已发布，不代表本机已安装 |
 | import scan | 本机扫描完成，未上传 |
 | import apply | 上传校验任务已提交；根据 jobStatus 报告，不提前称已发布 |
 | bindings add/remove | 云端绑定已变更；解除绑定不等于卸载 |
 | deploy plan/status | 计划或期望状态；不证明本机已落盘 |
 | deploy apply 的 begin | 服务端接受开始请求；当前 apply 入口仍不写 Agent 目录 |
-| sources install 的 installed=true | 本机受管安装完成；另读 metadataSync 判断云端同步 |
+| installations install | 读取 data.installed、receiptPending 和逐项 items；只有全部目标完成时 installed=true |
+| sources install 的 installed=true | 至少一项本机受管安装完成，不代表所有选中 Agent 都完成；同时检查 ok、退出码和逐项 items，另读逐项及顶层 metadataSync |
 
 `assets search` 只列出云端资产，不创建也不安装。`deploy status` 只返回设备期望状态，不证明本机文件已经写入。
 
@@ -75,7 +78,7 @@ hub_cli="${AGENT_HUB_CLI_BIN_DIR:-$HOME/.local/bin}/agent-hub"
 
 ## 文件与能力边界
 
-使用 CLI 的正式入口，不手工复制到 Agent 目录，不改安装台账，不用 fixture/debug 入口绕过门禁。首次安装遇到既有同名文件、更新遇到外部修改或恢复日志冲突时停止，保留用户文件。不要为了通过安装而删除、改名或重算受管记录。用户明确要求覆盖这一处已有 Skill 时，CLI 在 `sources install` 加上 `--replace-selected`，应用在安装表单打开「覆盖选定目录中已有的 Skill」。这只替换本次选定的一个真实目录，不跟随快捷方式，不影响其他 Skill，也不会变成自动更新的默认行为。
+使用 CLI 的正式入口，不手工复制到 Agent 目录，不改安装台账，不用 fixture/debug 入口绕过门禁。首次安装遇到既有同名文件、更新遇到外部修改或恢复日志冲突时停止，保留用户文件。不要为了通过安装而删除、改名或重算受管记录。用户明确要求覆盖这一处已有 Skill 时，CLI 在 `sources install` 或 `installations install` 加上 `--replace-selected`，应用在安装表单打开「覆盖选定目录中已有的 Skill」。这只替换本次选定的一个真实目录，不跟随快捷方式，不影响其他 Skill，也不会变成自动更新的默认行为；CLI 的多 Agent 选择解析为多个不同目录时会拒绝，不能拆成多次命令绕过。
 
 原生 Skill 可走已开放能力；command、prompt、rule 的部署门仍关闭。不要把这些类型改装成 Skill，也不要把路径触发 Rule 写成常驻 `AGENTS.md` 等指令。新增客户端支持安装目录不等于做过运行时验证。
 
@@ -86,8 +89,9 @@ hub_cli="${AGENT_HUB_CLI_BIN_DIR:-$HOME/.local/bin}/agent-hub"
 | 2 / VALIDATION、NOT_FOUND | 对照帮助检查参数、ID 与输入，修正明确的问题后再执行 |
 | 3 / UNAUTHENTICATED | 检查 PAT 是否配置、服务地址是否正确；不输出凭据 |
 | 4 / CONFLICT、IDEMPOTENCY_REPLAY | 读取当前对象核对版本/重复请求，不盲目重建 |
-| 5 / STALE_PLAN、TARGET_PATH_CONFLICT、EXTERNAL_WRITE_CONFLICT、ROOT_IDENTITY_CHANGED、RECOVERY_REQUIRED | 停止本次写入，保留文件；先解决实际冲突再生成新计划 |
+| 5 / STALE_PLAN、TARGET_PATH_CONFLICT、EXTERNAL_WRITE_CONFLICT、ROOT_IDENTITY_CHANGED、RECOVERY_REQUIRED | 停止本次写入，保留文件；hosted 安装给出 reviewPath 时按审阅确认流程处理，其他冲突先解决实际状态再生成新计划 |
 | 6 / NETWORK | 报告网络失败；写操作结果可能不确定，先查状态 |
+| 7 / INVOCATION_REPAIR_REQUIRED | 读取当前项 reviewPath，审查后用 repair-invocation --confirm 继续原批次；没有确认不上传、不安装 |
 | 7 / UNSUPPORTED、PRECONDITION_FAILED、PENDING_COMPILATION、CROSS_READER_SEMANTIC_GAP | 保留真实错误码；不改类型、目录或门禁去强行部署 |
 | 8 / FORBIDDEN 或本机权限 | 检查服务权限或目标权限，不用 sudo 强行写入 |
 | PLUGIN_TRUST_REQUIRED、AUTH_REQUIRED、PLUGIN_CHECK_FAILED | 按插件参考处理信任、来源认证或运行依赖 |

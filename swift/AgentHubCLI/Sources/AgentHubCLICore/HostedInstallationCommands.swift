@@ -119,13 +119,14 @@ struct ReviewInvocationCommand: CLICommand {
     static let configuration = CommandConfiguration(commandName: "review", abstract: "检查调用方式标记。只写审阅文件，不发布、不安装。")
     @OptionGroup var globals: GlobalOptions
     @Option(name: .customLong("asset-id")) var assetID: String
-    @Option var agent: String
+    @Option var agent: [String] = []
     @Option var scope: String
     @Option var project: String?
     @Option(name: .customLong("automatic-updates")) var automaticUpdates: String?
+    @Flag(name: .customLong("replace-selected")) var replaceSelected = false
     @Option var output: String?
     var values: [String: String] {
-        var result = ["asset-id": assetID, "agent": agent, "scope": scope]
+        var result = ["asset-id": assetID, "agent": agent.joined(separator: ","), "scope": scope]
         if let project { result["project"] = project }
         if let automaticUpdates { result["automatic-updates"] = automaticUpdates }
         if let output { result["output"] = output }
@@ -133,15 +134,16 @@ struct ReviewInvocationCommand: CLICommand {
     }
 
     func execute(_ invocation: Invocation, session: URLSession) async throws -> CLIResult {
-        let product = try hostedProducts([agent])[0]
+        let products = try hostedProducts(agent)
         let projectDirectory = try hostedProjectDirectory(scope: scope, project: project)
         let updates = try hostedAutomaticUpdates(automaticUpdates)
+        let policy: ManagedSkillReplacePolicy = replaceSelected ? .replaceSelectedDirectory : .preserveUnmanaged
         let context = pluginContext(invocation)
         let client = try await cliHubClient(invocation, session: session)
         let identity = try await hostedIdentity(invocation, client: client)
         let asset = try await client.asset(id: assetID)
-        let report = try await HostedCLI.review(invocation: invocation, client: client, identity: identity, asset: asset, product: product,
-            projectDirectory: projectDirectory, automaticUpdates: updates, context: context, output: output)
+        let report = try await HostedCLI.review(invocation: invocation, client: client, identity: identity, asset: asset, products: products,
+            projectDirectory: projectDirectory, automaticUpdates: updates, replacePolicy: policy, context: context, output: output)
         return try finish(invocation, value: report, text: report.repairRequired ? "需要确认调用方式修正：\(report.reviewPath ?? "")" : "没有需要确认的调用方式修正。")
     }
 }
@@ -238,21 +240,27 @@ private struct HostedInstallEnvelope: Encodable {
 enum HostedCLI {
     static func install(invocation: Invocation, session: URLSession, client: HubAPIClient, identity: ManagedInstallationIdentity, asset: Asset,
                         products: [LocalAgentProduct], projectDirectory: URL?, automaticUpdates: Bool, replacePolicy: ManagedSkillReplacePolicy,
-                        context: PluginCLIContext) async throws -> CLIResult {
+                        context: PluginCLIContext, completedItems: [HostedAgentInstallItem] = []) async throws -> CLIResult {
         let api = HubClientInstallationAPI(client)
         let services = try hostedServices(invocation, context: context)
         let state = HostedCLIMemory(installer: services.installer, store: services.managedStore)
-        var items: [HostedAgentInstallItem] = []
+        var items = completedItems
         let destinations = try HostedInstallationEngine.destinations(products: products, home: context.home, projectDirectory: projectDirectory, replacePolicy: replacePolicy)
         var stopped = false
-        for destination in destinations {
+        for (index, destination) in destinations.enumerated() {
             guard let product = destination.installProduct else { continue }
             let names = destination.products.map(\.rawValue)
+            if index < items.count, items[index].status == "completed", items[index].installed, items[index].agents == names {
+                continue
+            }
             if stopped {
                 items.append(HostedAgentInstallItem(agents: names, status: "pending", message: "前一项未完成，未开始。"))
                 continue
             }
-            let hooks = hostedHooks(invocation, state: state, client: api, services: services, context: context)
+            state.reviewPath = nil
+            let batch = HostedInstallationBatchDocument(products: destinations.flatMap { $0.products.map(\.rawValue) },
+                completed: items.filter { $0.status == "completed" }, replacePolicy: hostedReplacePolicyName(replacePolicy))
+            let hooks = hostedHooks(invocation, state: state, client: api, services: services, context: context, batch: batch)
             do {
                 let authorization = try ManagedInstallationAuthorization(home: context.home, product: product, projectDirectory: projectDirectory)
                 try await HostedInstallationEngine.requireServerCapability(client: api, product: product, scope: projectDirectory == nil ? "user" : "project", logicalRoot: authorization.logicalRoot)
@@ -261,9 +269,18 @@ enum HostedCLI {
                     projectPath: projectDirectory?.standardizedFileURL.path, automaticUpdates: automaticUpdates, client: api,
                     service: identity.serviceURL, accountID: identity.accountID, resolveDeviceID: { identity.deviceID },
                     workflowStore: services.workflowStore, onSelected: { _ in }, check: {})
-                if inspection?.review != nil {
+                if let inspection, let review = inspection.review, let digest = inspection.archiveDigest {
+                    let document = InvocationRepairDocument(service: identity.serviceURL, accountID: identity.accountID, deviceID: identity.deviceID,
+                        assetID: asset.id.raw, baseHeadID: review.baseHeadID, product: product.rawValue,
+                        projectPath: projectDirectory?.standardizedFileURL.path, automaticUpdates: automaticUpdates,
+                        archiveDigest: digest, findings: inspection.findings, batch: batch)
+                    let target = try reviewTarget(output: nil, fallbackDirectory: context.installationDirectory,
+                        forbiddenRoot: destination.rootURL, fallbackName: "invocation-repair-\(asset.id.raw).json")
+                    let url = try HostedRepairWorkflow.writeDocument(document, directory: target.directory, name: target.name)
+                    state.reviewPath = url.path
                     items.append(HostedAgentInstallItem(agents: names, status: "pending", errorCode: "INVOCATION_REPAIR_REQUIRED",
-                        message: "调用方式标记与 SKILL.md 不一致。先运行 installations review，再用 installations repair-invocation --review-file … --confirm。本机 Skill 文件未改。"))
+                        message: "调用方式标记需要确认。已保存完整批次；运行 installations repair-invocation --review-file \(url.path) --confirm 后继续。本机 Skill 文件未改。",
+                        reviewPath: url.path))
                     stopped = true
                     continue
                 }
@@ -276,8 +293,12 @@ enum HostedCLI {
             } catch {
                 let failure = mapHostedInstallationError(error, details: state.reviewPath.map { .object(["reviewPath": .string($0)]) } ?? .null)
                 let pending = failure.errorCode == "TARGET_PATH_CONFLICT" || failure.errorCode == "INVOCATION_REPAIR_REQUIRED"
+                var message = failure.message
+                if failure.errorCode == "TARGET_PATH_CONFLICT", let path = state.reviewPath {
+                    message += " 已保存完整批次；运行 installations resolve-subscriptions --review-file \(path) --confirm 后继续。"
+                }
                 items.append(HostedAgentInstallItem(agents: names, status: pending ? "pending" : "failed", errorCode: failure.errorCode,
-                    message: failure.message, reviewPath: state.reviewPath))
+                    message: message, reviewPath: state.reviewPath))
                 stopped = true
             }
         }
@@ -290,11 +311,15 @@ enum HostedCLI {
         try await HostedInstallationEngine.configureAutomaticUpdates(record: record, enabled: enabled, client: api, services: services, check: check)
     }
 
-    static func review(invocation: Invocation, client: HubAPIClient, identity: ManagedInstallationIdentity, asset: Asset, product: LocalAgentProduct,
-                       projectDirectory: URL?, automaticUpdates: Bool, context: PluginCLIContext, output: String?) async throws -> InvocationReviewReport {
+    static func review(invocation: Invocation, client: HubAPIClient, identity: ManagedInstallationIdentity, asset: Asset, products: [LocalAgentProduct],
+                       projectDirectory: URL?, automaticUpdates: Bool, replacePolicy: ManagedSkillReplacePolicy,
+                       context: PluginCLIContext, output: String?) async throws -> InvocationReviewReport {
         let api = HubClientInstallationAPI(client)
         let services = try hostedServices(invocation, context: context)
-        let destination = try HostedInstallationEngine.destinations(products: [product], home: context.home, projectDirectory: projectDirectory, replacePolicy: .preserveUnmanaged)[0]
+        let destinations = try HostedInstallationEngine.destinations(products: products, home: context.home, projectDirectory: projectDirectory, replacePolicy: replacePolicy)
+        guard let destination = destinations.first, let product = destination.installProduct else { throw HostedInstallationRejection.emptySelection }
+        let batch = HostedInstallationBatchDocument(products: destinations.flatMap { $0.products.map(\.rawValue) },
+            replacePolicy: hostedReplacePolicyName(replacePolicy))
         let inspection = try await HostedRepairWorkflow.reviewBeforeInstallation(asset: asset, product: product,
             projectPath: projectDirectory?.standardizedFileURL.path, automaticUpdates: automaticUpdates, client: api, service: identity.serviceURL,
             accountID: identity.accountID, resolveDeviceID: { identity.deviceID }, workflowStore: services.workflowStore, onSelected: { _ in }, check: {})
@@ -303,7 +328,7 @@ enum HostedCLI {
         }
         let document = InvocationRepairDocument(service: identity.serviceURL, accountID: identity.accountID, deviceID: identity.deviceID,
             assetID: asset.id.raw, baseHeadID: review.baseHeadID, product: product.rawValue, projectPath: projectDirectory?.standardizedFileURL.path,
-            automaticUpdates: automaticUpdates, archiveDigest: digest, findings: inspection?.findings ?? [])
+            automaticUpdates: automaticUpdates, archiveDigest: digest, findings: inspection?.findings ?? [], batch: batch)
         let target = try reviewTarget(output: output, fallbackDirectory: context.installationDirectory, forbiddenRoot: destination.rootURL, fallbackName: "invocation-repair-\(asset.id.raw).json")
         let url = try HostedRepairWorkflow.writeDocument(document, directory: target.directory, name: target.name)
         return InvocationReviewReport(repairRequired: true, assetID: asset.id.raw, baseHeadID: review.baseHeadID, findings: document.findings, reviewPath: url.path)
@@ -312,30 +337,118 @@ enum HostedCLI {
     static func repair(invocation: Invocation, session: URLSession, client: HubAPIClient, identity: ManagedInstallationIdentity, document: InvocationRepairDocument,
                        replacePolicy: ManagedSkillReplacePolicy, context: PluginCLIContext) async throws -> CLIResult {
         guard document.schema == 1, let product = LocalAgentProduct(rawValue: document.product) else { throw CLIFailure.usage("审阅文件无法识别。") }
+        let projectDirectory = document.projectPath.map { URL(fileURLWithPath: $0, isDirectory: true) }
         let api = HubClientInstallationAPI(client)
         let services = try hostedServices(invocation, context: context)
+        let resume = try await hostedResumeSelection(product: product, batch: document.batch, requestedReplacePolicy: replacePolicy,
+            home: context.home, projectDirectory: projectDirectory, assetID: document.assetID, automaticUpdates: document.automaticUpdates,
+            identity: identity, services: services)
         let revision = try await api.revision(assetId: document.assetID, revisionId: document.baseHeadID)
         guard let offered = try HostedRepairWorkflow.offer(revision: revision, expectedRevisionID: document.baseHeadID, assetID: document.assetID,
             service: document.service, accountID: document.accountID), offered.1 == document.archiveDigest else {
             throw CLIFailure(exitCode: 4, errorCode: "CONFLICT", message: "审阅后的版本或源包已变化，未发布修正。", details: .null)
         }
-        let projectDirectory = document.projectPath.map { URL(fileURLWithPath: $0, isDirectory: true) }
         let updated = try await HostedRepairWorkflow.publish(review: offered.0, product: product, projectPath: document.projectPath, client: api,
             store: InvocationRepairStore(directory: context.installationDirectory), workflowStore: services.workflowStore,
             deviceID: identity.deviceID, makeUUID: { UUID() }, sleep: { try await ContinuousClock().sleep(for: $0) }, check: {})
-        return try await install(invocation: invocation, session: session, client: client, identity: identity, asset: updated, products: [product],
-            projectDirectory: projectDirectory, automaticUpdates: document.automaticUpdates, replacePolicy: replacePolicy, context: context)
+        return try await install(invocation: invocation, session: session, client: client, identity: identity, asset: updated, products: resume.products,
+            projectDirectory: projectDirectory, automaticUpdates: document.automaticUpdates, replacePolicy: resume.replacePolicy,
+            context: context, completedItems: resume.completed)
     }
 
     static func resolve(invocation: Invocation, session: URLSession, client: HubAPIClient, identity: ManagedInstallationIdentity, document: LegacySubscriptionDocument,
                         replacePolicy: ManagedSkillReplacePolicy, context: PluginCLIContext) async throws -> CLIResult {
-        guard let product = LocalAgentProduct(rawValue: document.product) else { throw CLIFailure.usage("审阅文件的 Agent 无法识别。") }
+        guard document.schema == 1, let product = LocalAgentProduct(rawValue: document.product) else { throw CLIFailure.usage("审阅文件的 Agent 无法识别。") }
+        let projectDirectory = document.projectPath.map { URL(fileURLWithPath: $0, isDirectory: true) }
+        let services = try hostedServices(invocation, context: context)
+        let resume = try await hostedResumeSelection(product: product, batch: document.batch, requestedReplacePolicy: replacePolicy,
+            home: context.home, projectDirectory: projectDirectory, assetID: document.assetID, automaticUpdates: document.automaticUpdates,
+            identity: identity, services: services)
         let api = HubClientInstallationAPI(client)
         try await HostedRepairWorkflow.resolveConfirmed(document: document, client: api, validate: {}, check: {})
         let asset = try await api.asset(id: document.assetID)
-        let projectDirectory = document.projectPath.map { URL(fileURLWithPath: $0, isDirectory: true) }
-        return try await install(invocation: invocation, session: session, client: client, identity: identity, asset: asset, products: [product],
-            projectDirectory: projectDirectory, automaticUpdates: document.automaticUpdates, replacePolicy: replacePolicy, context: context)
+        return try await install(invocation: invocation, session: session, client: client, identity: identity, asset: asset, products: resume.products,
+            projectDirectory: projectDirectory, automaticUpdates: document.automaticUpdates, replacePolicy: resume.replacePolicy,
+            context: context, completedItems: resume.completed)
+    }
+}
+
+private struct HostedResumeSelection {
+    var products: [LocalAgentProduct]
+    var completed: [HostedAgentInstallItem]
+    var replacePolicy: ManagedSkillReplacePolicy
+}
+
+/// Revalidates the local selection before an upload or subscription mutation. The completed
+/// prefix is report data only; it never supplies installation paths or skips the current review.
+@MainActor
+private func hostedResumeSelection(product: LocalAgentProduct, batch: HostedInstallationBatchDocument?,
+                                   requestedReplacePolicy: ManagedSkillReplacePolicy, home: URL,
+                                   projectDirectory: URL?, assetID: String, automaticUpdates: Bool,
+                                   identity: ManagedInstallationIdentity,
+                                   services: HostedInstallationServices) async throws -> HostedResumeSelection {
+    var products = [product]
+    var completed: [HostedAgentInstallItem] = []
+    var storedPolicy: ManagedSkillReplacePolicy = .preserveUnmanaged
+    if let batch {
+        let decoded = batch.products.compactMap(LocalAgentProduct.init(rawValue:))
+        guard decoded.count == batch.products.count, !decoded.isEmpty else { throw CLIFailure.usage("审阅文件中的原始 Agent 批次无法识别。") }
+        switch batch.replacePolicy {
+        case "preserveUnmanaged": storedPolicy = .preserveUnmanaged
+        case "replaceSelectedDirectory": storedPolicy = .replaceSelectedDirectory
+        default: throw CLIFailure.usage("审阅文件中的替换策略无法识别。")
+        }
+        products = decoded
+        completed = batch.completed
+    }
+    let replacePolicy = requestedReplacePolicy == .replaceSelectedDirectory ? requestedReplacePolicy : storedPolicy
+    let destinations: [InstallationAgentDestination]
+    do {
+        destinations = try HostedInstallationEngine.destinations(products: products, home: home,
+            projectDirectory: projectDirectory, replacePolicy: replacePolicy)
+    } catch {
+        throw mapHostedInstallationError(error)
+    }
+    guard batch != nil else {
+        return HostedResumeSelection(products: products, completed: completed, replacePolicy: replacePolicy)
+    }
+    let canonical = destinations.flatMap { $0.products.map(\.rawValue) }
+    guard batch?.products == canonical,
+          let current = destinations.firstIndex(where: { $0.installProduct == product }),
+          completed.count == current else {
+        throw CLIFailure.usage("审阅文件中的批次进度与当前确认点不一致，请重新检查安装。")
+    }
+    for (item, destination) in zip(completed, destinations) {
+        guard item.agents == destination.products.map(\.rawValue), item.status == "completed", item.installed,
+              item.errorCode == nil else {
+            throw CLIFailure.usage("审阅文件中的已完成批次进度无效，请重新检查安装。")
+        }
+    }
+    let records: [ManagedInstallationRecord]
+    do { records = try await services.managedStore.records(identity: identity) }
+    catch { throw mapHostedInstallationError(error) }
+    for index in completed.indices {
+        let destination = destinations[index]
+        guard let installationID = completed[index].installationID,
+              let record = records.first(where: { $0.id == installationID && $0.assetID == assetID &&
+                  $0.product == destination.installProduct && $0.rootURL.standardizedFileURL == destination.rootURL.standardizedFileURL &&
+                  $0.projectDirectory?.standardizedFileURL == projectDirectory?.standardizedFileURL &&
+                  $0.automaticUpdates == automaticUpdates }),
+              case .hubRevision = record.origin,
+              await services.installer.status(record: record) == .intact else {
+            throw CLIFailure(exitCode: 5, errorCode: "EXTERNAL_WRITE_CONFLICT",
+                message: "审阅文件中的已完成安装已缺失或被修改；未继续原批次，请重新检查安装。", details: .null)
+        }
+        completed[index].receiptPending = record.receiptPending
+        completed[index].entityPath = record.entityURL.path
+    }
+    return HostedResumeSelection(products: products, completed: completed, replacePolicy: replacePolicy)
+}
+
+private func hostedReplacePolicyName(_ policy: ManagedSkillReplacePolicy) -> String {
+    switch policy {
+    case .preserveUnmanaged: "preserveUnmanaged"
+    case .replaceSelectedDirectory: "replaceSelectedDirectory"
     }
 }
 
@@ -708,7 +821,8 @@ private func hostedServices(directory: URL, home: URL, transport: any BoundedHTT
 
 @MainActor
 private func hostedHooks(_ invocation: Invocation, state: HostedCLIMemory, client: any HostedInstallationClient, services: HostedInstallationServices,
-                         context: PluginCLIContext, authorization: OperationAuthorization? = nil) -> HostedInstallationHooks {
+                         context: PluginCLIContext, batch: HostedInstallationBatchDocument? = nil,
+                         authorization: OperationAuthorization? = nil) -> HostedInstallationHooks {
     let progress = invocation.runtime?.progress
     return HostedInstallationHooks(
         check: {
@@ -728,7 +842,7 @@ private func hostedHooks(_ invocation: Invocation, state: HostedCLIMemory, clien
             let document = LegacySubscriptionDocument(service: intent.service, accountID: intent.accountID, deviceID: intent.deviceID, assetID: intent.assetID,
                 product: intent.product.rawValue, localInstanceID: intent.localInstanceID, logicalRoot: logicalRoot, slug: intent.slug, scope: intent.scope,
                 bindingID: intent.bindingID, projectPath: intent.projectPath, projectID: intent.projectID, fingerprint: outcome.review.fingerprint,
-                automaticUpdates: intent.automaticUpdates, candidates: outcome.conflicts)
+                automaticUpdates: intent.automaticUpdates, candidates: outcome.conflicts, batch: batch)
             let name = "legacy-subscription-\(intent.id).json"
             let url = try HostedRepairWorkflow.writeDocument(document, directory: context.installationDirectory, name: name)
             state.reviewPath = url.path
