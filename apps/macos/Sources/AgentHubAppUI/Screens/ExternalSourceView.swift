@@ -934,7 +934,7 @@ struct ExternalSkillInstallationSheet: View {
     let preview: ExternalSkillPreview
     var hubAssetID: String?
     var existing: ManagedInstallationRecord?
-    @State private var products: Set<LocalAgentProduct> = [.claude]
+    @State private var agentChoice = InstalledAgentChoiceSession()
     @State private var projectScope = false
     @State private var projectDirectory: URL?
     @State private var selectionError: String?
@@ -947,6 +947,37 @@ struct ExternalSkillInstallationSheet: View {
     @State private var replaceSelectedDirectory = false
 
     private var metadata: ExternalReferenceSyncModel { app.externalInstallations.metadataSync }
+    private var agentChoiceContext: String {
+        guard projectScope else { return "global" }
+        guard let projectDirectory else { return "project" }
+        return "project\n\(projectDirectory.standardizedFileURL.path)"
+    }
+
+    private var installedAgentProducts: Set<LocalAgentProduct> {
+        let project = projectScope ? projectDirectory : nil
+        guard !projectScope || project != nil else { return [] }
+        return InstalledAgentChoice.installedProducts(
+            records: app.externalInstallations.records,
+            localStates: InstalledAgentChoice.localStates(for: app.externalInstallations.integrity),
+            identity: .externalSource(pluginID: plugin.id, externalID: preview.summary.externalId),
+            home: installHome, projectDirectory: project)
+    }
+
+    private var products: Set<LocalAgentProduct> {
+        agentChoice.products(proposed: InstalledAgentChoice.proposedProducts(installed: installedAgentProducts), context: agentChoiceContext)
+    }
+
+    private var productsBinding: SwiftUI.Binding<Set<LocalAgentProduct>> {
+        SwiftUI.Binding(
+            get: { products },
+            set: { newValue in
+                var choice = agentChoice
+                choice.userEdited(newValue, context: agentChoiceContext)
+                agentChoice = choice
+            }
+        )
+    }
+
     private var orderedProducts: [LocalAgentProduct] {
         LocalAgentProduct.allCases.filter { products.contains($0) }
     }
@@ -1002,7 +1033,7 @@ struct ExternalSkillInstallationSheet: View {
                                     .font(.system(size: 11, weight: .medium))
                                     .foregroundStyle(products.isEmpty ? palette.warning : palette.secondaryText)
                             }
-                            HubAgentChoiceGrid(products: $products)
+                            HubAgentChoiceGrid(products: productsBinding, installed: installedAgentProducts)
                         }
                         .disabled(submitting || finishedSuccessfully)
                         Toggle("安装到指定项目目录", isOn: $projectScope)
@@ -1126,6 +1157,11 @@ struct ExternalSkillInstallationSheet: View {
         .disabled(app.externalInstallations.isBusy || submitting)
         .interactiveDismissDisabled(app.externalInstallations.isBusy || submitting)
         .onAppear { syncMetadata = app.session.authenticated; automaticUpdates = existing?.automaticUpdates ?? true }
+        .onChange(of: agentChoiceContext) { _, context in
+            var choice = agentChoice
+            choice.noteContext(context)
+            agentChoice = choice
+        }
     }
 
     private func selectProject() {
@@ -1147,6 +1183,11 @@ struct ExternalSkillInstallationSheet: View {
     private func install() async {
         guard !submitting else { return }
         submitted = true; submitting = true
+        if existing == nil {
+            var choice = agentChoice
+            choice.userEdited(products, context: agentChoiceContext)
+            agentChoice = choice
+        }
         defer { submitting = false }
         let context = syncMetadata ? metadata.contextProvider() : nil
         let records: [ManagedInstallationRecord]

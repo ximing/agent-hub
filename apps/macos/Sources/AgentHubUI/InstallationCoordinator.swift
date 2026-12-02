@@ -64,7 +64,10 @@ extension InstallationModel {
             },
             refresh: { await self.refreshRecords() },
             isPresent: { self.localStates[$0] == .present },
-            changed: { self.onInstallationChanged?() },
+            changed: {
+                if self.pendingAgentInstall != nil { self.batchInstallationChanged = true }
+                else { self.onInstallationChanged?() }
+            },
             noteStatus: { id, message in self.recordStatuses[id] = message },
             reviewLegacy: { intent, logicalRoot in
                 try await self.reviewLegacySubscriptionConflict(intent: intent, context: context, logicalRoot: logicalRoot)

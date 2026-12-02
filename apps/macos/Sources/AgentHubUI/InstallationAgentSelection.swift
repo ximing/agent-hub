@@ -43,6 +43,7 @@ extension InstallationModel {
             status = failure?.message ?? ""
             return
         }
+        batchAssetSnapshot = nil
         pendingAgentInstall = PendingAgentInstallBatch(assetID: asset.id.raw,
             remaining: destinations.compactMap(\.installProduct), pausedProduct: nil, completed: [],
             projectDirectory: projectDirectory, automaticUpdates: automaticUpdates, replacePolicy: replacePolicy, destinations: destinations)
@@ -51,6 +52,7 @@ extension InstallationModel {
 
     func resumePendingAgentInstalls(asset: Asset) async {
         guard phase == .installed, var batch = pendingAgentInstall, batch.assetID == asset.id.raw else { return }
+        batchAssetSnapshot = nil // Confirmation may have changed the cloud revision.
         if let paused = batch.pausedProduct {
             batch.completed.append(paused)
             batch.pausedProduct = nil
@@ -60,6 +62,13 @@ extension InstallationModel {
     }
 
     private func continuePendingAgentInstalls(asset: Asset) async {
+        defer {
+            if batchInstallationChanged {
+                batchInstallationChanged = false
+                onInstallationChanged?()
+            }
+            if pendingAgentInstall == nil { batchAssetSnapshot = nil }
+        }
         while true {
             guard var batch = pendingAgentInstall, batch.assetID == asset.id.raw, batch.pausedProduct == nil else { return }
             guard !batch.remaining.isEmpty else {

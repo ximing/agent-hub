@@ -1,1 +1,3 @@
 "appTitle" = "Agent Hub";
+"installedAgentBadge" = "Installed";
+"installedAgentHelp" = "This Skill is already installed for this Agent in the current scope. Unchecking does not uninstall it.";

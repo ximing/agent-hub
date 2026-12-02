@@ -13,6 +13,7 @@ let package = Package(
     ],
     dependencies: [
         .package(path: "../../swift/AgentHubCore"),
+        .package(path: "../../swift/FileBackend"),
     ],
     targets: [
         .target(
@@ -35,7 +36,12 @@ let package = Package(
         ),
         .testTarget(
             name: "AgentHubUITests",
-            dependencies: ["AgentHubUI", "AgentHubAppUI", .product(name: "AgentHubCore", package: "AgentHubCore")]
+            dependencies: [
+                "AgentHubUI",
+                "AgentHubAppUI",
+                .product(name: "AgentHubCore", package: "AgentHubCore"),
+                .product(name: "FileBackend", package: "FileBackend"),
+            ]
         ),
     ],
     swiftLanguageModes: [.v6]

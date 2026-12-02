@@ -5,6 +5,7 @@ import SwiftUI
 struct HubAgentChoiceGrid: View {
     @Environment(\.hubPalette) private var palette
     @Binding var products: Set<LocalAgentProduct>
+    var installed: Set<LocalAgentProduct> = []
 
     var body: some View {
         LazyVGrid(columns: [GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10)], spacing: 10) {
@@ -16,6 +17,7 @@ struct HubAgentChoiceGrid: View {
 
     private func agentChoiceCard(_ agent: LocalAgentProduct) -> some View {
         let selected = products.contains(agent)
+        let isInstalled = installed.contains(agent)
         let tint = palette.agentTint(agent)
         return Button {
             if selected { products.remove(agent) } else { products.insert(agent) }
@@ -23,9 +25,21 @@ struct HubAgentChoiceGrid: View {
             HStack(spacing: 10) {
                 HubAgentIconTile(product: agent, size: 32)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(agent.displayName)
-                        .font(.system(size: 13, weight: .semibold))
-                        .foregroundStyle(palette.text)
+                    HStack(spacing: 6) {
+                        Text(agent.displayName)
+                            .font(.system(size: 13, weight: .semibold))
+                            .foregroundStyle(palette.text)
+                            .lineLimit(1)
+                        if isInstalled {
+                            Text("installedAgentBadge", tableName: "AgentHubAppUI", bundle: .module)
+                                .font(.system(size: 9, weight: .bold))
+                                .foregroundStyle(tint)
+                                .padding(.horizontal, 5)
+                                .padding(.vertical, 1)
+                                .background(tint.opacity(0.16), in: Capsule())
+                                .fixedSize()
+                        }
+                    }
                     Text(agentDirectoryHint(agent))
                         .font(.system(size: 10.5, design: .monospaced))
                         .foregroundStyle(palette.tertiaryText)
@@ -49,6 +63,7 @@ struct HubAgentChoiceGrid: View {
         }
         .buttonStyle(.plain)
         .accessibilityAddTraits(selected ? .isSelected : [])
+        .modifier(InstalledAgentCardHelp(isInstalled: isInstalled))
     }
 
     private func agentDirectoryHint(_ agent: LocalAgentProduct) -> String {
@@ -58,6 +73,19 @@ struct HubAgentChoiceGrid: View {
         case .grok: ".agents/skills"
         case .antigravity: ".gemini/config"
         default: SkillAgentCatalog.directoryHint(agent)
+        }
+    }
+}
+
+/// Explains that an installed mark is a default, not an uninstall toggle.
+private struct InstalledAgentCardHelp: ViewModifier {
+    var isInstalled: Bool
+
+    @ViewBuilder func body(content: Content) -> some View {
+        if isInstalled {
+            content.help(String(localized: "installedAgentHelp", table: "AgentHubAppUI", bundle: .module))
+        } else {
+            content
         }
     }
 }

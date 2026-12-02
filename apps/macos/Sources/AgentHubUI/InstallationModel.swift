@@ -34,6 +34,10 @@ public final class InstallationModel {
     var attemptedInstallationRevisionID: String?
     var installationAttemptID = UUID()
     var pendingAgentInstall: PendingAgentInstallBatch?
+    var batchAssetSnapshot: Asset?
+    var batchInstallationChanged = false
+    var activeInstallationTarget: (assetID: String, product: LocalAgentProduct)?
+
     /// The agent waiting for invocation repair or legacy-subscription confirmation.
     public var installConfirmationProduct: LocalAgentProduct? { pendingAgentInstall?.pausedProduct }
     let invocationRepairStore: InvocationRepairStore
@@ -45,7 +49,7 @@ public final class InstallationModel {
 
     let session: SessionModel
     let stateDirectory: URL
-    let homeDirectory: URL
+    public let homeDirectory: URL
     let workflowStore: InstallationWorkflowStore
     let managedStore: ManagedInstallationStore
     let installer: ManagedAssetInstaller
@@ -88,6 +92,9 @@ public final class InstallationModel {
         clearLegacySubscriptionConflict()
         canRepairInvocation = false; invocationRepairReview = nil; semanticGapDiagnostics = []
         pendingAgentInstall = nil
+        batchAssetSnapshot = nil
+        batchInstallationChanged = false
+        activeInstallationTarget = nil
         isChecking = false
         if isBusy { phase = .idle; status = "操作已取消；已提交的安装结果将在重新读取后确认。" }
     }
@@ -143,6 +150,8 @@ public final class InstallationModel {
         let epoch = session.sessionEpoch, revision = generation
         installationAttemptID = UUID()
         let attempt = installationAttemptID
+        activeInstallationTarget = (asset.id.raw, product)
+        defer { if installationAttemptID == attempt { activeInstallationTarget = nil } }
         clearLegacySubscriptionConflict()
         successSequence += 1; successStatus = nil; waitingStatus = nil
         phase = .preparing; status = "正在准备安装"; failure = nil
@@ -151,9 +160,15 @@ public final class InstallationModel {
             let authorization = try ManagedInstallationAuthorization(home: homeDirectory, product: product, projectDirectory: projectDirectory)
             try await requireServerCapability(api: api, product: product, scope: projectDirectory == nil ? "user" : "project", logicalRoot: authorization.logicalRoot)
             guard session.sessionEpoch == epoch, generation == revision, session.api === api else { throw CancellationError() }
-            let currentAsset = try await api.asset(id: asset.id.raw)
+            let currentAsset: Asset
+            if pendingAgentInstall?.assetID == asset.id.raw, let snapshot = batchAssetSnapshot {
+                currentAsset = snapshot
+            } else {
+                currentAsset = try await api.asset(id: asset.id.raw)
+            }
             try validateRepair(api: api, epoch: epoch, generation: revision, accountID: accountID)
             guard installationAttemptID == attempt else { throw CancellationError() }
+            if pendingAgentInstall?.assetID == asset.id.raw { batchAssetSnapshot = currentAsset }
             if try await reviewInvocationBeforeInstallation(asset: currentAsset, product: product,
                 projectDirectory: projectDirectory, automaticUpdates: automaticUpdates, api: api,
                 service: service, accountID: accountID, epoch: epoch, generation: revision, attempt: attempt) { return }
@@ -173,7 +188,7 @@ public final class InstallationModel {
     }
 
     public func checkForUpdates(reportSuccess: Bool = false) async {
-        guard !isBusy, session.phase == .ready, let api = session.api,
+        guard !isBusy, pendingAgentInstall == nil, session.phase == .ready, let api = session.api,
               let accountID = session.accountID, let service = session.rememberedServiceURL else { return }
         let epoch = session.sessionEpoch, revision = generation
         var updatedCount = 0
@@ -357,8 +372,11 @@ public final class InstallationModel {
     }
 
     func verifyLocalRecords(_ values: [ManagedInstallationRecord], epoch: UInt64, revision: Int, readID: Int) async {
-        var states: [String: InstallationLocalState] = [:]
+        let target = pendingAgentInstall == nil ? nil : activeInstallationTarget
+        var states: [String: InstallationLocalState] = target == nil ? [:] :
+            localStates.filter { id, _ in values.contains { $0.id == id } }
         for record in values {
+            if let target, record.assetID != target.assetID || record.product != target.product { continue }
             let state = await installer.status(record: record)
             switch state {
             case .intact: states[record.id] = .present

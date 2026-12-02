@@ -1,1 +1,3 @@
 "appTitle" = "Agent Hub";
+"installedAgentBadge" = "已安装";
+"installedAgentHelp" = "此 Skill 已安装到该 Agent 的当前范围。取消勾选不会卸载。";

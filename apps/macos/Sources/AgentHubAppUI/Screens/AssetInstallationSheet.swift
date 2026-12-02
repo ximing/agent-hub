@@ -13,7 +13,7 @@ struct AssetInstallationSheet: View {
     let asset: Asset
     var didInstall: () -> Void
 
-    @State private var products: Set<LocalAgentProduct> = [.claude]
+    @State private var agentChoice = InstalledAgentChoiceSession()
     @State private var scope = "global"
     @State private var projectPath = ""
     @State private var automaticUpdates = true
@@ -26,6 +26,50 @@ struct AssetInstallationSheet: View {
         scope == "project" && !projectPath.isEmpty ? URL(fileURLWithPath: projectPath, isDirectory: true) : nil
     }
 
+    private var agentChoiceContext: String {
+        switch agentChoiceScope {
+        case .global: "global"
+        case .needsProject: "project"
+        case .project(let url): "project\n\(url.standardizedFileURL.path)"
+        }
+    }
+
+    private var agentChoiceScope: AgentChoiceScope {
+        if scope != "project" { return .global }
+        guard let projectDirectory else { return .needsProject }
+        return .project(projectDirectory)
+    }
+
+    private var installedAgentProducts: Set<LocalAgentProduct> {
+        switch agentChoiceScope {
+        case .needsProject:
+            []
+        case .global:
+            InstalledAgentChoice.installedProducts(
+                records: model.installations.records, localStates: model.installations.localStates,
+                identity: .hubAsset(assetID: asset.id.raw), home: model.installations.homeDirectory, projectDirectory: nil)
+        case .project(let url):
+            InstalledAgentChoice.installedProducts(
+                records: model.installations.records, localStates: model.installations.localStates,
+                identity: .hubAsset(assetID: asset.id.raw), home: model.installations.homeDirectory, projectDirectory: url)
+        }
+    }
+
+    private var products: Set<LocalAgentProduct> {
+        agentChoice.products(proposed: InstalledAgentChoice.proposedProducts(installed: installedAgentProducts), context: agentChoiceContext)
+    }
+
+    private var productsBinding: SwiftUI.Binding<Set<LocalAgentProduct>> {
+        SwiftUI.Binding(
+            get: { products },
+            set: { newValue in
+                var choice = agentChoice
+                choice.userEdited(newValue, context: agentChoiceContext)
+                agentChoice = choice
+            }
+        )
+    }
+
     private var orderedProducts: [LocalAgentProduct] {
         LocalAgentProduct.allCases.filter { products.contains($0) }
     }
@@ -33,7 +77,7 @@ struct AssetInstallationSheet: View {
     private var destinations: [InstallationAgentDestination] {
         guard scope != "project" || projectDirectory != nil else { return [] }
         return (try? InstallationAgentSelection.destinations(products: orderedProducts,
-            home: FileManager.default.homeDirectoryForCurrentUser, projectDirectory: projectDirectory)) ?? []
+            home: model.installations.homeDirectory, projectDirectory: projectDirectory)) ?? []
     }
 
     private var selectionLocked: Bool {
@@ -99,7 +143,7 @@ struct AssetInstallationSheet: View {
                                 .font(.system(size: 11, weight: .medium))
                                 .foregroundStyle(products.isEmpty ? palette.warning : palette.secondaryText)
                         }
-                        HubAgentChoiceGrid(products: $products)
+                        HubAgentChoiceGrid(products: productsBinding, installed: installedAgentProducts)
                     }
                     .disabled(selectionLocked)
 
@@ -282,6 +326,9 @@ struct AssetInstallationSheet: View {
                         confirmation = .invocationRepair
                     } else {
                         submitted = true
+                        var choice = agentChoice
+                        choice.userEdited(products, context: agentChoiceContext)
+                        agentChoice = choice
                         let selected = orderedProducts
                         Task {
                             await model.installations.install(
@@ -349,6 +396,11 @@ struct AssetInstallationSheet: View {
         .onChange(of: selectionKey) { _, _ in
             submitted = false; confirmation = nil
         }
+        .onChange(of: agentChoiceContext) { _, context in
+            var choice = agentChoice
+            choice.noteContext(context)
+            agentChoice = choice
+        }
         .onAppear { projectPath = inventory.projects.first?.directory.path ?? "" }
         .onDisappear {
             guard !model.installations.isBusy, model.installations.installConfirmationProduct != nil else { return }
@@ -411,6 +463,12 @@ struct AssetInstallationSheet: View {
             .contentShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
         }
         .buttonStyle(.plain)
+    }
+
+    private enum AgentChoiceScope {
+        case global
+        case needsProject
+        case project(URL)
     }
 
     private func chooseProject() {

@@ -214,6 +214,27 @@ final class InstallationStateTests: XCTestCase {
         XCTAssertNil(test.model.installConfirmationProduct)
     }
 
+    func testBatchReusesCloudAssetAndDefersBackgroundChecks() async throws {
+        let test = try await setup()
+        defer { try? FileManager.default.removeItem(at: test.root) }
+        let asset = try ModelTestFixtures.asset(id: ModelTestIDs.skillAsset, kind: "skill")
+        test.model.pendingAgentInstall = PendingAgentInstallBatch(assetID: asset.id.raw,
+            remaining: [.cursor], pausedProduct: nil, completed: [],
+            projectDirectory: nil, automaticUpdates: true, replacePolicy: .preserveUnmanaged, destinations: [])
+        test.model.batchAssetSnapshot = asset
+        await test.model.checkForUpdates()
+        XCTAssertEqual(test.fake.installationReadinessCalls, 0)
+        XCTAssertTrue(test.fake.assetQueries.isEmpty)
+        test.fake.revisionResults["\(asset.id.raw)/\(asset.headRevisionId!.raw)"] = .failure(HubClientError.transport("revision read offline"))
+        await test.model.install(asset: asset, product: .claude)
+        XCTAssertTrue(test.fake.assetQueries.isEmpty, "A later target must reuse the batch cloud version")
+        XCTAssertEqual(test.model.failure?.code, "TRANSPORT")
+        test.model.cancelReadsOrOperations()
+        XCTAssertNil(test.model.batchAssetSnapshot)
+        XCTAssertNil(test.model.activeInstallationTarget)
+        XCTAssertNil(test.model.pendingAgentInstall)
+    }
+
     func testFailedAgentStopsTheRestOfTheSelection() async throws {
         let test = try await setup()
         defer { try? FileManager.default.removeItem(at: test.root) }
