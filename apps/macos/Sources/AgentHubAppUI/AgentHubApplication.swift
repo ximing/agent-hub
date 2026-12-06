@@ -64,6 +64,14 @@ public struct AgentHubApplication: App {
     }
     @State private var shell = HubShellState()
 
+    private var defaultWindowSize: NSSize {
+        let preferred = NSSize(width: 1450, height: 860)
+        guard let visible = NSScreen.main?.visibleFrame else { return preferred }
+        // Leave room for window chrome until HubWindowSize can measure the actual NSWindow.
+        return NSSize(width: min(preferred.width, visible.width),
+                      height: min(preferred.height, max(1, visible.height - 40)))
+    }
+
     public init() {
         // SwiftPM executables do not inherit the activation policy from an app
         // bundle's Info.plist, so opt in before SwiftUI presents the first window.
@@ -92,8 +100,7 @@ public struct AgentHubApplication: App {
                 .task { await model.runForegroundSync() }
                 .onAppear { applicationDelegate.lifecycle = shell.closeLifecycle }
         }
-        .defaultSize(width: 1450, height: 860)
-        .windowResizability(.contentMinSize)
+        .defaultSize(width: defaultWindowSize.width, height: defaultWindowSize.height)
         .windowStyle(.hiddenTitleBar)
         .commands {
             HubCommands(model: model, shell: shell)
@@ -245,9 +252,7 @@ struct RootView: View {
         }
         .task { await model.session.restoreIfNeeded() }
         .frame(
-            minWidth: 1100,
             idealWidth: 1450,
-            minHeight: 700,
             idealHeight: 860
         )
         .ignoresSafeArea(.all, edges: .top)
@@ -277,10 +282,17 @@ private struct HubWindowSize: NSViewRepresentable {
             guard let window = nsView.window else { return }
             guard context.coordinator.applied != target else { return }
             context.coordinator.applied = target
-            let content = target.authenticated
+            let visible = (window.screen ?? NSScreen.main)?.visibleFrame
+            var content = target.authenticated
                 ? NSSize(width: 1711, height: 912)
                 : NSSize(width: 440, height: target.compactHeight)
-            window.contentMinSize = target.authenticated ? NSSize(width: 1100, height: 700) : NSSize(width: 400, height: 360)
+            if let visible {
+                let available = window.contentRect(forFrameRect: NSRect(origin: .zero, size: visible.size)).size
+                content.width = min(content.width, max(1, available.width))
+                content.height = min(content.height, max(1, available.height))
+            }
+            let minimum = target.authenticated ? NSSize(width: 1100, height: 700) : NSSize(width: 400, height: 360)
+            window.contentMinSize = NSSize(width: min(minimum.width, content.width), height: min(minimum.height, content.height))
             window.contentMaxSize = target.authenticated
                 ? NSSize(width: 10_000, height: 10_000)
                 : NSSize(width: 480, height: 640)
@@ -288,7 +300,7 @@ private struct HubWindowSize: NSViewRepresentable {
             let current = window.frame
             next.origin.x = current.midX - next.width / 2
             next.origin.y = current.midY - next.height / 2
-            if let visible = (window.screen ?? NSScreen.main)?.visibleFrame {
+            if let visible {
                 next.origin.x = min(max(next.origin.x, visible.minX), visible.maxX - next.width)
                 next.origin.y = min(max(next.origin.y, visible.minY), visible.maxY - next.height)
             }
