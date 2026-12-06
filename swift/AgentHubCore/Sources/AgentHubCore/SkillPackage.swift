@@ -997,7 +997,21 @@ private func parseFrontmatterHead(_ head: String) -> ParsedSkillHead {
             index = block.next
             continue
         }
-        switch parseScalar(raw) {
+        var scalarRaw = raw
+        if keyLine.key == "description", !raw.hasPrefix("\""), !raw.hasPrefix("'") {
+            while index + 1 < lines.count, lines[index + 1].hasPrefix(" ") {
+                let continuation = lines[index + 1].trimmingCharacters(in: .whitespaces)
+                if continuation.contains("\t") {
+                    issues.append("YAML frontmatter contains a tab")
+                    index += 1
+                    break
+                }
+                guard case .success(.string) = parseScalar(continuation) else { break }
+                scalarRaw += " " + continuation
+                index += 1
+            }
+        }
+        switch parseScalar(scalarRaw) {
         case .success(let scalar):
             if !duplicate {
                 assignScalar(
@@ -1209,7 +1223,7 @@ private func parseScalar(_ raw: String) -> SkillParse<SkillYAMLScalar> {
             return .failure(message)
         }
     }
-    if let first = raw.first, "[]{}&*!|>%@`".contains(first) {
+    if let first = raw.first, "[]{}&*!|>%@".contains(first) {
         return .failure("YAML flow or tagged scalar is rejected")
     }
     // Leading "-", "?", ":", "," and "#" are YAML structure, not description text.

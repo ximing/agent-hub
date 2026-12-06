@@ -35,6 +35,18 @@
     "description": "Demo"
   },
   {
+    "name": "android-cli-plain-continuation",
+    "markdown": "---\nname: android-cli\ndescription: Provides instructions for installing and using the `android` CLI. The\n  `android` command-line tool is a critical tool for Android development and helps\n  you create new Android projects, install APKs onto devices and emulators and launch\n  and run apps on them, manage and interact with Android virtual devices (including\n  screenshots and UI inspection), manage Android SDK components, inspect built artifacts\n  (APK, AAB, JAR, AAR) for build and optimization details, render Compose previews,\n  look up official Android documentation, and discover and install official Android\n  skills.\nlicense: Complete terms in LICENSE.txt\nmetadata:\n  author: Google LLC\n  last-updated: '2026-11-14'\n  keywords:\n  - android-cli\n  - sdk\n  - emulator\n---\nBody\n",
+    "ok": true,
+    "expectedName": "android-cli",
+    "description": "Provides instructions for installing and using the `android` CLI. The `android` command-line tool is a critical tool for Android development and helps you create new Android projects, install APKs onto devices and emulators and launch and run apps on them, manage and interact with Android virtual devices (including screenshots and UI inspection), manage Android SDK components, inspect built artifacts (APK, AAB, JAR, AAR) for build and optimization details, render Compose previews, look up official Android documentation, and discover and install official Android skills."
+  },
+  {
+    "name": "invalid-plain-continuation",
+    "markdown": "---\nname: demo\ndescription: Demo\n  nested: value\n---\nBody\n",
+    "ok": false
+  },
+  {
     "name": "indentless",
     "markdown": "---\nname: demo\ndescription: Demo\ntools:\n- read\n- write\n---\nBody\n",
     "ok": true,

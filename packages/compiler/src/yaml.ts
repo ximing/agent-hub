@@ -206,7 +206,7 @@ function parseScalar(raw: string): YamlResult<string | boolean> {
   }
   if (raw.startsWith('"')) return parseDouble(raw);
   if (raw.startsWith("'")) return parseSingle(raw);
-  if (/^[[\]{}&*!|>%@`]/.test(raw)) return { ok: false, error: 'YAML flow or tagged scalar is rejected' };
+  if (/^[[\]{}&*!|>%@]/.test(raw)) return { ok: false, error: 'YAML flow or tagged scalar is rejected' };
   if (/^[-?:,#]/.test(raw)) return { ok: false, error: 'YAML plain scalar is rejected' };
   if (/:(?:[ \t]|$)|[ \t]#/.test(raw)) return { ok: false, error: 'YAML plain scalar contains a mapping or comment indicator' };
   if (!PLAIN.test(raw)) return { ok: false, error: 'YAML plain scalar is rejected' };
@@ -289,6 +289,22 @@ export function parseSkillFrontmatterDocument(text: string): YamlResult<ParsedFr
     }
     if (raw === undefined) return { ok: false, error: 'Installation fields must be scalars' };
     const header = parseBlockHeader(raw.trim());
+    if (key === 'description' && header === null && !raw.startsWith('"') && !raw.startsWith("'")) {
+      const first = parseScalar(raw);
+      if (first.ok && typeof first.value === 'string') {
+        const parts = [first.value];
+        while (index + 1 < lines.length && lines[index + 1]?.startsWith(' ')) {
+          const continuation = (lines[index + 1] ?? '').trim();
+          if (continuation.includes('\t')) return { ok: false, error: 'YAML frontmatter contains a tab' };
+          const scalar = parseScalar(continuation);
+          if (!scalar.ok || typeof scalar.value !== 'string') break;
+          parts.push(scalar.value);
+          index += 1;
+        }
+        core.push(`${key}: ${parts.join(' ')}`);
+        continue;
+      }
+    }
     core.push(header === null ? line : `${key}: ${raw.trim()}`);
     if (header !== null) {
       let indent: number | undefined;
