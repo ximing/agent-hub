@@ -84,7 +84,7 @@ docker compose -f docker-compose.prod.yml up -d
 
 ### 第二步：在 macOS 应用里管理资产
 
-1. 打开 `AgentHub.app`（从源码运行方式见 [开发指南](docs/development.md)）。
+1. 从 [GitHub Releases](https://github.com/ximing/agent-hub/releases?q=app-v) 下载 App：M 系列选 `arm64`，Intel 选 `x86_64`，要求 macOS 14+。打开 DMG，把 `AgentHub.app` 拖到 Applications。首次打开如被拦截，在「系统设置 → 隐私与安全性」点「仍要打开」；当前安装包未做 Developer ID 签名或公证。源码运行见 [开发指南](docs/development.md)。
 2. 在设置中填写你的服务地址并登录，登录凭据会自动安全保存在系统 Keychain 中。
 3. 开始日常使用：
    - **整理资产**：新建、搜索、收藏和编辑四类资产，支持导入本地或 GitHub 上的多文件 Skill 包，每次保存都会留存版本历史。

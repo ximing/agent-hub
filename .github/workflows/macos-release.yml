@@ -1,0 +1,105 @@
+name: Release macOS App
+
+on:
+  push:
+    tags: ['app-v*-build*']
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'App version and build (app-vX.Y.Z-buildN); manual runs build artifacts only'
+        required: true
+        type: string
+        default: app-v0.2.0-build43
+
+permissions:
+  contents: read
+
+concurrency:
+  group: macos-release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: App macOS ${{ matrix.arch }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: macos-15
+            arch: arm64
+          - runner: macos-15-intel
+            arch: x86_64
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - name: Validate app version
+        id: version
+        env:
+          RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
+        run: python3 tools/macos-release/github_release.py metadata --tag "$RELEASE_TAG" >> "$GITHUB_OUTPUT"
+      - name: Select pinned Xcode
+        run: |
+          XCODE_VERSION="$(cat .xcode-version)"
+          sudo xcode-select --switch "/Applications/Xcode_${XCODE_VERSION}.app/Contents/Developer"
+          xcodebuild -version
+          swift --version
+      - name: Test packaging and app models
+        run: |
+          python3 -m unittest discover -s tools/macos-release -p 'test_*.py' -v
+          swift test --package-path apps/macos
+      - name: Archive and verify app
+        env:
+          APP_VERSION: ${{ steps.version.outputs.version }}
+          APP_BUILD: ${{ steps.version.outputs.build }}
+          RELEASE_ARCH: ${{ matrix.arch }}
+        run: |
+          python3 tools/macos-release/release.py archive --unsigned \
+            --version "$APP_VERSION" --build "$APP_BUILD" --architectures "$RELEASE_ARCH" \
+            --output "$RUNNER_TEMP/agenthub-archive"
+      - name: Create drag-to-install DMG
+        env:
+          RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
+          RELEASE_ARCH: ${{ matrix.arch }}
+        run: |
+          python3 tools/macos-release/github_release.py package --tag "$RELEASE_TAG" \
+            --arch "$RELEASE_ARCH" --app "$RUNNER_TEMP/agenthub-archive/AgentHub.xcarchive/Products/Applications/AgentHub.app" \
+            --output "$RUNNER_TEMP/agenthub-packages"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: app-package-${{ matrix.arch }}
+          path: ${{ runner.temp }}/agenthub-packages/*.dmg
+          if-no-files-found: error
+          retention-days: 14
+      - name: Preserve release evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: app-evidence-${{ matrix.arch }}
+          path: |
+            ${{ runner.temp }}/agenthub-archive/*.json
+            ${{ runner.temp }}/agenthub-archive/*.log
+            ${{ runner.temp }}/agenthub-packages/inspection/*
+          if-no-files-found: ignore
+          retention-days: 7
+
+  publish:
+    needs: build
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/app-v')
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: app-package-*
+          merge-multiple: true
+          path: dist
+      - name: Publish both architectures with checksums
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RELEASE_TAG: ${{ github.ref_name }}
+        run: python3 tools/macos-release/github_release.py publish --tag "$RELEASE_TAG" --output dist

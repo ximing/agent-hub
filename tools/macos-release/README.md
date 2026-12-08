@@ -4,6 +4,17 @@
 
 在仓库根执行；需要完整 Xcode、其命令行工具及 Python 3.9+。脚本仅使用 Python 标准库和系统工具，不安装依赖、不接受 license、不创建账户、不写钥匙串。每次 `--output` 必须是**仓库外、尚不存在的绝对目录**，失败后保留证据，重试换新目录。不会清理、覆盖旧 Archive 或导出 app；不要把输出目录提交到仓库。
 
+## GitHub Actions 安装包
+
+`.github/workflows/macos-release.yml` 在 `app-vX.Y.Z-buildN` 标签推送时发行；手动输入相同格式的标签仅构建 Actions artifacts，不发布 Release。两个 job 分别在 `macos-15`（Apple Silicon）与 `macos-15-intel` 上使用 `.xcode-version` 指定的 Xcode，运行 App 模型测试、Archive 和实际架构／资源检查，再生成可拖入 Applications 的 DMG。
+
+```sh
+git tag app-v0.2.0-build43
+git push origin app-v0.2.0-build43
+```
+
+两种架构全部通过后才发布两个 `AgentHub-X.Y.Z-buildN-macos-{arm64,x86_64}-unsigned.dmg`、`SHA256SUMS` 和双语 `INSTALL.txt`。发布后的版本不覆盖；修复时增加 build。App Release 显式设置 `latest=false`，保持 CLI 安装器依赖的 `releases/latest/download/cli-version.txt` 指向 CLI Release。下载 App 请进入 Releases 的 `app-v` 筛选列表。产物未做 Developer ID 签名或 Apple 公证，首次打开可能需要用户信任；流水线不上传 Apple、不需要签名密钥。
+
 ## 本地工程检查
 
 ```sh
