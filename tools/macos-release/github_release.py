@@ -20,13 +20,13 @@ INSTALL_NOTES = """Agent Hub — macOS 14+
 Apple Silicon (M series): arm64. Intel: x86_64.
 Open the DMG and drag AgentHub.app to Applications.
 This app is signed with a persistent self-signed certificate, not Apple Developer ID.
-It has no Apple notarization. Signing preserves app identity across updates for keychain access.
+It has no Apple notarization. Signing preserves code identity, but self-signed builds may still need keychain authorization after updates.
 On first launch, Control-click AgentHub.app in Finder and choose Open.
 If blocked, use System Settings > Privacy & Security > Open Anyway.
 
 打开 DMG，将 AgentHub.app 拖入 Applications。首次打开如被拦截，
 在 Finder 中按住 Control 点应用并选择「打开」，或前往
-「系统设置 → 隐私与安全性 → 仍要打开」。应用使用固定自签证书保持升级身份，未做 Developer ID 签名或公证。
+「系统设置 → 隐私与安全性 → 仍要打开」。应用使用固定自签证书；升级后仍可能要求钥匙串授权，未做 Developer ID 签名或公证。
 
 The CLI is released separately under cli-vX.Y.Z.
 CLI install: https://github.com/ximing/agent-hub#readme

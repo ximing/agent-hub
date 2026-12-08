@@ -2,7 +2,7 @@
 
 App 和 CLI 的 GitHub 发行共用仓库中 `certificate.cer` 对应的固定自签身份，分别使用 `com.ximing.agenthub` 与 `com.ximing.agenthub.cli` 标识。签名规则同时约束身份标识和证书指纹，不绑定某一次构建的 cdhash。钥匙串 service/account 名称和 App/CLI 凭据隔离逻辑保持原样。
 
-签名没有 Apple Developer ID 或公证，也不授予新的系统权限。它用于让 macOS 识别跨版本代码身份；首次打开的 Gatekeeper 检查仍可能要求「仍要打开」。从旧未签名版本迁移时，已有条目可能需要重新授权一次。钥匙串锁定或用户撤销授权仍会影响访问。
+签名没有 Apple Developer ID 或公证，也不授予新的系统权限。它可以让 macOS 识别跨版本代码身份，但本机真实登录钥匙串的严格测试发现：自签证书仍受按构建 cdhash 记录的 partition 检查影响，不能保证免除每次升级后的授权。要实现这一目标应使用 Apple 颁发的 Developer ID Application 身份；首次打开的 Gatekeeper 检查仍可能要求「仍要打开」。从旧未签名版本迁移时，已有条目可能需要重新授权一次。钥匙串锁定或用户撤销授权仍会影响访问。
 
 ## 私钥与 CI
 
@@ -20,4 +20,11 @@ python3 tools/code-signing/upgrade_test.py --directory "$RUNNER_TEMP/agenthub-si
   --output "$RUNNER_TEMP/agenthub-keychain-upgrade.json"
 ```
 
-集成验证为 App 与 CLI 各生成两个内容不同的真实 Mach-O 版本，在同一路径替换并用固定身份签名。旧版向独立的临时文件钥匙串保存非秘密测试数据，新版在禁止认证 UI 的条件下读取；同时检查二进制哈希变化、签名规则稳定，并验证同名但签名身份不同的应用无法读取。测试恢复原默认钥匙串和搜索列表，并删除测试钥匙串。它不读取真实账户凭据，也不访问 Hub 服务。两个架构的发行 job 都执行这项验证，并上传不含秘密的 JSON 证据。
+集成验证为 App 与 CLI 各生成两个内容不同的真实 Mach-O 版本，在同一路径替换并用固定身份签名。默认旧版向真实登录钥匙串中新建唯一的非秘密测试条目，新版在禁止认证 UI 的条件下读取；同时检查二进制哈希变化、签名规则稳定，并验证同名但签名身份不同的应用无法读取。测试只删除自身创建的唯一条目，不读取任何真实账户内容。`--isolated` 可切换独立临时钥匙串用于诊断，但该测试不等同登录钥匙串验收，不能据此放行发行。它不读取真实账户凭据，也不访问 Hub 服务。两个架构的发行 job 都执行这项验证，并上传不含秘密的 JSON 证据。
+
+## 2026-12-08 验收边界
+
+- 同一自签证书的两版程序：独立临时钥匙串通过；真实 `login.keychain-db` 在 `SecKeychainSetUserInteractionAllowed(false)` 下新版读取返回 `errSecAuthFailed`（-25293）。
+- 仅有稳定 DR 不足以绕过 login keychain 的 partition 检查。不能把普通 SecItem 的 UI 参数当成文件钥匙串已禁止交互的证据。
+- 默认发行测试已改为真实登录钥匙串；失败写入 JSON 证据并阻止发布。自签 App build45 / CLI 0.3.1 的初次发行已取消，旧 Release 保留。
+- 签名备份、导入清理和证书 pin 已具备；收到 Developer ID 证书后，更换公开证书 pin 与两个 GitHub Secrets，再通过真实登录钥匙串升级测试后发行。不要在未满足该条件时宣称已解决反复授权。

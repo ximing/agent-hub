@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Two differently built, signed versions must read one file-keychain item without UI."""
 import argparse
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 import secrets
 import shlex
 import json
@@ -38,9 +38,9 @@ def isolated_keychain(work):
             signing.run(['security', 'delete-keychain', keychain])
 
 
-def upgrade_test(directory, output):
+def perform_upgrade_test(directory, output, isolated=False):
     results = []
-    with tempfile.TemporaryDirectory(prefix='agenthub-upgrade-') as temporary, isolated_keychain(Path(temporary)):
+    with tempfile.TemporaryDirectory(prefix='agenthub-upgrade-') as temporary, (isolated_keychain(Path(temporary)) if isolated else nullcontext()):
         work = Path(temporary)
         source = Path(__file__).with_name('KeychainUpgradeProbe.swift')
         for kind in ('app', 'cli'):
@@ -91,13 +91,28 @@ def upgrade_test(directory, output):
             finally:
                 if wrote:
                     subprocess.run([str(binary), service, 'delete'], capture_output=True, timeout=20)
-        output.write_text(json.dumps(results, indent=2) + '\n')
+        output.write_text(json.dumps({'passed': True, 'keychain': 'isolated' if isolated else 'login', 'results': results}, indent=2) + '\n')
     return results
+
+
+def upgrade_test(directory, output, isolated=False):
+    try:
+        if not isolated:
+            default = signing.run(['security', 'default-keychain', '-d', 'user'])
+            keychains = shlex.split(default)
+            if len(keychains) != 1 or Path(keychains[0]).name != 'login.keychain-db':
+                raise ValueError('Real login.keychain-db is required for release acceptance')
+        return perform_upgrade_test(directory, output, isolated)
+    except Exception as error:
+        output.write_text(json.dumps({'passed': False, 'keychain': 'isolated' if isolated else 'login',
+                                     'error': str(error)}, indent=2) + '\n')
+        raise
 
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--directory', type=Path, required=True)
     parser.add_argument('--output', type=Path, required=True)
+    parser.add_argument('--isolated', action='store_true', help='Diagnostic only; does not prove login-keychain upgrade access')
     args = parser.parse_args()
-    upgrade_test(args.directory, args.output)
+    upgrade_test(args.directory, args.output, args.isolated)
