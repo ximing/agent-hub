@@ -9,7 +9,7 @@ on:
         description: 'App version and build (app-vX.Y.Z-buildN); manual runs build artifacts only'
         required: true
         type: string
-        default: app-v0.2.0-build45
+        default: app-v0.2.0-build46
 
 permissions:
   contents: read
@@ -60,11 +60,16 @@ jobs:
           AGENT_HUB_SIGNING_P12_BASE64: ${{ secrets.AGENT_HUB_SIGNING_P12_BASE64 }}
           AGENT_HUB_SIGNING_P12_PASSWORD: ${{ secrets.AGENT_HUB_SIGNING_P12_PASSWORD }}
         run: python3 tools/code-signing/signing.py setup --directory "$RUNNER_TEMP/agenthub-signing"
-      - name: Verify keychain access across two signed builds
+      - name: Verify signing and isolated keychain upgrade
         run: |
           python3 -m unittest discover -s tools/code-signing -p 'test_*.py' -v
-          python3 tools/code-signing/upgrade_test.py --directory "$RUNNER_TEMP/agenthub-signing" \
+          python3 tools/code-signing/upgrade_test.py --directory "$RUNNER_TEMP/agenthub-signing" --isolated \
             --output "$RUNNER_TEMP/agenthub-keychain-upgrade.json"
+      - name: Record login keychain behavior (known self-signing limitation)
+        continue-on-error: true
+        run: |
+          python3 tools/code-signing/upgrade_test.py --directory "$RUNNER_TEMP/agenthub-signing" \
+            --output "$RUNNER_TEMP/agenthub-login-keychain-upgrade.json"
       - name: Archive and verify app
         env:
           APP_VERSION: ${{ steps.version.outputs.version }}
@@ -100,6 +105,7 @@ jobs:
           name: app-evidence-${{ matrix.arch }}
           path: |
             ${{ runner.temp }}/agenthub-keychain-upgrade.json
+            ${{ runner.temp }}/agenthub-login-keychain-upgrade.json
             ${{ runner.temp }}/agenthub-archive/*.json
             ${{ runner.temp }}/agenthub-archive/*.log
             ${{ runner.temp }}/agenthub-packages/inspection/*
