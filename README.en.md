@@ -84,7 +84,7 @@ Database migrations run automatically before the API and background worker start
 
 ### Step 2: Manage Assets in the macOS App
 
-1. Download the App from [GitHub Releases](https://github.com/ximing/agent-hub/releases?q=app-v): choose `arm64` for Apple Silicon or `x86_64` for Intel (macOS 14+). Open the DMG and drag `AgentHub.app` into Applications. If first launch is blocked, use **System Settings → Privacy & Security → Open Anyway**. These packages use a persistent self-signed certificate; they have no Developer ID signature or notarization. To run from source, see the [Development Guide](docs/development.en.md).
+1. Download the App from [GitHub Releases](https://github.com/ximing/agent-hub/releases?q=app-v): choose `arm64` for Apple Silicon or `x86_64` for Intel (macOS 14+). Open the DMG and drag `AgentHub.app` into Applications. If first launch is blocked, use **System Settings → Privacy & Security → Open Anyway**. These packages have no Developer ID signature or notarization. To run from source, see the [Development Guide](docs/development.en.md).
 2. Enter your server address in Settings and sign in—your device token is stored securely in the macOS Keychain.
 3. Start organizing:
    - **Manage assets**: Create, search, favorite, and edit all four asset kinds, import multi-file Skill packages from disk or GitHub, and keep full version history on every save.
