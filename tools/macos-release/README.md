@@ -9,9 +9,11 @@
 `.github/workflows/macos-release.yml` 在 `app-vX.Y.Z-buildN` 标签推送时发行；手动输入相同格式的标签仅构建 Actions artifacts，不发布 Release。两个 job 分别在 `macos-15`（Apple Silicon）与 `macos-15-intel` 上使用 `.xcode-version` 指定的 Xcode，运行 App 模型测试、Archive 和实际架构／资源检查，再生成可拖入 Applications 的 DMG。
 
 ```sh
-git tag app-v0.2.0-build43
-git push origin app-v0.2.0-build43
+git tag app-v0.2.0-build44
+git push origin app-v0.2.0-build44
 ```
+
+Intel hosted VM 的 Metal 驱动会在 SwiftUI `ImageRenderer` 中触发断言，因此该 runner 仅排除 `testEveryAgentDrawsVisibleArtworkInBothThemes` 截图测试；图标资源解析与其余模型测试照常运行，完整截图测试在 arm64 执行。这不等于真实 Intel 图形界面验收。
 
 两种架构全部通过后才发布两个 `AgentHub-X.Y.Z-buildN-macos-{arm64,x86_64}-unsigned.dmg`、`SHA256SUMS` 和双语 `INSTALL.txt`。发布后的版本不覆盖；修复时增加 build。App Release 显式设置 `latest=false`，保持 CLI 安装器依赖的 `releases/latest/download/cli-version.txt` 指向 CLI Release。下载 App 请进入 Releases 的 `app-v` 筛选列表。产物未做 Developer ID 签名或 Apple 公证，首次打开可能需要用户信任；流水线不上传 Apple、不需要签名密钥。
 

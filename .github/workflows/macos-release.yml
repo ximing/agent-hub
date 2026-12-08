@@ -9,7 +9,7 @@ on:
         description: 'App version and build (app-vX.Y.Z-buildN); manual runs build artifacts only'
         required: true
         type: string
-        default: app-v0.2.0-build43
+        default: app-v0.2.0-build44
 
 permissions:
   contents: read
@@ -47,7 +47,14 @@ jobs:
       - name: Test packaging and app models
         run: |
           python3 -m unittest discover -s tools/macos-release -p 'test_*.py' -v
-          swift test --package-path apps/macos
+          if [ "$(uname -m)" = x86_64 ]; then
+            # Intel hosted VMs abort inside Metal when SwiftUI ImageRenderer draws.
+            # Keep artwork-resource checks and all model tests; render on arm64.
+            swift test --package-path apps/macos \
+              --skip 'AgentIconRenderingTests.testEveryAgentDrawsVisibleArtworkInBothThemes'
+          else
+            swift test --package-path apps/macos
+          fi
       - name: Archive and verify app
         env:
           APP_VERSION: ${{ steps.version.outputs.version }}
