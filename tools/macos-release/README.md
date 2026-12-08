@@ -6,7 +6,7 @@
 
 ## GitHub Actions 安装包
 
-2026-12-08：固定自签身份已配置，但真实登录钥匙串的严格升级验收失败；build45 的发行已取消。当前公开下载仍是原 build44，尚不能承诺升级后免钥匙串授权。用户随后明确接受升级后仍可能需要授权，授权发布固定自签 App/CLI。登录钥匙串检查改为非阻断诊断；签名、架构和安装包校验继续阻断失败发行。
+2026-12-08：固定自签身份已配置，但真实登录钥匙串的严格升级验收失败；build45 的发行已取消。固定自签方案不能承诺升级后免钥匙串授权。用户随后明确接受升级后仍可能需要授权，授权发布固定自签 App/CLI。登录钥匙串检查改为非阻断诊断；签名、架构和安装包校验继续阻断失败发行。已完成发行：App `app-v0.2.0-build46` 与 CLI `cli-v0.3.2`，均提供 arm64 / x86_64 产物。
 
 `.github/workflows/macos-release.yml` 在 `app-vX.Y.Z-buildN` 标签推送时发行；手动输入相同格式的标签仅构建 Actions artifacts，不发布 Release。两个 job 分别在 `macos-15`（Apple Silicon）与 `macos-15-intel` 上使用 `.xcode-version` 指定的 Xcode，运行 App 模型测试、Archive 和实际架构／资源检查，再生成可拖入 Applications 的 DMG。
 

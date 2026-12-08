@@ -28,3 +28,5 @@ python3 tools/code-signing/upgrade_test.py --directory "$RUNNER_TEMP/agenthub-si
 - 仅有稳定 DR 不足以绕过 login keychain 的 partition 检查。不能把普通 SecItem 的 UI 参数当成文件钥匙串已禁止交互的证据。
 - 真实登录钥匙串测试会写入 JSON 证据。用户于 2026-12-08 明确接受升级后仍可能授权，已授权按固定自签方式发行；该检查作为非阻断诊断。签名、公开证书 pin、架构、包完整性与独立钥匙串正反向检查仍必须通过。自签 App build45 / CLI 0.3.1 的初次发行已取消，旧 Release 保留。
 - 签名备份、导入清理和证书 pin 已具备；后续若有 Developer ID 证书，可更换公开证书 pin 与两个 GitHub Secrets，再验证真实登录钥匙串的升级行为。当前发行不能宣称已解决反复授权。
+
+2026-12-08：按用户接受该限制后的授权，已正式发布 [App 0.2.0 build46](https://github.com/ximing/agent-hub/releases/tag/app-v0.2.0-build46) 与 [CLI 0.3.2](https://github.com/ximing/agent-hub/releases/tag/cli-v0.3.2)。两个架构的强制检查通过；真实登录钥匙串报告作为诊断证据保留。
