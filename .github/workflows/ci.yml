@@ -71,6 +71,7 @@ jobs:
 
       - name: Test CLI installer
         run: |
+          python3 -m unittest discover -s tools/code-signing -p 'test_*.py' -v
           python3 -m unittest discover -s tools/cli-install -p 'test_*.py' -v
           python3 -m unittest discover -s tools/cli-release -p 'test_*.py' -v
 

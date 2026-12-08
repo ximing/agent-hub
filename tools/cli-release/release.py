@@ -8,6 +8,11 @@ import re
 import shutil
 import subprocess
 import tarfile
+import sys
+import json
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "tools/code-signing"))
+import signing
 
 ROOT = Path(__file__).resolve().parents[2]
 VERSION_FILE = ROOT / 'swift/AgentHubCLI/Sources/AgentHubCLICore/Version.swift'
@@ -66,6 +71,14 @@ def build(destination, current, arch):
         library = row.strip().split(' (', 1)[0]
         if not library.startswith(('/usr/lib/', '/System/Library/', '@rpath/libswift')):
             raise ValueError(f'Non-system runtime dependency: {library}')
+    signing_directory = os.environ.get('AGENT_HUB_SIGNING_DIRECTORY')
+    if not signing_directory:
+        raise ValueError('AGENT_HUB_SIGNING_DIRECTORY is required; unsigned releases are disabled')
+    report = signing.sign(binary, 'cli', signing_directory)
+    if output(str(binary), '--version') != f'agent-hub {current}':
+        raise ValueError('Signed CLI failed its launch smoke test')
+    destination.mkdir(parents=True, exist_ok=True)
+    (destination / f'signing-{arch}.json').write_text(json.dumps(report, indent=2) + '\n')
     print(package_binary(binary, destination, current, arch))
 
 

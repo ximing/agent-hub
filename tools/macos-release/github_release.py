@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Package unsigned native app DMGs and publish a complete GitHub release."""
+"""Package self-signed native app DMGs and publish a complete GitHub release."""
 import argparse
 import hashlib
 import json
@@ -7,6 +7,10 @@ from pathlib import Path
 import re
 import subprocess
 import tempfile
+import sys
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "tools/code-signing"))
+import signing
 
 from release import GateError, inspect_app, require, version_values
 
@@ -15,13 +19,14 @@ INSTALL_NOTES = """Agent Hub — macOS 14+
 
 Apple Silicon (M series): arm64. Intel: x86_64.
 Open the DMG and drag AgentHub.app to Applications.
-This app has no Developer ID signature or Apple notarization.
+This app is signed with a persistent self-signed certificate, not Apple Developer ID.
+It has no Apple notarization. Signing preserves app identity across updates for keychain access.
 On first launch, Control-click AgentHub.app in Finder and choose Open.
 If blocked, use System Settings > Privacy & Security > Open Anyway.
 
 打开 DMG，将 AgentHub.app 拖入 Applications。首次打开如被拦截，
 在 Finder 中按住 Control 点应用并选择「打开」，或前往
-「系统设置 → 隐私与安全性 → 仍要打开」。应用未做 Developer ID 签名或公证。
+「系统设置 → 隐私与安全性 → 仍要打开」。应用使用固定自签证书保持升级身份，未做 Developer ID 签名或公证。
 
 The CLI is released separately under cli-vX.Y.Z.
 CLI install: https://github.com/ximing/agent-hub#readme
@@ -39,7 +44,7 @@ def metadata(tag):
 def asset_name(tag, arch):
     version, build = metadata(tag)
     require(arch in ARCHITECTURES, "unsupported Mac architecture")
-    return f"AgentHub-{version}-build{build}-macos-{arch}-unsigned.dmg"
+    return f"AgentHub-{version}-build{build}-macos-{arch}-self-signed.dmg"
 
 
 def package(tag, arch, app, output):
@@ -51,6 +56,8 @@ def package(tag, arch, app, output):
     output.mkdir(parents=True)
     inspection = output / "inspection"
     inspection.mkdir()
+    report = signing.verify(app, 'app')
+    (inspection / 'persistent-signature.json').write_text(json.dumps(report, indent=2) + '\n')
     inspect_app(app, inspection, version=version, build=build, architectures=[arch])
     with tempfile.TemporaryDirectory(prefix="agenthub-dmg-") as temporary:
         stage = Path(temporary)

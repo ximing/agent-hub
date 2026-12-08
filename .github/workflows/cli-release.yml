@@ -48,9 +48,20 @@ jobs:
           python3 -m unittest discover -s tools/cli-release -p 'test_*.py' -v
       - name: Test CLI
         run: swift test --package-path swift/AgentHubCLI
+      - name: Import persistent signing identity
+        env:
+          AGENT_HUB_SIGNING_P12_BASE64: ${{ secrets.AGENT_HUB_SIGNING_P12_BASE64 }}
+          AGENT_HUB_SIGNING_P12_PASSWORD: ${{ secrets.AGENT_HUB_SIGNING_P12_PASSWORD }}
+        run: python3 tools/code-signing/signing.py setup --directory "$RUNNER_TEMP/agenthub-signing"
+      - name: Verify keychain access across two signed builds
+        run: |
+          python3 -m unittest discover -s tools/code-signing -p 'test_*.py' -v
+          python3 tools/code-signing/upgrade_test.py --directory "$RUNNER_TEMP/agenthub-signing" \
+            --output "$RUNNER_TEMP/agenthub-keychain-upgrade.json"
       - name: Build and smoke-test release binary
         env:
           RELEASE_ARCH: ${{ matrix.arch }}
+          AGENT_HUB_SIGNING_DIRECTORY: ${{ runner.temp }}/agenthub-signing
         run: python3 tools/cli-release/release.py build --arch "$RELEASE_ARCH" --output dist
       - uses: actions/upload-artifact@v4
         with:
@@ -58,6 +69,19 @@ jobs:
           path: dist/*.tar.gz
           if-no-files-found: error
           retention-days: 7
+      - name: Preserve signing verification
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: code-signing-evidence-cli-${{ matrix.arch }}
+          path: |
+            ${{ runner.temp }}/agenthub-keychain-upgrade.json
+            dist/signing-*.json
+          if-no-files-found: ignore
+          retention-days: 14
+      - name: Remove temporary signing keychain
+        if: always()
+        run: python3 tools/code-signing/signing.py cleanup --directory "$RUNNER_TEMP/agenthub-signing"
 
   publish:
     concurrency:
