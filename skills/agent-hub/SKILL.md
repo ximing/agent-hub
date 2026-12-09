@@ -78,7 +78,7 @@ hub_cli="${AGENT_HUB_CLI_BIN_DIR:-$HOME/.local/bin}/agent-hub"
 
 ## 文件与能力边界
 
-使用 CLI 的正式入口，不手工复制到 Agent 目录，不改安装台账，不用 fixture/debug 入口绕过门禁。首次安装遇到既有同名文件、更新遇到外部修改或恢复日志冲突时停止，保留用户文件。不要为了通过安装而删除、改名或重算受管记录。用户明确要求覆盖这一处已有 Skill 时，CLI 在 `sources install` 或 `installations install` 加上 `--replace-selected`，应用在安装表单打开「覆盖选定目录中已有的 Skill」。这只替换本次选定的一个真实目录，不跟随快捷方式，不影响其他 Skill，也不会变成自动更新的默认行为；CLI 的多 Agent 选择解析为多个不同目录时会拒绝，不能拆成多次命令绕过。
+使用 CLI 的正式入口，不手工复制到 Agent 目录，不改安装台账，不用 fixture/debug 入口绕过门禁。首次安装遇到既有同名文件、更新遇到外部修改或恢复日志冲突时停止，保留用户文件。不要为了通过安装而删除、改名或重算受管记录。用户明确要求覆盖所选位置已有 Skill 时，CLI 在 `sources install` 或 `installations install` 加上 `--replace-selected`，应用在安装表单打开「覆盖选定目录中已有的 Skill」。这只替换本次各选定位置的同名真实目录，不跟随快捷方式，不影响其他 Skill，也不会变成自动更新的默认行为；多个 Agent 共用目录时只写一次。
 
 原生 Skill 可走已开放能力；command、prompt、rule 的部署门仍关闭。不要把这些类型改装成 Skill，也不要把路径触发 Rule 写成常驻 `AGENTS.md` 等指令。新增客户端支持安装目录不等于做过运行时验证。
 

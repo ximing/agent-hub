@@ -696,7 +696,6 @@ func mapHostedInstallationError(_ error: Error, details: JSONValue = .null) -> C
     if let rejection = error as? HostedInstallationRejection {
         switch rejection {
         case .emptySelection: return CLIFailure.usage("请至少选择一个 Agent。")
-        case .ambiguousReplace: return CLIFailure.usage("--replace-selected 只能覆盖本次选定的一个真实 Skill 目录。")
         case .disabledRelation: return CLIFailure(exitCode: 2, errorCode: "VALIDATION", message: "绑定或订阅已停用，未重新启用。", details: details)
         }
     }

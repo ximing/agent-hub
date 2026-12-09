@@ -65,7 +65,7 @@ macOS 应用：`swift run --package-path apps/macos`，或打开 `apps/macos/Age
 ## 不能做的事
 
 - 编译器只转换同一种原生类型。不要用 Skill 冒充 Command，不要把按路径触发的 Rule 写成 `AGENTS.md`、`CLAUDE.md`、`GEMINI.md` 或其他常驻启动指令。`unsupported` 和 `unknown` 不生成替代文件。`packages/compiler/src/gate.ts` 的 `deploymentEnabled` 对 Claude、Codex、Grok、Antigravity 只放行原生且运行时已验证的 skill。已追加的客户端只放行 skill 目录安装，`runtimeVerified` 保持 false，原因写明没有跑过该客户端。命令、提示词、规则保持关闭。不要为了凑齐四端把命令或规则的门改宽。
-- 产品入口按用户 2026-11-25 确认的新目标开放正式安装与自动更新：由用户选择资产、Agent 及全局／项目范围，通过 AgentHubCore 的正式能力完成下载校验、落盘、安装记录和更新。路径只从本机选择或已记住的映射解析；默认首次不接管既有同名文件，后续仅更新具有本账户／设备／安装归属且未被外部修改的目标。例外是用户在 CLI `sources install --replace-selected` 或安装表单「覆盖选定目录中已有的 Skill」中明确选择、并由入口传入 `replaceSelectedDirectory` 的一次安装：可以覆盖选定的一个真实 Skill 目录，包括已修改或没有旧台账的目录，并把它换成中央实体软链。该策略不跟随软链，不作用于其他 Skill，也不用于后台自动更新。省略时保持 `preserveUnmanaged`。文件保全、锁、恢复日志和原生能力门禁继续生效；不得通过 debug／fixture 入口旁路实现产品安装，也不得把意图、下载或计划成功显示为已安装。
+- 产品入口按用户 2026-11-25 确认的新目标开放正式安装与自动更新：由用户选择资产、Agent 及全局／项目范围，通过 AgentHubCore 的正式能力完成下载校验、落盘、安装记录和更新。路径只从本机选择或已记住的映射解析；默认首次不接管既有同名文件，后续仅更新具有本账户／设备／安装归属且未被外部修改的目标。例外是用户在 CLI `sources install --replace-selected` 或安装表单「覆盖选定目录中已有的 Skill」中明确选择、并由入口传入 `replaceSelectedDirectory` 的一次安装：可以覆盖每个选定位置的同名真实 Skill 目录，包括已修改或没有旧台账的目录，并把它换成中央实体软链。该策略不跟随软链，不作用于其他 Skill，也不用于后台自动更新。省略时保持 `preserveUnmanaged`。文件保全、锁、恢复日志和原生能力门禁继续生效；不得通过 debug／fixture 入口旁路实现产品安装，也不得把意图、下载或计划成功显示为已安装。
 - 服务器计划不能携带任意绝对路径或任意 shell。未授权时，不要因为同名或哈希相同就删除用户文件。
 - 不要把令牌、密码或 PAT 写进仓库、`skills/agent-hub/SKILL.md` 或命令示例。`.gitignore` 忽略 `.env` 和 `.env.*`，只保留 `*.example`。
 - 生产依赖不要用浮动的 latest。Swift 包里已经钉死的版本保持 exact，例如 ArgumentParser `1.8.2`、TOMLDecoder `0.4.5`。客户端不要再携带一份 Node 编译器。

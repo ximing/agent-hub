@@ -210,7 +210,7 @@ actor ManagedDirectoryCommitEngine {
                 identities: installed.identities, address: address, entryIdentity: entryIdentity, migrationSourceID: draft.migrationSourceID)
             complete.manifestReferenceOwned = draft.manifestReferenceOwned
             if pending.legacyCapturedName != nil { complete.migrationSourceID = installationID }
-            refreshSharers(&body, key: address.key, except: installationID, request: request, installed: installed, updatedAt: now())
+            refreshSharers(&body, from: complete)
             body.records.removeAll { $0.id == installationID }; body.records.append(complete)
             try noteInstalled(skills: skills, address: address, origin: origin, slug: request.slug,
                 digest: ContentDigest.treeHashes(installed.hashes), installationID: installationID, migrationSourceID: complete.migrationSourceID)
@@ -646,25 +646,7 @@ actor ManagedDirectoryCommitEngine {
         complete.updatedAt = now()
         guard let channel = CentralSkillChannel.parse(complete.contentChannel) else { throw ManagedInstallationError.corruptState }
         let (address, origin) = centralInstallAddress(complete, channel: channel)
-        for index in body.records.indices where body.records[index].centralEntityKey == key && body.records[index].id != complete.id
-            && body.records[index].contentChannel == complete.contentChannel {
-            guard body.records[index].fileHashes != installed.hashes || body.records[index].filesystemIdentity != installed.identity else { continue }
-            body.records[index].fileHashes = installed.hashes
-            body.records[index].fileIdentities = installed.identities
-            body.records[index].filesystemIdentity = installed.identity
-            body.records[index].outputDigest = complete.outputDigest
-            body.records[index].revisionID = complete.revisionID
-            body.records[index].updatedAt = complete.updatedAt
-            switch body.records[index].origin {
-            case .hubCheckout: break
-            case .hubRevision(let asset, _, let binding, let plan, let operation, let attempt, let owners, let group):
-                body.records[index].origin = .hubRevision(assetID: asset, revisionID: complete.revisionID, bindingID: binding,
-                    planID: plan, operationID: operation, attemptID: attempt, ownerSetDigest: owners, targetGroupID: group)
-            case .externalPlugin(let plugin, let external, let name, let hub, let version, _):
-                body.records[index].origin = .externalPlugin(pluginID: plugin, externalID: external, externalName: name,
-                    hubAssetID: hub, upstreamVersion: version, contentDigest: complete.outputDigest)
-            }
-        }
+        refreshSharers(&body, from: complete)
         body.records.removeAll { $0.id == complete.id }
         body.records.append(complete)
         try noteInstalled(skills: skills, address: address, origin: origin, slug: complete.slug,

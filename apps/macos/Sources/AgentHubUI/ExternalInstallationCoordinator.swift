@@ -63,6 +63,7 @@ public final class ExternalInstallationCoordinator {
     private var successSequence = 0
     private var refreshSequence = 0
     private var automaticUpdateSequence = 0
+    private let contentChecks = ExternalContentCheckSchedule()
     public private(set) var checkoutMessages: [String: String] = [:]
     public private(set) var checkoutRevision = 0
 
@@ -263,7 +264,7 @@ public final class ExternalInstallationCoordinator {
             }
             updates[record.id] = try await ExternalLifecycle.remoteHasUpdate(
                 externalID: externalID, externalName: name, upstreamVersion: version, installedDigest: digest,
-                capabilities: manifest.capabilities,
+                capabilities: manifest.capabilities, verifyContent: true,
                 checkUpdates: { try await provider.checkUpdates($0) },
                 fetchDigest: {
                     let fetched = try await self.services.fetchPreview(manifest.id, .init(externalId: externalID, slug: record.slug, name: name, title: record.assetName), provider)
@@ -333,10 +334,8 @@ public final class ExternalInstallationCoordinator {
         var missingPluginCount = 0
         if !reportSuccess { successStatus = nil }
         await refresh()
-        await syncMarketplaceCheckouts(plugins: plugins, access: roundAccess)
         var seenCentralEntities = Set<String>()
         for record in records where record.automaticUpdates && mayManage(record) {
-            if let key = record.centralEntityKey, !seenCentralEntities.insert(key).inserted { continue }
             guard integrity[record.id] == .intact else {
                 skippedCount += 1
                 if integrity[record.id] == .modified { status = "本机有修改，未覆盖。" }
@@ -346,6 +345,7 @@ public final class ExternalInstallationCoordinator {
                 missingPluginCount += 1
                 continue
             }
+            if let key = record.centralEntityKey, !seenCentralEntities.insert(key).inserted { continue }
             do {
                 let provider = try await plugins.services.provider(id)
                 guard case .externalPlugin(_, let externalID, let name, _, _, _) = record.origin else { continue }
@@ -373,16 +373,18 @@ public final class ExternalInstallationCoordinator {
                 defer { held.value?.cleanup() }
                 let outcome = await ExternalSkillUpdateService.update(
                     record: record, trusted: captured, authorization: authorization, requireAutomaticUpdates: true,
+                    verifyContent: reportSuccess, contentChecks: contentChecks,
                     intact: { await self.services.status(record) == .intact },
                     registration: { plugin },
                     integrityMessage: "本机有修改，未覆盖。",
                     checkUpdates: { try await provider.checkUpdates($0) },
                     fetchDigest: {
                         let fetched = try await self.services.fetchPreview(id, .init(externalId: externalID, slug: record.slug, name: name, title: record.assetName), provider)
-                        defer { fetched.cleanup() }
+                        held.value = fetched
                         return fetched.digest
                     },
                     fetch: {
+                        if let preview = held.value { return preview }
                         if self.automaticUpdateSequence == activityID {
                             self.automaticUpdateActivity?.detail = "正在获取 \(record.assetName) 的更新包"
                             self.automaticUpdateActivity?.stage = .downloading
@@ -434,6 +436,7 @@ public final class ExternalInstallationCoordinator {
                 if failure == nil { presentFailure(error, fallbackStatus: "后台更新尚未完成；已安装版本保留。") }
             }
         }
+        await syncMarketplaceCheckouts(plugins: plugins, access: roundAccess)
         guard reportSuccess else { return }
         var parts: [String] = []
         if updatedCount > 0 {

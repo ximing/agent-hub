@@ -82,6 +82,11 @@ public struct ExternalSkillUpdate: Codable, Equatable, Sendable {
     public let externalId: String
     public let latestVersion: String?
     public let hasUpdate: Bool
+    /// A negative version probe needs a baseline on both sides.
+    func confirmsCurrentVersion(installedVersion: String?) -> Bool {
+        !hasUpdate && installedVersion?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false
+            && latestVersion?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false
+    }
     public init(externalId: String, latestVersion: String?, hasUpdate: Bool) { self.externalId = externalId; self.latestVersion = latestVersion; self.hasUpdate = hasUpdate }
 }
 public protocol SkillSourceProvider: Sendable {

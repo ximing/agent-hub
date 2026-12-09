@@ -9,7 +9,7 @@ on:
         description: 'App version and build (app-vX.Y.Z-buildN); manual runs build artifacts only'
         required: true
         type: string
-        default: app-v0.2.0-build46
+        default: app-v0.2.1-build47
 
 permissions:
   contents: read

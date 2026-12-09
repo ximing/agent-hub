@@ -375,7 +375,7 @@ CREATE INDEX "assets_user_storage_mode_idx" ON "assets" ("user_id", "storage_mod
 - OS 跨进程文件锁 + `AnchoredRoot` 锚定校验。暂存、原子目录替换和软链替换都走这套后端，不用裸递归删除绕过它。
 - 首次安装和后台更新拒绝覆盖同名无归属目录（`unownedTarget`），也不跟随用户已有软链去写外部目标。
 - 默认迁移只把台账已归属、且身份与摘要仍一致的旧真实目录移入中央库，再把该目标换成软链。多个旧副本按来源和通道分组，选用仍完整且更新时间最新的一条，时间相同则取字典序最小的记录 id，并记下 `migrationSourceID`。
-- 用户在这次安装中明确选择覆盖时，CLI 的 `sources install --replace-selected` 和应用安装表单的「覆盖选定目录中已有的 Skill」只替换所选位置上的一个真实目录。已修改或没有旧台账也可以替换成中央实体软链，正文用本次已校验的包。软链不跟随、不删除其目标，其他 Skill 不动。自动更新不带这个选择。
+- 用户在这次安装中明确选择覆盖时，CLI 的 `sources install --replace-selected` 和应用安装表单的「覆盖选定目录中已有的 Skill」只替换各选定位置上的同名真实目录。已修改或没有旧台账也可以替换成中央实体软链，正文用本次已校验的包。软链不跟随、不删除其目标，其他 Skill 不动。自动更新不带这个选择。
 - 更新前核对中央实体的 `filesystemIdentity` + `fileHashes` + `fileIdentities`，遇本机手工修改立即停止（`modifiedTarget`）并保留恢复资料。固定版本与自动更新不能共用一个实体（`versionConflict`），不能为了跟随最新去改写已固定的目录。
 - 中断后按 `pending` 日志恢复。中央替换完成后，既有软链不用重建就能读到新字节。
 - 卸载一个 Agent 只移除该受管入口。其他入口或检出仍引用时保留实体；最后一个引用移除后，实体改名留在中央库内，不删到库外。
@@ -437,6 +437,7 @@ public enum ManagedInstallationOrigin: Codable, Equatable, Sendable {
 3. **Mac C（家用个人 Mac，未装该插件）**：
    - 在「资产库 → Skill」中看到非敏感引用占位（`slug`、`title`、`tags`、`pluginId`），无任何敏感正文或描述；详情区提示「此 Skill 来自外部插件 `<pluginId>`，当前电脑未安装该插件，请在设置 → 插件中安装后预览或安装」。
 4. **上游更新检查**：
+   - 应用运行期间，已开启自动更新的外部 Skill 按设置的间隔检查来源版本。版本信息不全时比对下载包指纹。应用启动后的首轮、其后每小时和手动检查也核对包内容，以识别沿用同一版本号的重新发布。
    - 在「已安装」视图中，对来源于启用中插件的 Skill 提供「检查更新」与「更新」（复用 `checkUpdates` 或 `fetch` 比对 `contentDigest`）；更新成功后同步刷新本机台账与云端 `externalReference.upstreamVersion` / `expectedDigest`。
 
 ---

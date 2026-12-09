@@ -25,11 +25,11 @@ sources preview <plugin-id> <external-id> 拉取、校验并预览本机文件�
 plugins enable <id> 与 plugins disable <id> 启停插件。禁用后不能搜索、拉取或检查更新；已安装的 Skill 保留。
 sources install <plugin-id> <external-id> --agent <product> [--agent <product>] --scope global|project [--project dir] [--automatic-updates true|false] [--replace-selected]
   product 可以是 claude、codex、grok、antigravity，以及 cursor、opencode、gemini_cli、github_copilot、openclaw、trae、cline、kimi、pi、qoder、trae_cn、zcode、hermes、workbuddy、deepseek_harness、catpaw。
-  共用同一目录的 Agent 只写一次。--replace-selected 只能指向一个真实目录；多个不同目录会拒绝，不会写入其中任何一个。
+  共用同一目录的 Agent 只写一次。--replace-selected 可以覆盖每个选定位置的同名真实目录。
   默认 --local-only；--sync-metadata 需要 PAT，安装成功后仅同步非敏感引用元数据。省略 --automatic-updates 时为 true。
   描述默认留空；--note 明确填写非敏感备注。云端失败时保留本机安装，显示元数据待同步。重试用 sources sync-metadata --installation-id 或 --pending，不会重新安装。
   sources revoke-metadata --installation-id <id> 撤销该安装的元数据同步授权。不要求 Skill 目录仍在，不删除本机文件。
-  重复 sources install 安全更新同一来源。外部修改或已有同名目录会停止。只有这次命令带上 --replace-selected，才会覆盖该选定位置上的一个真实 Skill 目录；不跟随软链，不影响其他 Skill，后台自动更新也不会使用它。插件移除保留已安装 Skill。
+  重复 sources install 安全更新同一来源。外部修改或已有同名目录会停止。只有这次命令带上 --replace-selected，才会覆盖该选定位置上的同名真实 Skill 目录；不跟随软链，不影响其他 Skill，后台自动更新也不会使用它。插件移除保留已安装 Skill。
 sources checkout <plugin-id> <external-id> 把文件留在本机检出目录。sources path --plugin <id> --external <id> 打印该路径。源文件不随元数据上传。
 sources check-updates、sources update、sources configure --id --automatic-updates 和 sources uninstall --id 管理外部安装。插件缺失或禁用会标明跳过，不会说成已是最新。
 

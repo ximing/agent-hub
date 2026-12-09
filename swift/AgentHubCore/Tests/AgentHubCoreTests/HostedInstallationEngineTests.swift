@@ -163,14 +163,13 @@ final class HostedInstallationEngineTests: XCTestCase {
         XCTAssertFalse(FileManager.default.fileExists(atPath: sibling.path))
     }
 
-    func testSharedRootGroupsAndAmbiguousReplaceIsRejected() throws {
+    func testSharedRootGroupsAlsoApplyToBatchReplacement() throws {
         let home = URL(fileURLWithPath: "/tmp/agent-hub-hosted-\(UUID().uuidString)", isDirectory: true)
         let groups = try HostedInstallationEngine.destinations(products: [.codex, .grok, .claude], home: home, projectDirectory: nil, replacePolicy: .preserveUnmanaged)
         XCTAssertEqual(groups.count, 2)
         XCTAssertEqual(groups.first { $0.products.contains(.codex) }?.products, [.codex, .grok])
-        XCTAssertThrowsError(try HostedInstallationEngine.destinations(products: [.claude, .codex], home: home, projectDirectory: nil, replacePolicy: .replaceSelectedDirectory)) { error in
-            XCTAssertEqual(error as? HostedInstallationRejection, .ambiguousReplace)
-        }
+        let replacing = try HostedInstallationEngine.destinations(products: [.codex, .grok, .claude], home: home, projectDirectory: nil, replacePolicy: .replaceSelectedDirectory)
+        XCTAssertEqual(replacing.map(\.products), groups.map(\.products))
     }
 
     func testWorkflowLockBlocksTheOtherSaveAndCorruptJsonIsNotEmpty() async throws {

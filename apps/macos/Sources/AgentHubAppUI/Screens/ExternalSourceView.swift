@@ -1081,7 +1081,7 @@ struct ExternalSkillInstallationSheet: View {
                     Toggle("自动更新（应用运行期间）", isOn: $automaticUpdates).disabled(finishedSuccessfully)
                     Toggle("覆盖选定目录中已有的 Skill", isOn: $replaceSelectedDirectory).disabled(finishedSuccessfully)
                     Text(replaceSelectedDirectory
-                         ? "只用这次已校验的安装包替换所选位置上的同名真实目录。不跟随快捷方式，不影响其他 Skill。自动更新不会这样做。"
+                         ? "用本次安装包替换每个选定位置的同名真实目录。共用目录只写一次。不跟随快捷方式，不影响其他 Skill。自动更新不会这样做。"
                          : "已有同名目录或外部修改会停止，不会接管。")
                         .font(.caption)
                         .foregroundStyle(palette.secondaryText)

@@ -27,7 +27,7 @@ final class ExternalLifecycleTests: XCTestCase, @unchecked Sendable {
         let source = try sourcePackage(in: root)
         let installer = LocalExternalSkillInstaller(stateDirectory: state)
         let request = LocalExternalSkillInstallRequest(pluginID: "example-skills", externalID: "external-1", externalName: "sample",
-            title: "Sample", sourceDirectory: source, authorization: try ManagedInstallationAuthorization(home: home, product: product), automaticUpdates: automaticUpdates)
+            upstreamVersion: "1", title: "Sample", sourceDirectory: source, authorization: try ManagedInstallationAuthorization(home: home, product: product), automaticUpdates: automaticUpdates)
         let record = try await installer.apply(request)
         return (home, state, source, record, try ExternalSkillPackageReader.read(url: source))
     }
@@ -77,25 +77,29 @@ final class ExternalLifecycleTests: XCTestCase, @unchecked Sendable {
         XCTAssertTrue(described.message.contains("disk full"))
     }
 
-    func testReplaceSelectedRejectsMultipleDirectoriesBeforeWriting() async throws {
+    func testReplaceSelectedReplacesDistinctDirectoriesAndGroupsSharedEntries() async throws {
         let root = try temporary()
         let source = try sourcePackage(in: root)
         let model = ExternalInstallSource(pluginID: "example-skills", externalID: "external-1", externalName: "sample",
             title: "Sample", slug: "sample-skill", upstreamVersion: nil, sourceDirectory: source)
-        var called = false
-        do {
-            _ = try await ExternalLifecycle.installAgents(source: model, products: [.claude, .cursor], projectDirectory: nil,
-                home: root.appendingPathComponent("home"), identity: .localOnly, automaticUpdates: true,
-                replacePolicy: .replaceSelectedDirectory, records: []) { _ in called = true; throw ManagedInstallationError.invalidPlan }
-            XCTFail("expected ambiguous replace")
-        } catch ExternalLifecycleError.ambiguousReplace {}
-        XCTAssertFalse(called)
-        let shared = try await ExternalLifecycle.installAgents(source: model, products: [.codex, .grok], projectDirectory: nil,
-            home: root.appendingPathComponent("home"), identity: .localOnly, automaticUpdates: true,
-            replacePolicy: .replaceSelectedDirectory, records: []) { request in
-            try await LocalExternalSkillInstaller(stateDirectory: root.appendingPathComponent("state")).apply(request)
+        let home = root.appendingPathComponent("home")
+        let targets = [".claude", ".agents"].map { home.appendingPathComponent($0 + "/skills/sample-skill") }
+        for target in targets {
+            try FileManager.default.createDirectory(at: target, withIntermediateDirectories: true)
+            try Data("old".utf8).write(to: target.appendingPathComponent("SKILL.md"))
         }
-        XCTAssertEqual(shared.records.count, 1)
+        let installer = LocalExternalSkillInstaller(stateDirectory: root.appendingPathComponent("state"))
+        let batch = try await ExternalLifecycle.installAgents(source: model, products: [.claude, .codex, .grok], projectDirectory: nil,
+            home: home, identity: .localOnly, automaticUpdates: true, replacePolicy: .replaceSelectedDirectory, records: []) {
+            try await installer.apply($0)
+        }
+        XCTAssertEqual(batch.items.map(\.agents), [["claude"], ["codex", "grok"]])
+        XCTAssertEqual(batch.items.map(\.status), ["completed", "completed"])
+        let expected = try Data(contentsOf: source.appendingPathComponent("SKILL.md"))
+        for target in targets {
+            XCTAssertNoThrow(try FileManager.default.destinationOfSymbolicLink(atPath: target.path))
+            XCTAssertEqual(try Data(contentsOf: target.appendingPathComponent("SKILL.md")), expected)
+        }
         do {
             _ = try await ExternalLifecycle.installAgents(source: model, products: [], projectDirectory: nil, home: root, identity: .localOnly,
                 automaticUpdates: true, replacePolicy: .preserveUnmanaged, records: []) { _ in throw ManagedInstallationError.invalidPlan }
@@ -118,6 +122,13 @@ final class ExternalLifecycleTests: XCTestCase, @unchecked Sendable {
             checkUpdates: { _ in [ExternalSkillUpdate(externalId: "external-1", latestVersion: "1", hasUpdate: false)] },
             fetchDigest: { XCTFail("a negative probe must not fetch"); return "def" })
         XCTAssertFalse(current)
+        for (baseline, latest, verify) in [(nil, "2", false), ("1", nil, false), ("1", "1", true)] as [(String?, String?, Bool)] {
+            let changed = try await ExternalLifecycle.remoteHasUpdate(externalID: "external-1", externalName: "sample",
+                upstreamVersion: baseline, installedDigest: "abc", capabilities: ["checkUpdates"], verifyContent: verify,
+                checkUpdates: { _ in [.init(externalId: "external-1", latestVersion: latest, hasUpdate: false)] },
+                fetchDigest: { "changed" })
+            XCTAssertTrue(changed)
+        }
         do {
             _ = try await ExternalLifecycle.remoteHasUpdate(externalID: "external-1", externalName: "sample", upstreamVersion: nil,
                 installedDigest: "abc", capabilities: ["checkUpdates"], checkUpdates: { _ in [] }, fetchDigest: { "def" })

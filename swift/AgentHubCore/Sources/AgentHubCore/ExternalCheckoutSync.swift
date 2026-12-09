@@ -146,7 +146,7 @@ public enum ExternalCheckoutSync {
                             message: "来源没有返回此 Skill 的更新状态。"))
                         continue
                     }
-                    if !update.hasUpdate {
+                    if update.confirmsCurrentVersion(installedVersion: version) {
                         items.append(ExternalCheckoutSyncItem(pluginID: pluginID, externalID: externalID, status: "current"))
                         continue
                     }

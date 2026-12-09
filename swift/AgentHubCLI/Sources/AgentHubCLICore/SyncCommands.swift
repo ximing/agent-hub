@@ -350,7 +350,8 @@ private func hostedLane(_ invocation: Invocation, session: URLSession) -> SyncLa
 }
 
 private func externalInstallLane(_ invocation: Invocation) -> SyncLane {
-    SyncLane(id: "external", requiresAccount: false, enabled: { true }, interval: { SyncIntervals.externalInstall }, run: { context in
+    let contentChecks = ExternalContentCheckSchedule()
+    return SyncLane(id: "external", requiresAccount: false, enabled: { true }, interval: { SyncIntervals.externalInstall }, run: { context in
         let contextPlugin = pluginContext(invocation)
         let store = ManagedInstallationStore(directory: contextPlugin.installationDirectory)
         let installer = ManagedAssetInstaller(stateDirectory: contextPlugin.installationDirectory)
@@ -367,14 +368,15 @@ private func externalInstallLane(_ invocation: Invocation) -> SyncLane {
                     receiptPending: false, errorCode: "CANCELLED", message: "已取消，未写入。"))
                 break
             }
-            guard context.claim.claim(record.centralEntityKey ?? record.id) else { continue }
             guard ExternalSkillUpdateService.mayUpdate(record, trusted: trusted) else { continue }
             if await installer.status(record: record) != .intact {
                 updates.append(InstallationUpdateItem(id: record.id, slug: record.slug, origin: installationOriginName(record.origin), outcome: "failed",
                     receiptPending: false, errorCode: "EXTERNAL_WRITE_CONFLICT", message: "本机文件不是完整状态，未覆盖。"))
                 continue
             }
-            let updated = await ExternalInstallationDispatch.updateExternal(record, context: contextPlugin, trusted: trusted, authorization: authorization)
+            guard context.claim.claim(record.centralEntityKey ?? record.id) else { continue }
+            let updated = await ExternalInstallationDispatch.updateExternal(record, context: contextPlugin, trusted: trusted,
+                authorization: authorization, contentChecks: contentChecks)
             updates.append(updated)
             if updated.errorCode == "CANCELLED" { break }
         }

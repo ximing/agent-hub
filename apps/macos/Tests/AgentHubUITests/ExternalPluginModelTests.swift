@@ -220,7 +220,9 @@ private func cloudReferenceAsset(_ reference: ExternalReference, slug: String = 
         let preview = ExternalSkillPreview(summary: .init(externalId: "1", slug: "sample-skill", name: "sample-skill", title: "Sample"),
             package: package, directory: source)
         let store = ManagedInstallationStore(directory: home.appendingPathComponent("state"))
-        let coordinator = ExternalInstallationCoordinator(services: .init(installer: .init(stateDirectory: store.directory), store: store))
+        var services = ExternalInstallationServices(installer: .init(stateDirectory: store.directory), store: store)
+        services.fetchPreview = { _, _, _ in preview }
+        let coordinator = ExternalInstallationCoordinator(services: services)
         let record = try #require(await coordinator.install(preview: preview, pluginID: "example-skills",
             authorization: .init(home: home, product: .claude)))
         let installFeedbackID = try #require(coordinator.successStatus?.id)
@@ -384,7 +386,9 @@ private func cloudReferenceAsset(_ reference: ExternalReference, slug: String = 
         let preview = ExternalSkillPreview(summary: .init(externalId: "1", slug: "sample-skill", name: "sample-skill", title: "Sample"),
             package: package, directory: source)
         let store = ManagedInstallationStore(directory: home.appendingPathComponent("state"))
-        let coordinator = ExternalInstallationCoordinator(services: .init(installer: .init(stateDirectory: store.directory), store: store))
+        var services = ExternalInstallationServices(installer: .init(stateDirectory: store.directory), store: store)
+        services.fetchPreview = { _, _, _ in preview }
+        let coordinator = ExternalInstallationCoordinator(services: services)
         let record = try #require(await coordinator.install(preview: preview, pluginID: "example-skills",
             authorization: .init(home: home, product: .claude)))
         let registry = PluginRegistryStore(directory: home.appendingPathComponent("registry"), credentials: InMemoryCredentialStore())
@@ -801,11 +805,11 @@ private func cloudReferenceAsset(_ reference: ExternalReference, slug: String = 
         #expect(coordinator.status.contains("已安装到 Claude、Codex、Cursor"))
     }
 
-    @Test func automaticUpdatesApplyLocallyAndPauseForUserEdits() async throws {
+    @Test func automaticUpdatesDetectSameVersionRepublishAcrossAgentsAndPauseForEdits() async throws {
         let home = try temporaryPluginHome(); defer { try? FileManager.default.removeItem(at: home) }
         let source = home.appendingPathComponent("source"); let original = try samplePackage(source)
         let summary = ExternalSkillSummary(externalId: "1", slug: "sample-skill", name: "sample-skill", title: "Sample")
-        let initial = ExternalSkillPreview(summary: summary, package: original, directory: source)
+        let initial = ExternalSkillPreview(summary: summary, package: original, directory: source, upstreamVersion: "2")
         let store = ManagedInstallationStore(directory: home.appendingPathComponent("state"))
         let installer = LocalExternalSkillInstaller(stateDirectory: store.directory)
         var services = ExternalInstallationServices(installer: installer, store: store)
@@ -814,24 +818,28 @@ private func cloudReferenceAsset(_ reference: ExternalReference, slug: String = 
         let updatePackage = try LiveSkillPackageImporter().readLocalDirectory(url: updateSource)
         services.fetchPreview = { _, summary, _ in ExternalSkillPreview(summary: summary, package: updatePackage, directory: updateSource, upstreamVersion: "2") }
         let coordinator = ExternalInstallationCoordinator(services: services)
-        let record = try #require(await coordinator.install(preview: initial, pluginID: "example-skills", authorization: .init(home: home, product: .claude)))
+        let installed = await coordinator.install(preview: initial, pluginID: "example-skills", products: [.claude, .codex], home: home)
+        #expect(installed.count == 2)
+        let record = try #require(installed.first)
         let registry = PluginRegistryStore(directory: home.appendingPathComponent("registry"), credentials: InMemoryCredentialStore())
         var pluginServices = PluginManagementServices(registry: registry, installer: PluginInstaller(registry: registry))
-        let registration = PluginRegistration(manifest: sampleManifest(), sourceSpec: .localDirectory(url: source, developmentLink: false),
+        let registration = PluginRegistration(manifest: sampleManifest(capabilities: ["search", "fetch", "checkUpdates"]), sourceSpec: .localDirectory(url: source, developmentLink: false),
             resolvedRevision: nil, packageDigest: String(repeating: "a", count: 64), installedAt: Date(), enabled: true, config: [:], developmentDirectory: nil)
         pluginServices.list = { [registration] in [registration] }
-        pluginServices.provider = { _ in FakeUpdatesProvider() }
+        pluginServices.provider = { _ in FakeUpdatesProvider(hasUpdate: false) }
         let plugins = PluginManagementModel(services: pluginServices); await plugins.refresh()
         await coordinator.checkAutomaticUpdates(plugins: plugins)
         #expect(try String(contentsOf: record.installedURL.appendingPathComponent("README.md"), encoding: .utf8) == "new version")
-        #expect(coordinator.records.first?.externalPluginID == "example-skills")
+        for owner in installed {
+            #expect(try String(contentsOf: owner.rootURL.appendingPathComponent("sample-skill/README.md"), encoding: .utf8) == "new version")
+        }
         try "user edit".write(to: record.installedURL.appendingPathComponent("README.md"), atomically: true, encoding: .utf8)
         await coordinator.checkAutomaticUpdates(plugins: plugins)
         #expect(coordinator.status == "本机有修改，未覆盖。")
         #expect(try String(contentsOf: record.installedURL.appendingPathComponent("README.md"), encoding: .utf8) == "user edit")
-        await coordinator.setAutomaticUpdates(try #require(coordinator.records.first), enabled: false)
+        await coordinator.setAutomaticUpdates(try #require(coordinator.records.first { $0.id == record.id }), enabled: false)
         #expect(coordinator.failure == nil)
-        #expect(coordinator.records.first?.automaticUpdates == false)
+        #expect(coordinator.records.first { $0.id == record.id }?.automaticUpdates == false)
     }
 
     @Test func marketplaceCheckoutFollowsUpstreamAndSurvivesAgentEdits() async throws {

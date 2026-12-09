@@ -35,7 +35,7 @@
 - 同一 plugin-id/external-id、Agent、目标根再次 install 会安全更新同一来源。不同范围是不同安装，不能悄悄扩展到其他 Agent。
 - 先看退出码和 `ok`，再检查 `data.installed`、`data.items[*]`、逐项及顶层 `metadataSync` / `syncErrorCode`。`installed=true` 只表示至少一项本机安装完成，不代表所有选中 Agent 都成功。`ok=true` 且 `metadataSync=pending` 才表示“本机安装已完成，云端元数据待同步”；`ok=false` 时仍可能有 completed 项，要逐项报告，不能把部分成功说成整批成功。
 - 后续 Agent 安装失败不会阻断已成功项的元数据同步。元数据失败保留 pending；用户授权重试时用 `sources sync-metadata --pending --json`，不会重新安装或修改 Skill 文件，不要先删除安装。
-- 既有目标不受管、被手动修改、根身份改变等冲突要保留原文件并报告。不能删除台账或换名字绕过保护。只有用户明确要求覆盖这一处时，才在同一条 `sources install` 上追加 `--replace-selected`：它只替换该选定位置上的一个真实 Skill 目录，使用这次已校验的包，不跟随软链，不影响其他 Skill。多 Agent 解析为多个不同目录时会在写入前拒绝，不能拆成多次命令绕过。应用里对应的是安装表单中的「覆盖选定目录中已有的 Skill」，默认关闭。后台自动更新不使用这个选项。
+- 既有目标不受管、被手动修改、根身份改变等冲突要保留原文件并报告。不能删除台账或换名字绕过保护。只有用户明确要求覆盖所选位置时，才在同一条 `sources install` 上追加 `--replace-selected`：它逐项替换所选位置上的同名真实 Skill 目录，使用这次已校验的包，不跟随软链，不影响其他 Skill。多 Agent 安装按目标目录去重。应用里对应的是安装表单中的「覆盖选定目录中已有的 Skill」，默认关闭。后台自动更新不使用这个选项。
 
 ## 安装、配置与管理插件
 

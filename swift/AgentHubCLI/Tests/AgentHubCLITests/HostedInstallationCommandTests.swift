@@ -30,15 +30,16 @@ final class HostedInstallationCommandTests: XCTestCase {
         try? FileManager.default.removeItem(at: home)
     }
 
-    func testEmptyAgentAndAmbiguousReplaceStopBeforeTheHub() async {
+    func testEmptySelectionStopsBeforeTheHubAndExplicitBatchReplacementInstalls() async {
         let empty = await run(["installations", "install", "--asset-id", hostedAsset, "--scope", "global"])
         XCTAssertEqual(empty.code, 2, empty.stdout + empty.stderr)
         XCTAssertTrue(empty.stdout.contains("请至少选择一个 Agent"))
         XCTAssertTrue(world.paths.isEmpty)
-        let ambiguous = await run(["installations", "install", "--asset-id", hostedAsset, "--agent", "claude", "--agent", "codex", "--scope", "global", "--replace-selected"])
-        XCTAssertEqual(ambiguous.code, 2, ambiguous.stdout + ambiguous.stderr)
-        XCTAssertTrue(ambiguous.stdout.contains("replace-selected"))
-        XCTAssertTrue(world.paths.isEmpty)
+        let batch = await run(["installations", "install", "--asset-id", hostedAsset, "--agent", "claude", "--agent", "codex", "--scope", "global", "--replace-selected"])
+        XCTAssertEqual(batch.code, 0, batch.stdout + batch.stderr)
+        for root in [".claude", ".agents"] {
+            XCTAssertTrue(FileManager.default.fileExists(atPath: home.appendingPathComponent(root + "/skills/review/SKILL.md").path))
+        }
     }
 
     func testRepairAndResolveDoNothingWithoutConfirm() async throws {
@@ -221,28 +222,23 @@ final class HostedInstallationCommandTests: XCTestCase {
         XCTAssertFalse(FileManager.default.fileExists(atPath: home.appendingPathComponent(".agents/skills/review/SKILL.md").path))
     }
 
-    func testRepeatedAgentReviewStoresBatchAndReplaceStillRejectsMultipleDirectories() async throws {
+    func testRepeatedAgentReviewResumesExplicitBatchReplacement() async throws {
         world.invocation = "userOnly"
         let reviewPath = home.appendingPathComponent("multi-review.json")
         let review = await run([
             "installations", "review", "--asset-id", hostedAsset,
-            "--agent", "claude", "--agent", "codex", "--scope", "global", "--output", reviewPath.path,
+            "--agent", "claude", "--agent", "codex", "--scope", "global", "--replace-selected", "--output", reviewPath.path,
         ])
         XCTAssertEqual(review.code, 0, review.stdout + review.stderr)
-        var document = try JSONDecoder().decode(InvocationRepairDocument.self, from: Data(contentsOf: reviewPath))
+        let document = try JSONDecoder().decode(InvocationRepairDocument.self, from: Data(contentsOf: reviewPath))
         XCTAssertEqual(document.product, "claude")
         XCTAssertEqual(document.batch?.products, ["claude", "codex"])
-        document.batch?.replacePolicy = "replaceSelectedDirectory"
-        try JSONEncoder().encode(document).write(to: reviewPath)
-        world.paths.removeAll()
-
-        let refused = await run(["installations", "repair-invocation", "--review-file", reviewPath.path, "--confirm"])
-        XCTAssertEqual(refused.code, 2, refused.stdout + refused.stderr + "\n" + world.paths.joined(separator: "\n"))
-        XCTAssertTrue(refused.stdout.contains("replace-selected"))
-        XCTAssertEqual(world.uploadCount, 0)
-        XCTAssertEqual(world.putCount, 0)
-        XCTAssertFalse(world.paths.contains { $0.contains("/revisions/") })
-        XCTAssertFalse(FileManager.default.fileExists(atPath: home.appendingPathComponent(".claude/skills/review/SKILL.md").path))
+        XCTAssertEqual(document.batch?.replacePolicy, "replaceSelectedDirectory")
+        let result = await run(["installations", "repair-invocation", "--review-file", reviewPath.path, "--confirm"])
+        XCTAssertEqual(result.code, 0, result.stdout + result.stderr)
+        for root in [".claude", ".agents"] {
+            XCTAssertTrue(FileManager.default.fileExists(atPath: home.appendingPathComponent(root + "/skills/review/SKILL.md").path))
+        }
     }
 
     func testInstallWritesTheSkillAndCheckKeepsExitFiveOnlyForDamage() async throws {

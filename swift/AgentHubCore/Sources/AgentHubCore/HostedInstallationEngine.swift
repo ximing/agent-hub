@@ -106,7 +106,6 @@ public enum RelationMaintenance: Sendable, Equatable {
 
 public enum HostedInstallationRejection: Error, Equatable, Sendable {
     case emptySelection
-    case ambiguousReplace
     case disabledRelation
 }
 
@@ -115,10 +114,9 @@ public enum HostedInstallationEngine {
     public static let nativeGateMessage = "当前服务器尚未支持这个原生安装目标，请升级服务端后重试。"
 
     public static func destinations(products: [LocalAgentProduct], home: URL, projectDirectory: URL?,
-                                    replacePolicy: ManagedSkillReplacePolicy) throws -> [InstallationAgentDestination] {
+                                    replacePolicy _: ManagedSkillReplacePolicy) throws -> [InstallationAgentDestination] {
         let groups = try InstallationAgentSelection.destinations(products: products, home: home, projectDirectory: projectDirectory)
         if groups.isEmpty { throw HostedInstallationRejection.emptySelection }
-        if replacePolicy == .replaceSelectedDirectory && groups.count != 1 { throw HostedInstallationRejection.ambiguousReplace }
         return groups
     }
 

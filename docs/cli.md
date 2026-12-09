@@ -38,7 +38,7 @@ agent-hub devices list
 - `deploy apply` 不写 Agent 目录。计划或 begin 成功都不是已安装。
 - `import scan` 和 `import apply` 仍是原来的低层流程。
 - `installations adopt` 仍只纳管内容与当前云端 Skill 完全一致的中央软链。
-- `sources install --replace-selected` 仍只覆盖这一次选定的一个真实 Skill 目录，不跟随软链，也不写入自动更新偏好。
+- `sources install --replace-selected` 只覆盖本次所选位置的同名真实 Skill 目录，不跟随软链，也不写入自动更新偏好。
 - `installations update` 不带 `--detailed` 时，JSON `data` 仍是已更新 slug 的数组。跳过不出现在这个数组里。
 - `installations check` 发现异常时，JSON 信封的 `ok` 仍为 true，进程退出码为 5。这不是整体健康。
 - `bindings remove` 不带 `--generation` 时仍是原来的删除，不带条件，也不卸载文件。

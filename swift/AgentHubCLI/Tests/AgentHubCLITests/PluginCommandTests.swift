@@ -384,6 +384,16 @@ final class PluginCommandTests: XCTestCase, @unchecked Sendable {
         XCTAssertFalse(after.contains("44444444-4444-4444-8444-444444444444"))
     }
 
+    func testSourcesInstallAcceptsExplicitBatchReplacement() async throws {
+        let f = try fixture()
+        _ = await installPlugin(f)
+        let batch = await run(["sources", "install", "example-skills", "123", "--agent", "claude", "--agent", "cursor",
+            "--scope", "global", "--local-only", "--replace-selected", "--json"], f)
+        XCTAssertEqual(batch.code, 0, batch.stdout)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: f.context.home.appendingPathComponent(".claude/skills/sample").path))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: f.context.home.appendingPathComponent(".cursor/skills/sample").path))
+    }
+
     func testExternalLifecycleEnableCheckoutAndUninstall() async throws {
         let f = try fixture()
         let empty = await run(["installations", "check-updates", "--json"], f)
@@ -396,12 +406,6 @@ final class PluginCommandTests: XCTestCase, @unchecked Sendable {
         XCTAssertTrue(blocked.stdout.contains("PLUGIN_DISABLED"))
         let enabled = await run(["plugins", "enable", "example-skills", "--json"], f)
         XCTAssertEqual(enabled.code, 0, enabled.stdout)
-
-        let ambiguous = await run(["sources", "install", "example-skills", "123", "--agent", "claude", "--agent", "cursor",
-            "--scope", "global", "--local-only", "--replace-selected", "--json"], f)
-        XCTAssertEqual(ambiguous.code, 2, ambiguous.stdout)
-        XCTAssertFalse(FileManager.default.fileExists(atPath: f.context.home.appendingPathComponent(".claude/skills/sample").path))
-        XCTAssertFalse(FileManager.default.fileExists(atPath: f.context.home.appendingPathComponent(".cursor/skills/sample").path))
 
         let shared = await run(["sources", "install", "example-skills", "123", "--agent", "codex", "--agent", "grok",
             "--scope", "global", "--local-only", "--automatic-updates", "false", "--json"], f)

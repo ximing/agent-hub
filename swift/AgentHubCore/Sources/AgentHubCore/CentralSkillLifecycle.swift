@@ -60,26 +60,29 @@ func noteInstalled(skills: CentralSkillRoot, address: CentralSkillAddress, origi
     try skills.saveCatalog(catalog)
 }
 
-func refreshSharers(_ body: inout ManagedRecordBody, key: String, except: String, request: ManagedDirectoryRequest,
-                    installed: ManagedTreeSnapshot, updatedAt: Date = Date()) {
-    let channel = centralInstallAddress(request).0.channel.recordValue
-    for index in body.records.indices where body.records[index].centralEntityKey == key && body.records[index].id != except
-        && body.records[index].contentChannel == channel {
-        guard body.records[index].filesystemIdentity != installed.identity || body.records[index].fileHashes != installed.hashes else { continue }
-        body.records[index].fileHashes = installed.hashes
-        body.records[index].fileIdentities = installed.identities
-        body.records[index].filesystemIdentity = installed.identity
-        body.records[index].outputDigest = request.outputDigest
-        body.records[index].revisionID = request.revisionID
-        body.records[index].updatedAt = updatedAt
+func refreshSharers(_ body: inout ManagedRecordBody, from complete: ManagedInstallationRecord) {
+    guard let key = complete.centralEntityKey else { return }
+    for index in body.records.indices where body.records[index].centralEntityKey == key && body.records[index].id != complete.id
+        && body.records[index].contentChannel == complete.contentChannel {
+        if body.records[index].filesystemIdentity == complete.filesystemIdentity && body.records[index].fileHashes == complete.fileHashes {
+            guard case .externalPlugin(_, _, _, _, let oldVersion, _) = body.records[index].origin,
+                  case .externalPlugin(_, _, _, _, let newVersion, _) = complete.origin, oldVersion != newVersion else { continue }
+        }
+        body.records[index].fileHashes = complete.fileHashes
+        body.records[index].fileIdentities = complete.fileIdentities
+        body.records[index].filesystemIdentity = complete.filesystemIdentity
+        body.records[index].outputDigest = complete.outputDigest
+        body.records[index].revisionID = complete.revisionID
+        body.records[index].updatedAt = complete.updatedAt
         switch body.records[index].origin {
         case .hubCheckout: break
         case .hubRevision(let asset, _, let binding, let plan, let operation, let attempt, let owners, let group):
-            body.records[index].origin = .hubRevision(assetID: asset, revisionID: request.revisionID, bindingID: binding,
+            body.records[index].origin = .hubRevision(assetID: asset, revisionID: complete.revisionID, bindingID: binding,
                 planID: plan, operationID: operation, attemptID: attempt, ownerSetDigest: owners, targetGroupID: group)
-        case .externalPlugin(let plugin, let external, let name, let hub, let version, _):
+        case .externalPlugin(let plugin, let external, let name, let hub, _, _):
+            guard case .externalPlugin(_, _, _, _, let version, _) = complete.origin else { continue }
             body.records[index].origin = .externalPlugin(pluginID: plugin, externalID: external, externalName: name,
-                hubAssetID: hub, upstreamVersion: version, contentDigest: request.outputDigest)
+                hubAssetID: hub, upstreamVersion: version, contentDigest: complete.outputDigest)
         }
     }
 }

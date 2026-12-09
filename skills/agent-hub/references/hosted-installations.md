@@ -36,13 +36,13 @@
 
 ## 覆盖、查询和更新
 
-只有用户明确要求覆盖这一处已有 Skill 时才加 `--replace-selected`：
+只有用户明确要求覆盖所选位置已有 Skill 时才加 `--replace-selected`：
 
 ```bash
 "$hub_cli" installations install --asset-id "<asset-id>" --agent claude --scope global --replace-selected --json
 ```
 
-它只替换本次选定的一个真实 Skill 目录，不跟随软链，不影响其他 Skill，也不会成为后台自动更新的默认行为。选择解析为多个不同目录时会在写入前拒绝；不要为了绕过拒绝而分批覆盖。
+它只替换本次每个选定位置的同名真实 Skill 目录，不跟随软链，不影响其他 Skill，也不会成为后台自动更新的默认行为。多个 Agent 共用目录时只写一次。
 
 ```bash
 "$hub_cli" installations list --json

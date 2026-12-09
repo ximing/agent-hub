@@ -14,6 +14,21 @@ public struct ExternalSkillUpdateOutcome: Sendable, Equatable {
     }
 }
 
+/// Watch sessions verify package content on the first successful check and hourly thereafter.
+public actor ExternalContentCheckSchedule {
+    private var deadlines: [String: ContinuousClock.Instant] = [:]
+
+    public init() {}
+
+    func isDue(_ key: String) -> Bool {
+        deadlines[key].map { $0 <= .now } ?? true
+    }
+
+    func verified(_ key: String) {
+        deadlines[key] = .now.advanced(by: .seconds(3600))
+    }
+}
+
 /// Shared external-skill update used by the CLI and the App.
 /// A record may be updated only when it is `localOnly` or its service, account and device all match `trusted`.
 /// Network cancellation and an account change are checked again after the fetch and before apply, remember or metadata enqueue.
@@ -29,6 +44,8 @@ public enum ExternalSkillUpdateService {
         trusted: TrustedSessionIdentity?,
         authorization: OperationAuthorization?,
         requireAutomaticUpdates: Bool,
+        verifyContent: Bool = false,
+        contentChecks: ExternalContentCheckSchedule? = nil,
         intact: nonisolated(nonsending) () async -> Bool,
         registration: nonisolated(nonsending) () async -> PluginRegistration?,
         integrityMessage: String,
@@ -65,11 +82,13 @@ public enum ExternalSkillUpdateService {
         }
         _ = pluginID
         if let refused = await refuse(authorization, stillAllowed: stillAllowed, slug: slug) { return refused }
+        let key = record.centralEntityKey ?? record.id
+        let due = await contentChecks?.isDue(key) ?? false
         let hasUpdate: Bool
         do {
             hasUpdate = try await ExternalLifecycle.remoteHasUpdate(
                 externalID: externalID, externalName: name, upstreamVersion: version, installedDigest: digest,
-                capabilities: plugin?.manifest.capabilities ?? [],
+                capabilities: plugin?.manifest.capabilities ?? [], verifyContent: verifyContent || due,
                 checkUpdates: checkUpdates,
                 fetchDigest: fetchDigest)
         } catch is CancellationError {
@@ -80,6 +99,7 @@ public enum ExternalSkillUpdateService {
         }
         if let refused = await refuse(authorization, stillAllowed: stillAllowed, slug: slug) { return refused }
         guard hasUpdate else {
+            if verifyContent || due { await contentChecks?.verified(key) }
             return ExternalSkillUpdateOutcome(outcome: "skipped", message: "已是当前版本。", slug: slug)
         }
         let package: Package
@@ -111,6 +131,7 @@ public enum ExternalSkillUpdateService {
         if await allowed(authorization, stillAllowed: stillAllowed) {
             await enqueueMetadata(updated, package)
         }
+        await contentChecks?.verified(key)
         return ExternalSkillUpdateOutcome(outcome: "updated", message: "已更新", slug: updated.slug)
     }
 

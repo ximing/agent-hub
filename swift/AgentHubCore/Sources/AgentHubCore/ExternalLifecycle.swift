@@ -8,7 +8,6 @@ public enum ExternalPluginGate: Equatable, Sendable {
 
 public enum ExternalLifecycleError: Error, Equatable, Sendable {
     case noAgent
-    case ambiguousReplace
     case invalidDestination
 }
 
@@ -70,7 +69,6 @@ public enum ExternalLifecycle {
     }
 
     /// One install per distinct skill directory. A later failure keeps earlier copies and does not start the rest.
-    /// `replaceSelectedDirectory` is refused when the selection resolves to more than one directory.
     @MainActor
     public static func installAgents(
         source: ExternalInstallSource,
@@ -86,9 +84,6 @@ public enum ExternalLifecycle {
         if products.isEmpty { throw ExternalLifecycleError.noAgent }
         let destinations = try InstallationAgentSelection.destinations(products: products, home: home, projectDirectory: projectDirectory)
         if destinations.isEmpty { throw ExternalLifecycleError.invalidDestination }
-        if replacePolicy == .replaceSelectedDirectory, destinations.count > 1 {
-            throw ExternalLifecycleError.ambiguousReplace
-        }
         var items: [ExternalAgentInstallItem] = []
         var installed: [ManagedInstallationRecord] = []
         var stopped = false
@@ -130,6 +125,7 @@ public enum ExternalLifecycle {
         upstreamVersion: String?,
         installedDigest: String,
         capabilities: [String],
+        verifyContent: Bool = false,
         checkUpdates: nonisolated(nonsending) ([ExternalSkillUpdateItem]) async throws -> [ExternalSkillUpdate],
         fetchDigest: nonisolated(nonsending) () async throws -> String
     ) async throws -> Bool {
@@ -140,7 +136,8 @@ public enum ExternalLifecycle {
             guard let update = values.first(where: { $0.externalId == externalID }) else {
                 throw PluginError(code: "INVALID_RESPONSE", message: "来源没有返回此 Skill 的更新状态。")
             }
-            return update.hasUpdate
+            if update.hasUpdate { return true }
+            if !verifyContent && update.confirmsCurrentVersion(installedVersion: upstreamVersion) { return false }
         }
         let fetched = try await fetchDigest()
         return fetched != installedDigest
@@ -167,7 +164,6 @@ public enum ExternalLifecycle {
         if let lifecycle = error as? ExternalLifecycleError {
             switch lifecycle {
             case .noAgent: return ("VALIDATION", "请至少选择一个 Agent。")
-            case .ambiguousReplace: return ("VALIDATION", "覆盖选定目录一次只能指向一个真实 Skill 目录。请只选择一个 Agent，或选择共用同一目录的 Agent。")
             case .invalidDestination: return ("VALIDATION", "所选 Agent 的安装位置无效。")
             }
         }

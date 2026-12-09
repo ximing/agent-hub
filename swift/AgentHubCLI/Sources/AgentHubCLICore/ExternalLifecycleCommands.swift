@@ -355,7 +355,8 @@ enum ExternalInstallationDispatch {
     }
 
     static func updateExternal(_ record: ManagedInstallationRecord, context: PluginCLIContext,
-                               trusted: TrustedSessionIdentity? = nil, authorization: OperationAuthorization? = nil) async -> InstallationUpdateItem {
+                               trusted: TrustedSessionIdentity? = nil, authorization: OperationAuthorization? = nil,
+                               contentChecks: ExternalContentCheckSchedule? = nil) async -> InstallationUpdateItem {
         let authorization = authorization ?? processAuthorization()
         let origin = installationOriginName(record.origin)
         guard case .externalPlugin(let pluginID, let externalID, let name, _, _, _) = record.origin else {
@@ -365,6 +366,7 @@ enum ExternalInstallationDispatch {
         let held = HeldExternalFetch()
         let outcome = await ExternalSkillUpdateService.update(
             record: record, trusted: trusted, authorization: authorization, requireAutomaticUpdates: true,
+            verifyContent: contentChecks == nil, contentChecks: contentChecks,
             intact: { await installer.status(record: record) == .intact },
             registration: { try? await context.registry.plugin(id: pluginID) },
             integrityMessage: "本机有修改，未覆盖。",
@@ -375,10 +377,11 @@ enum ExternalInstallationDispatch {
             fetchDigest: {
                 let provider = try await context.registry.provider(id: pluginID, resolver: context.resolver)
                 let fetched = try await provider.fetch(ExternalSkillFetchRequest(externalId: externalID, name: name))
-                defer { try? fetched.cleanup() }
+                held.fetched = fetched
                 return try fetched.readExternalPackage().treeDigest
             },
             fetch: {
+                if let fetched = held.fetched { return fetched }
                 let provider = try await context.registry.provider(id: pluginID, resolver: context.resolver)
                 let fetched = try await provider.fetch(ExternalSkillFetchRequest(externalId: externalID, name: name))
                 held.fetched = fetched
@@ -442,7 +445,7 @@ enum ExternalInstallationDispatch {
         do {
             let provider = try await context.registry.provider(id: pluginID, resolver: context.resolver)
             let hasUpdate = try await ExternalLifecycle.remoteHasUpdate(externalID: externalID, externalName: name, upstreamVersion: version,
-                installedDigest: digest, capabilities: registration.manifest.capabilities, checkUpdates: { try await provider.checkUpdates($0) },
+                installedDigest: digest, capabilities: registration.manifest.capabilities, verifyContent: true, checkUpdates: { try await provider.checkUpdates($0) },
                 fetchDigest: {
                     let fetched = try await provider.fetch(ExternalSkillFetchRequest(externalId: externalID, name: name))
                     defer { try? fetched.cleanup() }
